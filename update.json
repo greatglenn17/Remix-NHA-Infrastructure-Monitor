@@ -1,8 +1,8 @@
 {
-  "versionCode": 332,
-  "versionName": "2.8.52",
-  "releaseNotes": "v2.8.52: The bar chart's planned % no longer stops for suspension days an approved time extension already covers, so a project past its revised completion date plans 100%.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.52/NHA_Monitor_v2.8.52_Build332.apk",
-  "apkSha256": "9c1ce39b5462d2b9669032dbc3051968988c53c27a9aaae6c99cd62e96c5db06",
-  "isMandatory": true
+  "versionCode": 339,
+  "versionName": "2.8.59",
+  "releaseNotes": "v2.8.59: On the project screen's Bar chart tab, the colours drawn on the website, such as a suspension, show on the bars, with a legend naming each colour.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.59/NHA_Monitor_v2.8.59_Build339.apk",
+  "apkSha256": "1cb895231ee1b597517749982829fd4702a61a31693518bb71b4185a674a885a",
+  "isMandatory": false
 }

@@ -620,7 +620,7 @@ function itemOf(project) {
   const docs = s.docs.get(project.projectUuid) || [];
   // Without the orders the chart's plan would drop approved suspensions: keep the target and status the phone saved.
   const p = typeof s.loaded.pending_documents === 'string' ? project : L.withSchedule(project, docs, today());
-  const billed = L.billedTotal(s.payments.get(p.projectUuid) || []);
+  const billed = L.billedTotal((s.payments.get(p.projectUuid) || []).filter(x => !L.isAdvance(x)));
   const cost = L.currentCost(p, docs);
   const lastUpdate = L.latestReportDay(s.weekly.get(p.projectUuid) || []);
   const flags = L.flagsWithout(L.attentionFlags(p, docs, billed, today(), s.requests.get(p.projectUuid) || [], lastUpdate, s.issues.get(p.projectUuid) || []), failedTypes());
@@ -1174,12 +1174,13 @@ function drawProject(page) {
   const of = type => (type === 'audit_logs' ? page.audits || [] : records.filter(r => r.type === type));
   const documents = of('pending_documents');
   const project = L.withSchedule(stored, documents, today());
-  const payments = L.byBillingDate(of('project_payments'));
+  // A community facility's advance payment is not work billed: it stays out of every billed total and balance.
+  const allPayments = L.byBillingDate(of('project_payments')), payments = allPayments.filter(p => !L.isAdvance(p)), advances = allPayments.filter(L.isAdvance);
   // The phone lists weekly reports newest added first.
   const weekly = of('weekly_reports').sort((a, b) => (b.createdAtTimestamp || 0) - (a.createdAtTimestamp || 0));
   const cost = L.currentCost(project, documents);
   const billed = L.billedTotal(payments);
-  const c = { page, project, records, of, documents, payments, weekly, cost, billed, now: today() };
+  const c = { page, project, records, of, documents, payments, advances, weekly, cost, billed, now: today() };
   if (page.section === 'print') {
     const drawn = drawPrint(c);
     settle();
@@ -1304,7 +1305,7 @@ function drawProject(page) {
   if (billingAdd) billingAdd.onclick = () => billingForm(c);
   main.querySelectorAll('[data-bill-request]').forEach(b => { b.onclick = () => { const r = c.of('developer_requests').find(x => x.uuid === b.dataset.billRequest); if (r) billingForm(c, null, r); }; });
   // The saved billing, not the card's net one: an edit starts from what is stored.
-  main.querySelectorAll('[data-edit-billing]').forEach(b => { b.onclick = () => { const p = payments.find(x => x.uuid === b.dataset.editBilling); if (p) billingForm(c, p); }; });
+  main.querySelectorAll('[data-edit-billing]').forEach(b => { b.onclick = () => { const p = allPayments.find(x => x.uuid === b.dataset.editBilling); if (p) billingForm(c, p); }; });
   const letterAdd = document.getElementById('letter-add');
   if (letterAdd) letterAdd.onclick = () => editLetter(c, null);
   const requestAdd = document.getElementById('request-add');
@@ -1620,7 +1621,8 @@ function chartSheet(c, st, can) {
     <thead><tr><th rowspan="2" class="bc-name">Description</th><th rowspan="2" class="num">Cost (₱)</th><th rowspan="2" class="num">%</th><th rowspan="2" class="num">Days</th>
       ${Array.from({ length: months }, (_, m) => `<th class="m" colspan="${MONTH_CELLS}">Month ${m + 1}${dated ? ` · ${short(m * MONTH_CELLS + 1)} – ${L.displayDate(date((m + 1) * MONTH_CELLS))}` : ''}</th>`).join('')}</tr>
       <tr>${Array.from({ length: cells / 5 }, (_, k) => `<th class="bc-day${edge(k * 5)}" colspan="5">${dated ? short((k + 1) * 5) : (k % 6 + 1) * 5}</th>`).join('')}</tr></thead>
-    <tbody>${whole}${v.items.map(row).join('')}</tbody><tfoot>${chartFoot(v, months)}</tfoot></table>`;
+    <tbody>${whole}${v.items.map(row).join('')}</tbody>
+    <tbody class="bc-scroll" data-scroll-row hidden><tr><td colspan="${4 + cells}"><div class="bc-scrollbar" data-scrollbar><div></div></div></td></tr></tbody><tfoot>${chartFoot(v, months)}</tfoot></table>`;
 }
 
 /**
@@ -1631,24 +1633,31 @@ function chartSheet(c, st, can) {
 function bindChart(c) {
   const { project, documents, page } = c, st = page.chart, el = document.getElementById('bc-page');
   const can = L.canEditChart(project, s.user.uid, s.claims), open = () => st.drafts[st.selected];
-  const numbers = () => {
-    const v = open(), errors = can ? L.chartErrors(st.drafts, project, documents) : [], dirty = L.chartJson(st.drafts) !== st.initial;
-    el.querySelector('[data-errors]').innerHTML = errors.map(e => `<li>${esc(e)}</li>`).join('');
-    el.querySelector('[data-print]').hidden = dirty || st.selected >= st.count; // the print page draws the saved chart
-    if (v) {
-      const note = L.chartTotalNote(st.selected, v.items.reduce((t, x) => t + x.amount, 0), project, documents), line = el.querySelector('[data-total]');
-      line.textContent = v.items.length ? note.text : '';
-      line.classList.toggle('warn', !note.ok);
-      el.querySelector('[data-legend]').innerHTML = chartLegend(v);
+  // `bars`, while a drag paints, redraws only the days: the figures follow when the button is let go (onmouseup), as
+  // writing them lays out the whole sheet again.
+  const numbers = bars => {
+    const v = open();
+    if (!bars) {
+      const errors = can ? L.chartErrors(st.drafts, project, documents) : [], dirty = L.chartJson(st.drafts) !== st.initial;
+      el.querySelector('[data-errors]').innerHTML = errors.map(e => `<li>${esc(e)}</li>`).join('');
+      el.querySelector('[data-print]').hidden = dirty || st.selected >= st.count; // the print page draws the saved chart
+      if (v) {
+        const note = L.chartTotalNote(st.selected, v.items.reduce((t, x) => t + x.amount, 0), project, documents), line = el.querySelector('[data-total]');
+        line.textContent = v.items.length ? note.text : '';
+        line.classList.toggle('warn', !note.ok);
+        el.querySelector('[data-legend]').innerHTML = chartLegend(v);
+      }
+      if (!can) { scrollbar(); return; }
+      el.querySelector('[data-save]').disabled = errors.length > 0 || !dirty;
+      el.querySelector('[data-discard]').hidden = !dirty;
+      keep(c, 'chart-draft', dirty ? L.chartKept(project.barChartJson || '', st.drafts) : null);
     }
-    if (!can) return;
-    el.querySelector('[data-save]').disabled = errors.length > 0 || !dirty;
-    el.querySelector('[data-discard]').hidden = !dirty;
-    keep(c, 'chart-draft', dirty ? L.chartKept(project.barChartJson || '', st.drafts) : null);
     if (!v) return;
     const table = el.querySelector('.bc-grid'), months = L.sheetMonths(v, project.contractDurationDays, st.months);
     if (Number(table.dataset.months) !== months) { sheet(); return; } // a bar typed past the last month drawn, or taken back
     const made = L.draftVersion(v), total = v.items.reduce((t, x) => t + x.amount, 0), hues = v.colors.map(x => x.color).join();
+    // Text is written only where it changed: any write in the sheet makes the browser lay out its thousands of cells again.
+    const put = (node, text) => { if (node.textContent !== String(text)) node.textContent = text; };
     const days = (tr, fills) => {
       const drawn = `${fills.join()}|${hues}`;
       if (tr.dataset.drawn === drawn) return;
@@ -1656,18 +1665,40 @@ function bindChart(c) {
       fills.forEach((f, k) => { tr.children[4 + k].style.background = dayColor(f, v.colors); });
     };
     table.querySelectorAll('tbody tr[data-item]:not(.bc-exact)').forEach((tr, i) => {
-      tr.querySelector('[data-pct]').textContent = (total > 0 ? v.items[i].amount / total * 100 : 0).toFixed(3);
-      tr.querySelector('[data-days]').textContent = made.items[i].bars.reduce((n, [a, b]) => n + b - a + 1, 0);
+      if (!bars) {
+        put(tr.querySelector('[data-pct]'), (total > 0 ? v.items[i].amount / total * 100 : 0).toFixed(3));
+        put(tr.querySelector('[data-days]'), made.items[i].bars.reduce((n, [a, b]) => n + b - a + 1, 0));
+      }
       // A row whose days did not change is left alone: a chart of two years is 720 cells a row.
       days(tr, L.dayFills(made.items[i], v.colors, months * MONTH_CELLS));
     });
     const whole = table.querySelector('tr[data-all]');
     if (whole) days(whole, L.suspendedFills(made, v.colors, months * MONTH_CELLS));
-    table.tFoot.innerHTML = chartFoot(v, months);
-    el.querySelector(`[data-tab="${st.selected}"]`).textContent = chartTabName(st, st.selected);
+    if (bars) return;
+    const foot = chartFoot(v, months);
+    if (table.tFoot.drawn !== foot) table.tFoot.innerHTML = table.tFoot.drawn = foot;
+    put(el.querySelector(`[data-tab="${st.selected}"]`), chartTabName(st, st.selected));
     el.querySelector('[data-undo]').disabled = !st.undo.length;
-    v.colors.forEach((x, k) => { const b = el.querySelector(`[data-tool="${k}"]`); b.firstElementChild.style.background = x.color; b.lastElementChild.textContent = colorName(x); });
+    v.colors.forEach((x, k) => { const b = el.querySelector(`[data-tool="${k}"]`); b.firstElementChild.style.background = x.color; put(b.lastElementChild, colorName(x)); });
+    scrollbar();
   };
+  // The sheet's scroll bar, above the figures under the items (style.css hides the box's own): shown only when the
+  // sheet is wider than the box, and as long as the sheet is wide.
+  const scrollbar = () => {
+    const box = el.querySelector('[data-sheet]'), row = box?.querySelector('[data-scroll-row]');
+    if (!row) return;
+    row.hidden = box.scrollWidth <= box.clientWidth;
+    if (row.hidden) return;
+    const bar = row.querySelector('[data-scrollbar]');
+    bar.firstElementChild.style.width = `${box.scrollWidth - box.clientWidth + bar.clientWidth}px`; // the same distance to scroll
+    bar.scrollLeft = box.scrollLeft;
+  };
+  // Moving either one moves the other (scroll does not bubble, so it is caught on the way down).
+  el.addEventListener('scroll', e => {
+    const box = el.querySelector('[data-sheet]'), bar = box?.querySelector('[data-scrollbar]');
+    if (e.target === box && bar) bar.scrollLeft = box.scrollLeft;
+    else if (e.target === bar) box.scrollLeft = bar.scrollLeft;
+  }, true);
   // Drawn again, the box or button that had focus keeps it (they are named by data-bc).
   const again = draw => {
     const a = document.activeElement, key = el.contains(a) && a.dataset.bc, at = key && a.type === 'text' ? [a.selectionStart, a.selectionEnd] : null;
@@ -1683,17 +1714,19 @@ function bindChart(c) {
   numbers();
 
   // The sheet's zoom, 5% to 200%, kept while the page is open. Fit measures the sheet at 100% and rounds down, so nothing is left to scroll.
-  const zoomTo = z => { st.zoom = Math.min(2, Math.max(0.05, Math.round(z * 1000) / 1000)); el.style.setProperty('--bc-zoom', st.zoom); const at = el.querySelector('[data-zoom-at]'); if (at) at.textContent = `${Math.round(st.zoom * 100)}%`; };
+  const zoomTo = z => { st.zoom = Math.min(2, Math.max(0.05, Math.round(z * 1000) / 1000)); el.style.setProperty('--bc-zoom', st.zoom); const at = el.querySelector('[data-zoom-at]'); if (at) at.textContent = `${Math.round(st.zoom * 100)}%`; scrollbar(); };
   const fitZoom = () => { el.style.setProperty('--bc-zoom', 1); const box = el.querySelector('[data-sheet]'); return Math.min(1, Math.floor(box.clientWidth / box.firstElementChild.getBoundingClientRect().width * 1000) / 1000); };
   zoomTo(st.zoom);
+  document.fonts.ready.then(() => { if (el.isConnected) scrollbar(); }); // the sheet widens a little when its font arrives
 
   // Pointing at a day shows where the project is planned to be by the end of it: the cumulative %, to the day.
-  const tipAt = e => {
+  // `at` is read before a drag paints, so a move lays the sheet out once, not twice.
+  const tipAt = (e, at = e.target.closest?.('.bc-cell')?.getBoundingClientRect()) => {
     const td = e.target.closest?.('.bc-cell'), v = open();
     let tip = el.querySelector('.bc-tip');
     if (!td || !v) { if (tip) tip.hidden = true; return; }
     if (!tip) { tip = el.appendChild(document.createElement('div')); tip.className = 'bc-tip'; }
-    const day = Number(td.dataset.cell) + 1, at = td.getBoundingClientRect(), date = L.chartDayDate(project.dateStarted, day);
+    const day = Number(td.dataset.cell) + 1, date = L.chartDayDate(project.dateStarted, day);
     tip.textContent = `${date ? `${L.displayDate(date)} · ` : ''}Month ${Math.ceil(day / MONTH_CELLS)}, day ${(day - 1) % MONTH_CELLS + 1} · Project at ${L.chartPctOn(L.draftVersion(v), day).toFixed(2)}%`;
     tip.hidden = false;
     tip.style.left = `${at.left + at.width / 2}px`;
@@ -1770,7 +1803,7 @@ function bindChart(c) {
     const a = Math.min(paint.from, day), b = Math.max(paint.from, day), { tool, move } = paint;
     const one = item => (!move ? L.paintDays(item, a, b, tool, v.colors) : tool === 'erase' ? L.removeDays(item, a, b) ?? L.paintDays(item, a, b, tool, v.colors) : L.insertDays(item, a, b, tool));
     v.items = i === 'all' ? L.suspendDays(paint.items, a, b, tool) : paint.items.map((item, j) => (j === Number(i) ? one(item) : item));
-    if (i === 'all' ? Object.values(st.open).some(Boolean) : st.open[i]) sheet(); else numbers();
+    if (i === 'all' ? Object.values(st.open).some(Boolean) : st.open[i]) sheet(); else numbers(true);
   };
   // Add column and Remove column: a press is one day, put in empty where there is still work from there on (the later work a
   // day later), or taken out where nothing works on it. On the Whole project row that is every item; on an item's row, that
@@ -1796,9 +1829,9 @@ function bindChart(c) {
     e.preventDefault();
     if (st.tool === 'column' || st.tool === 'uncolumn') columnAt(td); else { paintAt(e); if (paint) undoable(paint.items); }
   };
-  el.onmouseover = e => { if (paint && e.buttons === 1) paintAt(e); tipAt(e); };
-  el.onmouseup = () => { paint = null; };
-  el.onmouseleave = () => { paint = null; untip(); };
+  el.onmouseover = e => { const at = e.target.closest?.('.bc-cell')?.getBoundingClientRect(); if (paint && e.buttons === 1) paintAt(e); tipAt(e, at); };
+  el.onmouseup = () => { if (paint) numbers(); paint = null; };
+  el.onmouseleave = () => { if (paint) numbers(); paint = null; untip(); };
 
   el.onchange = async e => {
     const input = e.target, file = input.matches('[data-file]') && input.files[0], v = open();
@@ -4174,9 +4207,13 @@ async function addIssue(c, f) {
  */
 function billingForm(c, old = null, request = null) {
   // An edited billing keeps its type and retention as choices, whatever the project type is now.
-  const housing = /housing/i.test(c.project.projectType || '') || Boolean(old?.billingType) || Boolean(request);
+  const housing = /housing/i.test(c.project.projectType || '') || Boolean(old?.billingType && !L.isAdvance(old)) || Boolean(request);
   const types = !old?.billingType || L.HOUSING_BILLING_TYPES.includes(old.billingType) ? L.HOUSING_BILLING_TYPES : [old.billingType, ...L.HOUSING_BILLING_TYPES];
-  const oldRetention = Number(old?.retentionPct) || 0, retentions = L.RETENTIONS.includes(oldRetention) ? L.RETENTIONS : [...L.RETENTIONS, oldRetention];
+  // A community facility deducts recoupment, VAT and withholding too, worked out from the gross; a new one holds 10%.
+  const facility = !housing && L.isCommunityFacility(c.project.projectType);
+  // Its first billing is the 15% advance payment; the choice stays until one is saved. What is left of it caps the recoupment.
+  const canAdvance = facility && !old && !c.advances.length, left = L.advanceLeft(c.advances, c.payments, old);
+  const oldRetention = old ? Number(old.retentionPct) || 0 : facility ? 10 : 0, retentions = L.RETENTIONS.includes(oldRetention) ? L.RETENTIONS : [...L.RETENTIONS, oldRetention];
   const money = v => (Number(v) > 0 ? Number(v).toFixed(2) : '');
   const d = document.createElement('dialog');
   d.className = 'help edit-form';
@@ -4192,7 +4229,10 @@ function billingForm(c, old = null, request = null) {
     <label class="field" data-by-unit style="display:none">Number of lots<input name="units" value="${esc(Number(old?.units) > 0 ? String(old.units) : '')}" inputmode="numeric" autocomplete="off"></label>
     <label class="field" data-by-unit style="display:none">Amount per lot (₱)<input name="unitPrice" value="${money(old?.unitPrice)}" inputmode="decimal" autocomplete="off"></label>
     <label class="field" data-gross>Gross amount (₱)<input name="grossAmount" value="${money(old?.grossAmount)}" inputmode="decimal" placeholder="e.g. 15000000" autocomplete="off"></label>
-    <label class="field">Retention<select name="retentionPct">${retentions.map(r => opt(String(r), r ? `${r}%` : 'None', String(oldRetention))).join('')}</select></label>
+    ${canAdvance ? `<label class="field">Billed for<select name="billingType">${opt(L.ADVANCE_PAYMENT, 'Advance payment (15%)', c.payments.length ? '' : L.ADVANCE_PAYMENT)}${opt('', 'Progress billing', c.payments.length ? '' : L.ADVANCE_PAYMENT)}</select></label>`
+      : old && L.isAdvance(old) ? `<input type="hidden" name="billingType" value="${L.ADVANCE_PAYMENT}">` : ''}
+    <label class="field" data-progress>Retention<select name="retentionPct">${retentions.map(r => opt(String(r), r ? `${r}%` : 'None', String(oldRetention))).join('')}</select></label>
+    ${facility ? L.FACILITY_DEDUCTIONS.map(([k, label]) => `<label class="field" data-progress>${label} (₱)<input name="${k}" value="${money(old?.[k])}" inputmode="decimal" autocomplete="off"></label>`).join('') : ''}
     <div class="billing-preview" aria-live="polite"></div>
     ${fileField('fileUrl', 'Scanned DV', old?.fileUrl)}
     <div class="form-foot"><div class="error" role="alert"></div>
@@ -4203,7 +4243,8 @@ function billingForm(c, old = null, request = null) {
   // Picking a housing type starts its amount from the latest billing of that type.
   const lastPrice = type => [...c.payments].reverse().find(p => p.billingType === type && Number(p.unitPrice) > 0)?.unitPrice;
   const showType = () => {
-    const type = values().billingType, unit = L.billingUnitName(type), byAmount = L.billedByAmount(type);
+    // The advance payment is billed by its amount, like a billing with no type.
+    const type = L.isAdvance(values()) ? '' : values().billingType, unit = L.billingUnitName(type), byAmount = L.billedByAmount(type);
     // .field sets its own display, so the hidden attribute would not hide it.
     const [units, price] = d.querySelectorAll('[data-by-unit]');
     units.style.display = type && !byAmount ? '' : 'none';
@@ -4221,12 +4262,33 @@ function billingForm(c, old = null, request = null) {
   };
   const preview = () => {
     const f = values(), gross = L.billingGross(f), r = Number(f.retentionPct) || 0, lots = L.billedByAmount(f.billingType) ? L.billedUnits({ grossAmount: gross, unitPrice: L.parseAmount(f.unitPrice) }) : 0;
+    const cut = Object.fromEntries(L.FACILITY_DEDUCTIONS.map(([k]) => [k, L.parseAmount(f[k]) ?? 0]));
+    // Recoupment stops once the advance is paid back.
+    const after = left == null ? null : Math.round((left - cut.recoupmentAmount) * 100) / 100;
+    const note = L.isAdvance(f) ? 'Paid in full and not counted as work billed: the billings after it recoup it.'
+      : after == null ? '' : left === 0 ? 'The advance payment is fully recouped: nothing left to recoup.'
+        : after <= 0 ? 'This billing finishes recouping the advance payment.' : `Advance left to recoup after this: ${L.formatPhp(after)}`;
     d.querySelector('.billing-preview').innerHTML = gross > 0
-      ? `${lots ? kv('Lots', String(lots)) : ''}${kv('Gross amount', L.formatPhp(gross))}${r ? kv(`Retention (${r}%)`, L.formatPhp(gross * r / 100)) : ''}${kv('Net amount', L.formatPhp(gross * (1 - r / 100)))}` : '';
+      ? `${lots ? kv('Lots', String(lots)) : ''}${L.isAdvance(f) ? kv('Net amount', L.formatPhp(gross))
+        : `${kv('Gross amount', L.formatPhp(gross))}${r ? kv(`Retention (${r}%)`, L.formatPhp(L.pctOf(gross, r))) : ''}${L.FACILITY_DEDUCTIONS.map(([k, label]) => (cut[k] ? kv(label, L.formatPhp(cut[k])) : '')).join('')}${kv('Net amount', L.formatPhp(L.paidAmount({ grossAmount: gross, retentionPct: r, ...cut })))}`}${note ? `<p class="muted small">${esc(note)}</p>` : ''}` : '';
   };
+  // The advance has no retention or deductions; it starts at 15% of the original contract.
+  const showKind = () => d.querySelectorAll('[data-progress]').forEach(el => { el.style.display = L.isAdvance(values()) ? 'none' : ''; });
+  if (canAdvance) form.billingType.onchange = () => {
+    showKind();
+    form.grossAmount.value = L.isAdvance(values()) ? L.advanceAmount(c.project).toFixed(2) : '';
+    form.grossAmount.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  // Typing the gross fills the deductions; each can then be changed to match the official billing.
+  if (facility) form.grossAmount.addEventListener('input', () => {
+    const gross = L.billingGross(values()), cut = L.facilityDeductions(gross, left);
+    for (const [k] of L.FACILITY_DEDUCTIONS) form[k].value = gross > 0 ? cut[k].toFixed(2) : '';
+  });
   if (housing) form.billingType.onchange = () => { onType(); preview(); };
   form.oninput = preview;
   if (old) { showType(); preview(); }
+  if (canAdvance && L.isAdvance(values())) form.billingType.onchange();
+  if (old && L.isAdvance(old)) showKind();
   if (request) {
     form.billingType.value = request.billingType;
     onType();
@@ -4619,7 +4681,7 @@ function bindActual(c) {
 /** Which cost the billing % are on, once a variation order moved it; nothing otherwise. */
 const baseNote = (project, cost) => { const t = L.costBaseNote(L.originalCost(project), cost); return t ? `<p class="none-note">${icon('info', 'sm')}${esc(t)}</p>` : ''; };
 
-function paymentsBody({ project, payments, cost, billed, of }) {
+function paymentsBody({ project, payments, advances, cost, billed, of }) {
   const editable = L.canEdit(project, s.user.uid, s.claims), asked = L.pendingBillingRequests(of('developer_requests'), payments);
   // Requests for billing logged under Developer requests wait here until a billing is saved from one.
   const requests = asked.length ? section(`Billing requests (${asked.length})`, 'move_to_inbox', asked.map(r => entry(L.billingRequestText(r), [
@@ -4630,27 +4692,38 @@ function paymentsBody({ project, payments, cost, billed, of }) {
     + '<p class="muted small">Not yet billed. One counts in the Status of billing once marked billed with its DV No. and scanned DV form.</p>') : '';
   const figures = [['Current contract cost', L.formatPhp(cost)], ['Total billed', payments.length ? L.formatPhp(billed) : 'No billings yet', payments.length ? '' : 'word'],
     ...(billed > 0 && cost > 0 ? [['Billed share', L.billedLabel(billed, cost)]] : []), ['Balance', L.formatPhp(cost - billed)]];
+  // A community facility's advance payment: what is left to recoup, or that it is all paid back.
+  const left = L.advanceLeft(advances, payments);
+  if (left != null) figures.push(['Advance to recoup', left > 0 ? L.formatPhp(left) : 'Fully recouped', left > 0 ? '' : 'word']);
+  const given = advances.reduce((t, p) => t + (Number(p.grossAmount) || 0), 0);
   // A one-row table from 900px; under it the same figures as label-and-amount rows, which fit a phone (style.css shows one of the two).
   const summary = section('Billing summary', 'payments', `<div class="bill-sum">${figures.map(f => kv(...f)).join('')}</div>
     <div class="bill-table">${table(figures.map(([text]) => ({ text, num: 1 })), `<tr>${figures.map(([, v, cls]) => `<td class="num${cls ? ` ${cls}` : ''}">${esc(v)}</td>`).join('')}</tr>`)}</div>
     ${baseNote(project, cost)}`, '',
     editable ? `<button class="btn billing-add" id="billing-add">${icon('add_circle', 'sm')}Add billing</button>` : '');
-  if (!payments.length) return `<div class="stack">${summary}${requests}<div class="empty-ledger">${icon('receipt_long')}<p>No billings yet</p></div></div>`;
-  return `<div class="stack">${summary}${requests}<ul class="pay-cards">${L.netBillings(payments, cost).map(p => {
+  // One table, a row per billing like the office ledger (user, 2026-11-28): cards of uneven height left holes.
+  const rows = L.netBillings(payments, cost), money = v => L.formatPhp(v);
+  // Only the recoupment: VAT and withholding tax are hidden here (user, 2026-11-28); the DV and the edit form still have them.
+  const cuts = L.FACILITY_DEDUCTIONS.filter(([k]) => k === 'recoupmentAmount' && rows.some(p => Number(p[k])));
+  const cell = (main, sub = '') => `${esc(main)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
+  const acts = p => `<td class="act">${p.fileUrl ? fileLink(p.fileUrl, 'Scanned DV') : ''}${editable ? `<button class="text-btn" data-edit-billing="${esc(p.uuid)}">${icon('edit', 'sm')}Edit</button>` : ''}</td>`;
+  const blanks = n => '<td></td>'.repeat(n);
+  const advanceRows = advances.map(p => `<tr><td class="name">${cell(p.name || L.ADVANCE_PAYMENT, p.dvNo ? `DV ${p.dvNo}` : 'No DV number')}</td>
+    <td>${cell(L.displayDate(p.date || '-'), '15% of the original contract')}</td>
+    <td class="num">${cell(money(Number(p.grossAmount) || 0), `Recouped ${money(Math.round((given - left) * 100) / 100)}`)}</td>${blanks(4 + cuts.length)}${acts(p)}</tr>`).join('');
+  const billRows = rows.map(p => {
     const gross = Number(p.grossAmount) || 0, retention = Number(p.retentionPct) || 0, units = L.billedUnits(p);
-    return `<li class="card pay-card">
-      <div class="pc-head"><div><h3>${esc(p.name || '-')}</h3><p class="muted">${p.dvNo ? `DV ${esc(p.dvNo)}` : 'No DV number'}</p></div>
-        ${p.fileUrl ? fileLink(p.fileUrl, 'Scanned DV') : ''}</div>
-      <p class="muted small">${esc(L.displayDate(p.date || '-'))} · ${esc(p.periodCovered || '-')}</p>
-      ${p.billingType ? `<p class="muted small">${esc(p.billingType)} · ${units} ${L.billingUnitName(p.billingType)}${units === 1 ? '' : 's'} × ${esc(L.formatPhp(Number(p.unitPrice) || 0))}</p>` : ''}
-      ${kv('Net amount', L.formatPhp(L.netAmount(p)))}
-      ${retention > 0 ? kv('Gross amount', L.formatPhp(gross)) + kv(`Retention (${Math.trunc(retention)}%)`, L.formatPhp(gross - L.netAmount(p))) : ''}
-      ${kv('Share of contract', pct(p.percentage))}
-      ${kv('Balance after', L.formatPhp(Number(p.balanceAmount) || 0))}
-      ${kv('Balance share', pct(p.balancePercentage))}
-      ${editable ? `<button class="text-btn entry-edit" data-edit-billing="${esc(p.uuid)}">${icon('edit', 'sm')}Edit</button>` : ''}
-    </li>`;
-  }).join('')}</ul></div>`;
+    return `<tr><td class="name">${cell(p.name || '-', [p.dvNo ? `DV ${p.dvNo}` : 'No DV number', p.billingType ? `${p.billingType} · ${units} ${L.billingUnitName(p.billingType)}${units === 1 ? '' : 's'} × ${money(Number(p.unitPrice) || 0)}` : ''].filter(Boolean).join(' · '))}</td>
+      <td>${cell(L.displayDate(p.date || '-'), p.periodCovered || '')}</td>
+      <td class="num">${esc(money(L.paidAmount(p)))}</td><td class="num">${esc(money(gross))}</td>
+      <td class="num">${retention > 0 ? cell(money(gross - L.netAmount(p)), `${Math.trunc(retention)}%`) : ''}</td>
+      ${cuts.map(([k]) => `<td class="num">${Number(p[k]) ? esc(money(Number(p[k]))) : ''}</td>`).join('')}
+      <td class="num">${esc(pct(p.percentage))}</td>
+      <td class="num">${cell(money(Number(p.balanceAmount) || 0), pct(p.balancePercentage))}</td>${acts(p)}</tr>`;
+  }).join('');
+  if (!advanceRows && !billRows) return `<div class="stack">${summary}${requests}<div class="empty-ledger">${icon('receipt_long')}<p>No billings yet</p></div></div>`;
+  const head = ['Billing', 'Date', ...['Net amount', 'Gross amount', 'Retention', ...cuts.map(([, label]) => label), 'Share', 'Balance after'].map(text => ({ text, num: 1 })), ''];
+  return `<div class="stack">${summary}${requests}<div class="card pay-table">${table(head, advanceRows + billRows)}</div></div>`;
 }
 
 /* ---------- Documents (DocumentsSection, ContractorLettersCard, DeveloperRequestsCard) ---------- */
@@ -4974,7 +5047,9 @@ function drawAbstractPrint(c) {
   const back = `<a class="text-btn back" href="#/p/${esc(page.id)}/actual/${esc(asOf)}">${icon('arrow_back', 'sm')}Actual Accomplishment</a>`;
   if (!abstract) { drawOnce(main, `${back}<p class="muted" role="alert">This abstract was deleted or does not exist.</p>`); return; }
   document.title = `Billing Abstract - As of ${L.displayDate(asOf)}`; // not the detailed abstract's name, so the two PDFs do not replace each other
-  const [acquisition, development, housing] = L.abstractLineAmounts(abstract);
+  // A community facility's sheet is the abstract's own rows: only the period is typed.
+  const facility = L.isCommunityFacility(project.projectType);
+  const [acquisition, development, housing] = facility ? [0, 0, 0] : L.abstractLineAmounts(abstract);
   const typed = page.billing ??= { covered: '', lots: '', development: '', m1: '', m2: '' };
   const box = (name, label, attrs = ' inputmode="decimal" placeholder="0"') => `<label class="field">${label}<input name="${name}" autocomplete="off" value="${esc(typed[name])}"${attrs}></label>`;
   // The box being typed in, when a record arrives mid-typing: it keeps the cursor after the redraw.
@@ -4984,7 +5059,7 @@ function drawAbstractPrint(c) {
     ${section('This billing', 'receipt_long', `<div class="apa-typed" id="apa-typed">${box('covered', 'Period covered', '')}
         ${acquisition > 0 ? box('lots', 'Land acquisition (lots)') : ''}${development > 0 ? box('development', 'Land development (lots)') : ''}
         ${housing > 0 ? box('m1', 'Milestone 1 (units)') + box('m2', 'Milestone 2 (units)') : ''}</div>
-      <p class="muted small">Previous is what the billings saved up to ${esc(L.displayDate(asOf))} came to. Nothing typed here is saved.</p>
+      <p class="muted small">${facility ? `The sheet is the abstract as of ${esc(L.displayDate(asOf))}.` : `Previous is what the billings saved up to ${esc(L.displayDate(asOf))} came to.`} Nothing typed here is saved.</p>
       <div class="n-watch" id="apa-warn" role="status"></div>`, 'no-print')}
     <div class="bb-scroll"><div class="bb full land" id="sheet"></div></div>`;
   // A blank or unreadable number is 0 (parseAmount takes no minus sign, so a negative is 0 too).
@@ -4998,7 +5073,7 @@ function drawAbstractPrint(c) {
       signatories: P.billingSignatories(project, s.profile), banner: 'blue-book-header.png',
     });
     // Billed above the work done is only warned of: the sheet still prints.
-    warnings = L.billingAbstractWarnings(abstract, L.billingAbstract(project, documents, payments, abstract, period, units));
+    warnings = facility ? [] : L.billingAbstractWarnings(abstract, L.billingAbstract(project, documents, payments, abstract, period, units));
     document.getElementById('apa-warn').innerHTML = warnings.map(w => `<p>${icon('warning', 'sm')}${esc(w)}</p>`).join('');
   };
   drawSheet();

@@ -529,7 +529,7 @@ test('billing abstract: each line as quantity, amount and share before, in this 
   const sheet = period => P.billingAbstractHtml({ project, docs: [], payments, abstract, period, units: 100, signatories });
   const html = sheet({ covered: ' February 1 - 28, 2025 ', lots: 0, development: 15.5, m1: 0, m2: 0 });
   const row = (...cells) => new RegExp(cells.map(c => `>${c.replace(/[.()%]/g, '\\$&')}</td>`).join('<td[^>]*'));
-  assert.match(html, /<div class='period'>Period covered: February 1 - 28, 2025<\/div>/);
+  assert.match(html, /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>\s*<div class='period'>Period covered: February 1 - 28, 2025<\/div>/);
   assert.match(sheet({ covered: ' ', lots: 0, development: 0, m1: 0, m2: 0 }), /<div class='period'>As of March 14, 2025<\/div>/); // no period typed
   assert.ok(!/equivalent/i.test(html)); // the billing format has no equivalent-units columns
   // Land acquisition: 40 of 100 lots billed before, nothing in this billing.
@@ -538,6 +538,9 @@ test('billing abstract: each line as quantity, amount and share before, in this 
   assert.match(html, row('2', 'LAND DEVELOPMENT', '100', 'LOT', '20,000.00', '2,000,000.00', '0', '0.00', '0.00%', '15.5', '310,000.00', '15.50%', '15.5', '310,000.00', '15.50%'));
   assert.match(html, row('3.1', 'MILESTONE 1 (80%)', '100', 'UNIT', '56,000.00', '5,600,000.00'));
   // Typed quantities become amounts: 2 units at Milestone 2 are 28,000.
+  // A billing of housing construction alone is an abstract of milestones; with lots typed too it stays a summary of work.
+  assert.match(sheet({ covered: '', lots: 0, development: 0, m1: 0, m2: 2 }), /<h1>ABSTRACT OF MILESTONE ACCOMPLISHMENT<\/h1>/);
+  assert.match(sheet({ covered: '', lots: 1, development: 0, m1: 3, m2: 0 }), /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>/);
   assert.match(sheet({ covered: '', lots: 0, development: 0, m1: 0, m2: 2 }), row('3.2', 'MILESTONE 2 (20%)', '100', 'UNIT', '14,000.00', '1,400,000.00', '0', '0.00', '0.00%', '2', '28,000.00', '2.00%'));
   assert.match(html, row('Subtotal (Housing Construction)', '', '', '70,000.00', '7,000,000.00'));
   // The advance payment has no type, so it is not in the abstract: 710,000 of 10,000,000 billed to date.
@@ -608,6 +611,16 @@ test('abstract of the actual work: the billing format\'s top with the tab\'s tar
   assert.match(html, row('2.2.1', 'Road Excavation', '1,234.5679', 'cu.m.', '', '1,600,000.00', '', '', '', '', '', '', '', '404,000.00', '25.25%'));
   assert.match(html, new RegExp(`<tr class='tot'><td class='c'></td><td${row('GRAND TOTAL', '', '', '', '10,000,000.00', '', '', '', '', '', '', '', '1,074,000.00', '10.73%').source}`));
   assert.match(html, /<div class='keep'><table class='sig'>.*Prepared by:.*Checked by:.*Approved by:/s);
+  // A community facility's billing abstract is this sheet, titled as a summary of work over the period, signed by the billing four.
+  const billing = covered => P.billingAbstractHtml({ project: { ...project, projectType: 'Community Facility' }, docs: [], payments: [], abstract,
+    period: { covered, lots: 5, development: 5, m1: 0, m2: 0 }, units: 1, signatories: P.billingSignatories(project, { name: 'Juan' }) });
+  const facility = billing(' May 1 - 25, 2025 ');
+  assert.match(facility, /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>\s*<div class='period'>Period covered: May 1 - 25, 2025<\/div>/);
+  assert.match(billing(''), /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>\s*<div class='period'>As of March 14, 2025<\/div>/);
+  assert.match(facility, row('2.1.1', 'Mobilization/Demobilization', '1', 'l.s.', '400,000.00', '400,000.00', '0', '0.00', '0.00%', '0.25', '100,000.00', '25.00%', '0.25', '100,000.00', '25.00%'));
+  assert.match(facility, /ACTUAL ACCOMPLISHMENT<\/td><td class='pc'>:<\/td><td>10.73%/);
+  assert.match(facility, /Prepared by:.*Checked by:.*Reviewed by:.*Recommending Approval/s);
+  assert.ok(!/LAND ACQUISITION COST|MILESTONE|Approved by/.test(facility)); // no billed lines, and the billing's signers
   // An approved time extension and variation order: the contract's own figures stay, and the REVISED lines say what they made of them.
   const orders = [{ documentName: 'Time Extension No. 1 - 30 Days', status: 'Approved' }, { documentName: 'Variation Order No. 1 - PHP 500.00', status: 'Approved' },
     { documentName: 'Time Extension No. 2 - 15 Days', status: 'Pending' }];

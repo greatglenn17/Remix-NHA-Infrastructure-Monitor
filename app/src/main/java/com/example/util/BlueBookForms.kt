@@ -630,6 +630,8 @@ object BlueBookForms {
         project: Project, documents: List<PendingDocument>, payments: List<ProjectPayment>, uploaded: ProjectAbstract,
         period: BillingAbstract.Period, units: Int, signatories: Signatories, banner: String = ""
     ): String {
+        // A community facility has no lots or units to bill by: its sheet is the abstract's own rows, as on Print abstract.
+        if (com.example.data.model.isCommunityFacility(project.projectType)) return actualAbstract(project, documents, uploaded, signatories, banner, billing = period)
         val abstract = BillingAbstract.of(project, documents, payments, uploaded, period, units)
         fun money(v: Double) = "%,.2f".format(Locale.US, v)
         // A quantity: 2 decimals at most, none when whole.
@@ -652,10 +654,13 @@ object BlueBookForms {
         val rows = abstract.parts.joinToString("") { p ->
             (p.heading?.let { "<tr><td class='c'>${it.first}</td><td colspan='14'>${it.second}</td></tr>" } ?: "") + p.lines.joinToString("", transform = ::line) + total("Subtotal (${p.name})", sumOf(p.lines))
         }
+        // A billing of housing construction alone (milestone units typed, no lots) is an abstract of milestones.
+        val milestones = (period.m1 > 0 || period.m2 > 0) && period.lots <= 0 && period.development <= 0
+        val title = if (milestones) "ABSTRACT OF MILESTONE ACCOMPLISHMENT" else "SUMMARY OF WORK ACCOMPLISHED"
         return page(
-            "Abstract of Physical Accomplishment",
+            if (milestones) "Abstract of Milestone Accomplishment" else "Summary of Work Accomplished",
             """
-            ${apaTop(period.covered.trim().let { if (it.isEmpty()) "As of ${date(uploaded.asOf)}" else "Period covered: $it" }, project, documents, abstract.targetPct, uploaded.overallPct)}
+            ${apaTop(period.covered.trim().let { if (it.isEmpty()) "As of ${date(uploaded.asOf)}" else "Period covered: $it" }, project, documents, abstract.targetPct, uploaded.overallPct, title)}
             <table class='apa'>
               ${apaHead()}
               $rows
@@ -685,14 +690,14 @@ object BlueBookForms {
     }
 
     /**
-     * The top of both abstracts, under the banner: the title, the [period] line, then the project, its contract
+     * The top of both abstracts, under the banner: the [title] (the billing abstract's is SUMMARY OF WORK ACCOMPLISHED, or ABSTRACT OF MILESTONE ACCOMPLISHMENT for housing construction alone), the [period] line, then the project, its contract
      * (its duration and dates at the sheet's right edge) and, after a blank line, its target, actual and
      * advance/slippage, the last as the two at 2 decimals each. As on the district's sheet, the contract's own cost,
      * duration and completion date stay, and what an approved variation order or time extension made of them is on the
      * REVISED lines: "360 C.D. + 291 C.D. (T.E. 1) = 651 C.D.", the total alone when the orders' names do not give the days.
      * web/print.js apaTop.
      */
-    private fun apaTop(period: String, project: Project, documents: List<PendingDocument>, targetPct: Double, actual: Double): String {
+    private fun apaTop(period: String, project: Project, documents: List<PendingDocument>, targetPct: Double, actual: Double, title: String = "ABSTRACT OF PHYSICAL ACCOMPLISHMENT"): String {
         fun info(label: String, value: String, label2: String = "", value2: String = "") =
             "<tr><td class='pl'>$label</td><td class='pc'>${if (label.isEmpty()) "" else ":"}</td><td>${esc(value)}</td><td class='pl'>$label2</td><td>${if (label2.isEmpty()) "" else ": ${esc(value2)}"}</td></tr>"
         val logs = ContractLogs.from(project, documents)
@@ -703,7 +708,7 @@ object BlueBookForms {
         val time = if (revisedDays == null) emptyList() else listOf("REVISED CONTRACT DURATION" to "$sum$revisedDays C.D.", "REVISED COMPLETION DATE" to date(logs.revisedCompletion))
         fun right(i: Int) = time.getOrNull(i) ?: ("" to "")
         return """
-            <h1>ABSTRACT OF PHYSICAL ACCOMPLISHMENT</h1>
+            <h1>$title</h1>
             <div class='period'>${esc(period)}</div>
             <table class='apa-info'>
               ${info("PROJECT NAME", project.name, "CONTRACT DURATION", "${project.contractDurationDays} C.D.")}
@@ -725,8 +730,10 @@ object BlueBookForms {
      * up to TO DATE, an empty cell left blank, and the signatures. The header rows repeat on each page. Neither BALANCE
      * nor the sheet's "EQUIVALENT TO N UNITS" columns are shown. An abstract in terms of a variation order (its rows have
      * was) prints as its sheet: the Original quantity, unit cost and amount beside the V.O.'s. web/print.js actualAbstractHtml prints the same page.
+     * With [billing] (a community facility's billing abstract) it is titled SUMMARY OF WORK ACCOMPLISHED over the period
+     * covered, else its "As of" date, and signed by the billing abstract's four.
      */
-    fun actualAbstract(project: Project, documents: List<PendingDocument>, abstract: ProjectAbstract, signatories: Signatories, banner: String = ""): String {
+    fun actualAbstract(project: Project, documents: List<PendingDocument>, abstract: ProjectAbstract, signatories: Signatories, banner: String = "", billing: BillingAbstract.Period? = null): String {
         val overall = ProjectAbstracts.standing(project, documents, abstract).last()
         // A quantity: 4 decimals at most, none when whole.
         val quantity = java.text.DecimalFormat("#,##0.####", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = java.math.RoundingMode.HALF_UP }
@@ -743,15 +750,18 @@ object BlueBookForms {
             "<tr${if (r.kind == "subtotal" || r.kind == "total") " class='tot'" else ""}><td class='c'>${esc(r.no)}</td><td>$name</td>${cells(r, 0, r.qty, ::qty)}<td class='c'>${esc(r.unit)}</td>" +
                 "${cells(r, 1, r.unitCost, ::money)}${cells(r, 2, r.amount, ::money)}${figures(r.prev)}${figures(r.period)}${figures(r.toDate)}</tr>"
         }
+        val asOf = "As of ${date(abstract.asOf)}"
+        val target = overall.target ?: project.targetAccomplishment
         return page(
-            "Abstract of Physical Accomplishment",
+            if (billing != null) "Summary of Work Accomplished" else "Abstract of Physical Accomplishment",
             """
-            ${apaTop("As of ${date(abstract.asOf)}", project, documents, overall.target ?: project.targetAccomplishment, overall.actual)}
+            ${if (billing != null) apaTop(billing.covered.trim().ifEmpty { null }?.let { "Period covered: $it" } ?: asOf, project, documents, target, overall.actual, "SUMMARY OF WORK ACCOMPLISHED")
+              else apaTop(asOf, project, documents, target, overall.actual)}
             <table class='apa'>
               <thead>${apaHead(earlier)}</thead>
               <tbody>$rows</tbody>
             </table>
-            <div class='keep'>${signatures(signatories, "Checked by", "Approved by")}</div>
+            <div class='keep'>${if (billing != null) billingSignatures(signatories) else signatures(signatories, "Checked by", "Approved by")}</div>
             """,
             banner,
             fullPage = true,
@@ -982,7 +992,7 @@ object BlueBookForms {
         td.nw { white-space: nowrap; }
         td.day { font-weight: bold; width: 18%; }
         /* Room to write a few lines; typed recommendations make it taller. Short, so the sign-offs fit under section VII. */
-        td.rec { height: 15mm; }
+        td.rec { height: 10mm; }
         td.empty { text-align: center; color: #555; }
         tr.tot { break-before: avoid; }
         tr.tot td { font-weight: bold; }

@@ -157,6 +157,16 @@ test('days left, schedule words, dates, money, attachment paths', () => {
   assert.equal(L.shownWord('100% / RFO'), '100% / RFO');
   assert.equal(L.formatPhp(-1234.5), '-₱1,234.50');
   assert.equal(L.netAmount({ grossAmount: 1000, retentionPct: 10 }), 900);
+  // Retention to the centavo, half up, as the official billing has it: 10% of 1,282.35 is 128.24, not floating point's 128.23499….
+  assert.equal(L.pctOf(1282.35, 10), 128.24);
+  assert.equal(L.netAmount({ grossAmount: 1282.35, retentionPct: 10 }), 1154.11);
+  assert.equal(L.formatPhp(L.paidAmount({ grossAmount: 1282.35, retentionPct: 10, ...L.facilityDeductions(1282.35) })), '₱881.61');
+  // A community facility: 10% retention, 15% recoupment, VAT 5% ÷ 1.12 and withholding 2% ÷ 1.12, each to the centavo.
+  const cut = L.facilityDeductions(1_000_000);
+  assert.deepEqual(cut, { recoupmentAmount: 150000, vatAmount: 44642.86, withholdingAmount: 17857.14 });
+  assert.equal(L.paidAmount({ grossAmount: 1_000_000, retentionPct: 10, ...cut }), 687500);
+  assert.equal(L.paidAmount({ grossAmount: 1000, retentionPct: 10 }), 900);
+  assert.deepEqual(L.billingErrors({ date: '2026-11-10', grossAmount: '1000', withholdingAmount: 'x' }), ['The withholding tax must be a number.']);
   assert.equal(L.isOpenIssue({ status: 'Pending' }), true);
   assert.equal(L.isOpenIssue({ status: 'Resolved' }), false);
   // Saved before Pending / Resolved: Approved, No Action and Closed read as resolved; anything else stays open.
@@ -408,11 +418,12 @@ test('website edits: a new billing is the record the app uploads, with share and
   const ctx = { uuid: 'b1', projectUuid: 'p', assignedUids: ['me'], uid: 'me', now: 7 };
   // A 10,000,000 contract with 500,000 already billed (gross); this billing is 1,500,000 gross.
   const earlier = [{ grossAmount: 100000 }, { grossAmount: '400000' }];
-  const f = { name: ' 3rd Progress Billing ', dvNo: 'DV-1', date: '2026-11-10', periodCovered: 'November 1 - 30, 2026', billingType: '', grossAmount: '1,500,000', units: '', unitPrice: '', retentionPct: '10' };
+  const f = { name: ' 3rd Progress Billing ', dvNo: 'DV-1', date: '2026-11-10', periodCovered: 'November 1 - 30, 2026', billingType: '', grossAmount: '1,500,000', units: '', unitPrice: '', retentionPct: '10', vatAmount: '66,964.29' };
   const r = L.newPaymentRecord(ctx, f, earlier, 10_000_000);
   assert.deepEqual({ ...r, data: undefined }, { uuid: 'b1', type: 'project_payments', projectUuid: 'p', assignedUids: ['me'], revision: 1, updatedAt: 7, updatedByUid: 'me', isDeleted: false, data: undefined });
   assert.deepEqual(JSON.parse(r.data), { name: '3rd Progress Billing', dvNo: 'DV-1', date: '2026-11-10', periodCovered: 'November 1 - 30, 2026', grossAmount: 1500000,
-    percentage: 15, balanceAmount: 8000000, balancePercentage: 80, fileUrl: '', billingType: '', units: 0, unitPrice: 0, retentionPct: 10 });
+    percentage: 15, balanceAmount: 8000000, balancePercentage: 80, fileUrl: '', billingType: '', units: 0, unitPrice: 0, retentionPct: 10,
+    recoupmentAmount: 0, vatAmount: 66964.29, withholdingAmount: 0 });
   assert.deepEqual(L.newPaymentAudit(r), { actionType: 'Payment Creation', details: 'Created payment billing: 3rd Progress Billing (DV-1)', oldValue: '',
     newValue: 'Billing: 3rd Progress Billing, DV: DV-1, Gross: ₱1500000, Retention: 10%' });
   // A housing billing: units × amount per unit, named after its type when the name is blank.
@@ -658,7 +669,8 @@ test('editing a billing: fields only, or a changed gross that moves its own and 
   const form = { name: ' B fixed ', dvNo: ' DV-2 ', date: '2026-11-12', periodCovered: 'Nov', billingType: '', grossAmount: '200', retentionPct: '10' };
   const same = L.editedBillings(payments, payments[1], form, cost);
   assert.equal(same.length, 1);
-  assert.deepEqual(same[0][1], { name: 'B fixed', dvNo: 'DV-2', date: '2026-11-12', periodCovered: 'Nov', grossAmount: 200, billingType: '', units: 0, unitPrice: 0, retentionPct: 10 });
+  assert.deepEqual(same[0][1], { name: 'B fixed', dvNo: 'DV-2', date: '2026-11-12', periodCovered: 'Nov', grossAmount: 200, billingType: '', units: 0, unitPrice: 0, retentionPct: 10,
+    recoupmentAmount: 0, vatAmount: 0, withholdingAmount: 0 });
   const moved = L.editedBillings(payments, payments[1], { ...form, grossAmount: '250' }, cost);
   assert.deepEqual(moved.map(([p]) => p.uuid), ['b', 'c']);
   assert.deepEqual([moved[0][1].grossAmount, moved[0][1].percentage, moved[0][1].balanceAmount, moved[0][1].balancePercentage], [250, 25, 650, 65]);
@@ -2185,4 +2197,32 @@ test('a new weekly report starts with the latest report\'s manpower and equipmen
   const start = L.MANPOWER_START.map(designation => ({ designation, count: 0 }));
   assert.deepEqual(L.carriedCrew([]), { manpower: start, equipment: [] });
   assert.deepEqual(L.carriedCrew([r('Oct 19, 2026 - Oct 25, 2026', [], [])]).manpower, start);
+});
+
+test('a community facility advance payment: 15% of the original contract, paid in full, recouped by the billings after it', () => {
+  assert.equal(L.advanceAmount({ contractCostOriginal: 10_000_000, contractCostRevised: 12_000_000 }), 1_500_000);
+  const advance = { uuid: 'a', billingType: L.ADVANCE_PAYMENT, grossAmount: 1_500_000 };
+  // No advance saved: the full 15% as before. With one, no more than what is left.
+  assert.equal(L.advanceLeft([], []), null);
+  assert.equal(L.facilityDeductions(2_000_000).recoupmentAmount, 300_000);
+  const b1 = { uuid: 'b1', grossAmount: 2_000_000, recoupmentAmount: 300_000 }, b2 = { uuid: 'b2', grossAmount: 7_000_000, recoupmentAmount: 1_100_000 };
+  assert.equal(L.advanceLeft([advance], [b1]), 1_200_000);
+  assert.equal(L.facilityDeductions(2_000_000, 1_200_000).recoupmentAmount, 300_000);
+  assert.equal(L.facilityDeductions(2_000_000, 100_000).recoupmentAmount, 100_000);
+  assert.equal(L.facilityDeductions(2_000_000, 0).recoupmentAmount, 0);
+  assert.equal(L.advanceLeft([advance], [b1, b2]), 100_000);
+  // An edited billing's own recoupment is not counted against it.
+  assert.equal(L.advanceLeft([advance], [b1, b2], b2), 1_200_000);
+  assert.equal(L.advanceLeft([advance], [b1, b2, { uuid: 'b3', recoupmentAmount: 100_000 }]), 0);
+
+  // Saved with its typed amount, no retention and no deductions, and never checked against the work done.
+  const f = { name: '', dvNo: '', date: '2026-11-10', periodCovered: '', billingType: L.ADVANCE_PAYMENT, grossAmount: '1,500,000', retentionPct: '10', recoupmentAmount: '225000.00', vatAmount: '66964.29' };
+  assert.deepEqual(L.billingErrors(f), []);
+  const r = JSON.parse(L.newPaymentRecord({ uuid: 'a', projectUuid: 'p', assignedUids: [], uid: 'me', now: 1 }, f, [], 10_000_000).data);
+  assert.deepEqual([r.name, r.grossAmount, r.retentionPct, r.recoupmentAmount, r.vatAmount, r.withholdingAmount, r.units, r.unitPrice], [L.ADVANCE_PAYMENT, 1_500_000, 0, 0, 0, 0, 0, 0]);
+  assert.equal(L.paidAmount(r), 1_500_000);
+  assert.deepEqual(L.billingAheadErrors({}, [], [], [], f), []);
+  // Editing or deleting it moves no balance.
+  assert.deepEqual(L.editedBillings([b1, b2], advance, { ...f, grossAmount: '1,600,000' }, 10_000_000).map(([p]) => p.uuid), ['a']);
+  assert.deepEqual(L.deletedBillingEdits([b1, b2], advance, 10_000_000), [[advance, null]]);
 });

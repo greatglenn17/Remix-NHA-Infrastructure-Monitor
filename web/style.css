@@ -709,13 +709,19 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bill-table td.word { font-weight: 400; color: var(--text-2); }
 @media (min-width: 900px) { .bill-sum { display: none; } .bill-table { display: block; } }
 .kv b.word { font-weight: 400; color: var(--text-2); } /* "No billings yet" in place of an amount */
-/* Payments (BillingSummary, PaymentCard): one card per billing, two across from 600px. */
-.pay-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 12px; }
-.pay-card { padding: 12px 16px 14px; min-width: 0; }
-.pc-head { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; }
-.pc-head h3 { font-size: 15px; font-weight: 600; }
-.pc-head .muted { font-size: 12px; }
-.pay-card > .muted { margin: 6px 0; }
+/* Payments: one ledger table, a row per billing; a second line in a cell (DV No., period, %) sits small under it. */
+.pay-table { padding: 0; overflow: hidden; }
+.pay-table .grid-table { margin: 0; }
+.pay-table .grid-table td { vertical-align: top; }
+.pay-table .grid-table tr > :first-child { border-left: 0; }
+.pay-table .grid-table tr > :last-child { border-right: 0; }
+.pay-table .grid-table thead th { border-top: 0; }
+.pay-table .grid-table tbody tr:last-child td { border-bottom: 0; }
+.pay-table td.num { white-space: nowrap; }
+.pay-table td.name { font-weight: 600; min-width: 150px; }
+.pay-table td small { display: block; font-size: 12px; font-weight: 400; color: var(--text-2); }
+.pay-table td.act { white-space: nowrap; vertical-align: middle; text-align: right; } /* Edit lines up down the rows whether or not a scanned DV sits before it */
+.pay-table td.act > * + * { margin-left: 6px; }
 
 /* Documents: LogEntry rows; continuances sit under their suspension; requests not yet packaged stand out. */
 .entry { display: grid; gap: 2px; padding: 10px 12px; margin-top: 6px; border-radius: 6px; background: var(--surface-variant); font-size: 13px; min-width: 0; }
@@ -776,7 +782,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bb th.sub { background: #f2f2f2; }
 .bb td.day { font-weight: bold; width: 18%; }
 /* Room to write a few lines; typed recommendations make it taller. Short, so the sign-offs fit under section VII. */
-.bb td.rec { height: 15mm; }
+.bb td.rec { height: 10mm; }
 .bb td.empty { display: table-cell; text-align: center; color: #555; }
 .bb tr.tot { break-before: avoid; }
 .bb tr.tot td { font-weight: bold; }
@@ -863,8 +869,8 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .plan-tools .danger { margin: 0 0 0 auto; }
 /* The plan's actions are outlined buttons, and Plan setup opens its tools as one tight row of them under the toolbar,
    Delete plan last in rose (user, 2026-11-25: they must read as buttons, with no dead space). */
-.lots-head .text-btn, .lots-head a.file, .plan-panel .text-btn, .entry > .entry-edit, .month-head .text-btn, .apa-foot .text-btn, .apa-actions .text-btn, #bc-page .text-btn:not([data-days]) { padding: 8px 12px; border: 1px solid var(--outline); border-radius: 6px; background: var(--field); }
-.lots-head .text-btn:hover, .lots-head a.file:hover, .plan-panel .text-btn:hover, #plan-setup[aria-expanded="true"], .entry > .entry-edit:hover, .month-head .text-btn:hover, .apa-foot .text-btn:hover, .apa-actions .text-btn:hover, #bc-page .text-btn:not([data-days]):hover, #bc-page [data-help][aria-expanded="true"] { background: var(--primary-container); border-color: var(--link); }
+.lots-head .text-btn, .lots-head a.file, .pay-table .text-btn, .pay-table a.file, .plan-panel .text-btn, .entry > .entry-edit, .month-head .text-btn, .apa-foot .text-btn, .apa-actions .text-btn, #bc-page .text-btn:not([data-days]) { padding: 8px 12px; border: 1px solid var(--outline); border-radius: 6px; background: var(--field); }
+.lots-head .text-btn:hover, .lots-head a.file:hover, .pay-table .text-btn:hover, .pay-table a.file:hover, .plan-panel .text-btn:hover, #plan-setup[aria-expanded="true"], .entry > .entry-edit:hover, .month-head .text-btn:hover, .apa-foot .text-btn:hover, .apa-actions .text-btn:hover, #bc-page .text-btn:not([data-days]):hover, #bc-page [data-help][aria-expanded="true"] { background: var(--primary-container); border-color: var(--link); }
 .lots-head .lots-links { gap: 8px; }
 .plan-panel { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 .plan-panel[hidden] { display: none; }
@@ -1080,6 +1086,11 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bc-grid .bc-day { padding: 2px 2px 2px 0; text-align: right; font-size: 10px; font-weight: 400; letter-spacing: 0; }
 .bc-grid .bc-cell { min-width: 9px; height: 30px; padding: 0; border-right-color: color-mix(in srgb, var(--outline) 30%, transparent); } /* a day */
 .bc-grid.can .bc-cell { cursor: cell; }
+/* bindChart's scroll bar between the items and the figures, in place of the box's own under the last row: the box's width less the sheet's left border (so it never widens the sheet), at 100% whatever the zoom */
+#bc-page [data-sheet] { container-type: inline-size; scrollbar-width: none; }
+.bc-grid .bc-scroll td { padding: 0; border-right-width: 0; }
+.bc-scrollbar { position: sticky; left: 0; z-index: 2; width: calc(100cqw - 1px); zoom: calc(1 / var(--bc-zoom, 1)); overflow-x: scroll; scrollbar-width: auto; scrollbar-color: var(--accent) var(--field); }
+.bc-scrollbar > div { height: 1px; }
 /* The day pointed at and the project's planned % by it, over the cell. */
 .bc-tip { position: fixed; z-index: 5; transform: translate(-50%, calc(-100% - 6px)); padding: 4px 8px; border: 1px solid var(--outline); border-radius: 6px;
   background: var(--surface-solid); color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }

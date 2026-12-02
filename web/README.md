@@ -60,7 +60,9 @@ is read only.
   quantity, unit cost and amount, what was billed before, in this billing and to date as quantity, amount and share,
   subtotals and the grand total. It has neither BALANCE nor equivalent-units columns. It is signed by its own four
   (`P.billingSignatories`, the project's `billing*` fields): Prepared by, Checked by, Reviewed by and Recommending
-  Approval. Its figures (`L.billingAbstract`,
+  Approval. A community facility has no lots or units to bill by: its billing abstract is Print abstract's sheet (the
+  abstract's own rows, target and actual) under SUMMARY OF WORK ACCOMPLISHED and the period covered, with these four
+  signers, and only the period is typed. Its figures (`L.billingAbstract`,
   the phone's `BillingAbstract.of`):
   - **The part amounts** are the uploaded abstract's own, its parts' contract amounts by accomplishment line
     (`L.abstractLineAmounts`), not the bar chart's or the Scope of Works'. A line without an amount is left out.
@@ -72,7 +74,7 @@ is read only.
     else its saleable lots), at 2 decimals. A blank, unreadable or negative figure is 0. Only
     the sheet redraws as they are typed, and they survive a redraw for an arriving record (kept on the page), but not
     leaving the page.
-  - **The heading** says "Period covered: ..." when one is typed, else "As of October 30, 2026". The target is the
+  - **The heading** is "SUMMARY OF WORK ACCOMPLISHED", or "ABSTRACT OF MILESTONE ACCOMPLISHMENT" when only Milestone 1 or 2 units are typed (a housing construction billing), as on the phone; under it, "Period covered: ..." when one is typed, else "As of October 30, 2026". The target is the
     bar chart's plan on the "As of" date, else the project's stored target, and the actual is the abstract's own
     overall actual, both as on Print abstract (it is not what is billed to date; that is the grand total's TO DATE).
     Prepared, Checked and Approved by are the monthly report's signatories.

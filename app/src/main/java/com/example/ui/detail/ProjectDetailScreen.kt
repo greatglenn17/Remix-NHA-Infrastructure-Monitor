@@ -77,6 +77,7 @@ fun ProjectDetailScreen(
     val monthlyReports by viewModel.monthlyReports.collectAsState()
     val projectIssues by viewModel.projectIssues.collectAsState()
     val projectPayments by viewModel.projectPayments.collectAsState()
+    val projectAdvances by viewModel.projectAdvances.collectAsState()
     val auditLogs by viewModel.auditLogs.collectAsState()
     val dailyWeatherLogs by viewModel.dailyWeatherLogs.collectAsState()
     val section by viewModel.selectedSection.collectAsState()
@@ -432,6 +433,11 @@ fun ProjectDetailScreen(
                             }
                         }
                     }
+                    ProjectSection.CHART -> com.example.ui.detail.sections.BarChartSection(
+                        currentProject, pendingDocuments, LocalDate.now(),
+                        onSave = { json: String -> viewModel.saveBarChart(currentProject.id, json) }
+                            .takeIf { currentUser.role.hasPermission(Permission.MANAGE_BAR_CHART) }
+                    )
                     ProjectSection.ACTUAL -> {
                         val canUpload = currentUser.role.hasPermission(Permission.SUBMIT_REPORT)
                         com.example.ui.detail.sections.ActualAccomplishmentSection(
@@ -467,6 +473,9 @@ fun ProjectDetailScreen(
                         actualPercent = currentProject.actualAccomplishment,
                         currentUserRole = currentUser.role,
                         isHousing = isHousingProject,
+                        isFacility = com.example.data.model.isCommunityFacility(currentProject.projectType),
+                        advances = projectAdvances,
+                        advanceAmount = com.example.data.model.advanceAmount(currentProject.contractCostOriginal),
                         landPerLot = { date ->
                             com.example.util.BillingAbstract.partAmounts(currentProject, pendingDocuments, runCatching { java.time.LocalDate.parse(date) }.getOrNull())[1] /
                                 com.example.util.BillingAbstract.units(currentProject, com.example.util.SdpSummary.of(allSitesSdpItems).saleable.count)
