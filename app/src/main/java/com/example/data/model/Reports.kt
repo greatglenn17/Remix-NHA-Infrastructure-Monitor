@@ -227,13 +227,16 @@ data class MonthlyReport(
 data class PlannedActivity(val description: String, val target: String)
 
 /**
- * What the Monthly Inspection Report has no records for, typed on the Monthly tab: next month's planned activities and
- * the month's accident counts (blank when not filled in, so the form leaves a line to write on). web/logic.js inspectionOf.
+ * What the Monthly Inspection Report has no records for, made on the Monthly tab: next month's planned activities, the
+ * month's accident counts (blank when not filled in, so the form leaves a line to write on) and the [photos] chosen from
+ * the month's weekly reports, in week order. [created]: the report has been saved once. web/logic.js inspectionOf.
  */
 data class MonthlyInspection(
     val planned: List<PlannedActivity> = emptyList(),
     val accidents: String = "",
-    val lostTime: String = ""
+    val lostTime: String = "",
+    val photos: List<String> = emptyList(),
+    val created: Boolean = false
 ) {
     fun toJson(): String = org.json.JSONObject().apply {
         put("planned", org.json.JSONArray().apply {
@@ -241,6 +244,7 @@ data class MonthlyInspection(
         })
         put("accidents", accidents)
         put("lostTime", lostTime)
+        put("photos", org.json.JSONArray(photos.distinct()))
     }.toString()
 
     companion object {
@@ -248,12 +252,15 @@ data class MonthlyInspection(
         fun parse(json: String): MonthlyInspection = runCatching {
             val o = org.json.JSONObject(json.ifBlank { "{}" })
             val rows = o.optJSONArray("planned") ?: org.json.JSONArray()
+            val photos = o.optJSONArray("photos") ?: org.json.JSONArray()
             MonthlyInspection(
                 (0 until rows.length()).mapNotNull { i ->
                     rows.optJSONObject(i)?.let { PlannedActivity(it.optString("description").trim(), it.optString("target").trim()) }
                 }.filter { it.description.isNotEmpty() || it.target.isNotEmpty() },
                 o.optString("accidents").trim(),
-                o.optString("lostTime").trim()
+                o.optString("lostTime").trim(),
+                (0 until photos.length()).map { photos.optString(it) }.filter { it.isNotBlank() }.distinct(),
+                created = o.length() > 0
             )
         }.getOrDefault(MonthlyInspection())
     }

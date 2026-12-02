@@ -401,7 +401,7 @@ object BlueBookForms {
      * month's weather day by day, progress from its last weekly report against the last one before it, manpower
      * averaged over its weekly reports (man-days: each week's count times its days in the month not marked no work),
      * equipment from its last weekly report that lists any, the weeks' activities, the issues and letters to the
-     * contractor dated in the month, and the [photos] (two from each week). [inspection] gives what the records do not hold.
+     * contractor dated in the month, and the [photos] chosen on the Monthly tab. [inspection] gives what the records do not hold.
      * web/print.js monthlyInspectionHtml prints the same page.
      */
     fun monthlyInspection(

@@ -1257,7 +1257,10 @@ function drawProject(page) {
   const month = document.getElementById('month');
   if (month) month.onchange = async () => {
     // What is typed on another month's inspection report goes when this month's is typed into; ask first.
-    if (page.mir && page.mir.month !== month.value && !await ask('Discard your changes to the inspection report?', DISCARD)) { month.value = page.mir.month; return; }
+    if (page.mir && page.mir.month !== month.value) {
+      if (inspectionChanged(c, page.mir) && !await ask('Discard your changes to the inspection report?', DISCARD)) { month.value = page.mir.month; return; }
+      page.mir = null;
+    }
     page.month = month.value; drawProject(page);
   };
   if (main.querySelector('.mir')) bindInspection(c);
@@ -1969,79 +1972,115 @@ function monthlyView(c) {
 }
 
 /**
- * MonthlyInspectionCard: the inspection report's typed parts for `month`, typed into the form's own two tables (planned
- * activities, with one empty row to type in, and the safety counts). What is typed is kept in page.mir until saved, so a
- * redraw from a sync keeps it.
+ * MonthlyInspectionCard: Create until the month's inspection report is saved once, then what it holds with Edit and Print.
+ * Create and Edit open the form (MonthlyInspectionDialog): the planned activities, with one empty row to type in, the
+ * safety counts, and the photos to print, chosen from the month's weekly reports (none chosen to start). The open form
+ * is page.mir until saved, so a redraw from a sync keeps it.
  */
 function inspectionView(c, month) {
-  const { page, of } = c;
+  const { page } = c;
   const key = P.monthKey(month);
-  const saved = of('monthly_reports').find(r => (r.reportingMonth || '').trim().toLowerCase() === month.toLowerCase());
   const can = L.canEdit(c.project, s.user.uid, s.claims);
-  const v = page.mir?.month === month ? page.mir : L.inspectionOf(saved?.inspectionJson);
+  const done = L.inspectionOf(savedInspection(c, month)?.inspectionJson);
+  const v = page.mir?.month === month ? page.mir : null;
+  const head = actions => `<div class="month-head"><h2>Monthly inspection report – ${esc(month)}</h2>${actions}</div>`;
+  if (!v && !done.created) {
+    return `<section class="card section month mir">${head(can ? `<button class="btn" id="mir-open">${icon('add_circle', 'sm')}Create inspection report</button>` : '')}
+      ${can ? '' : emptyLine('Not created yet.')}</section>`;
+  }
+  if (!v) {
+    const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    return `<section class="card section month mir">${head(`${can ? `<button class="text-btn" id="mir-open">${icon('edit', 'sm')}Edit</button>` : ''}
+      ${key ? `<a class="text-btn" href="#/p/${esc(page.id)}/print/mir-${key}">${icon('print', 'sm')}Print inspection report</a>` : ''}`)}
+      <p class="mir-sum">${n(done.planned.length, 'planned activity', 'planned activities')} · Accidents ${esc(done.accidents || '–')} · Lost-time ${esc(done.lostTime || '–')} · ${n(done.photos.length, 'photo', 'photos')}</p>
+    </section>`;
+  }
   const rows = [...v.planned];
-  if (can && (!rows.length || rows.at(-1).description || rows.at(-1).target)) rows.push({ description: '', target: '' });
+  if (!rows.length || rows.at(-1).description || rows.at(-1).target) rows.push({ description: '', target: '' });
   const hint = { description: 'Type an activity', target: 'Target date or remarks' };
-  const cell = (i, k, label) => (can ? `<input data-mir="${k}" data-i="${i}" value="${esc(rows[i][k])}" placeholder="${hint[k]}" aria-label="${esc(label)}">` : esc(rows[i][k]));
-  const count = (k, label) => (can ? `<input data-mir="${k}" value="${esc(v[k])}" inputmode="numeric" aria-label="${esc(label)}">` : esc(v[k] || '–'));
-  return `<section class="card section month mir">
-    <div class="month-head">
-      <h2>Monthly inspection report – ${esc(month)}</h2>
-      ${key ? `<a class="text-btn" href="#/p/${esc(page.id)}/print/mir-${key}">${icon('print', 'sm')}Print inspection report</a>` : ''}
-    </div>
+  const cell = (i, k, label) => `<input data-mir="${k}" data-i="${i}" value="${esc(rows[i][k])}" placeholder="${hint[k]}" aria-label="${esc(label)}">`;
+  const count = (k, label) => `<input data-mir="${k}" value="${esc(v[k])}" inputmode="numeric" aria-label="${esc(label)}">`;
+  const weeks = key ? P.inspectionWeeks(c.weekly, key).weeks : [];
+  const withPhotos = weeks.map(w => ({ w, refs: L.attachmentList(w.attachedPhotoUrlsJson).filter(x => !L.isPdf(x)), details: L.photoDetails(w.photoDetailsJson) }))
+    .filter(x => x.refs.length);
+  const pick = (w, details) => (ref, i) => {
+    const title = details[ref]?.title || '';
+    if (!L.storagePathOf(ref)) return `<li><span class="thumb gone">${icon('photo_camera')}<small>Not uploaded yet</small></span></li>`;
+    return `<li><label class="pick"><input type="checkbox" data-mir-photo value="${esc(ref)}"${v.photos.includes(ref) ? ' checked' : ''} aria-label="${esc(`${title || `Photo ${i + 1}`}, ${w.reportingWeek}`)}">`
+      + `<span class="thumb" data-file="${esc(ref)}" data-alt="">${icon('photo_camera')}</span>${title ? `<small>${esc(title)}</small>` : ''}</label></li>`;
+  };
+  return `<section class="card section month mir">${head('')}
     <div class="scroll"><table class="grid-table mir-sheet">
       <thead><tr><th colspan="3">Planned activities for next month</th></tr><tr><th class="no"></th><th>Description</th><th>Target date / remarks</th></tr></thead>
-      <tbody>${rows.length ? rows.map((r, i) => `<tr><td class="no">${i + 1}.</td><td>${cell(i, 'description', `Activity ${i + 1} description`)}</td><td>${cell(i, 'target', `Activity ${i + 1} target date or remarks`)}</td></tr>`).join('')
-        : '<tr><td colspan="3" class="muted">None yet.</td></tr>'}</tbody>
+      <tbody>${rows.map((r, i) => `<tr><td class="no">${i + 1}.</td><td>${cell(i, 'description', `Activity ${i + 1} description`)}</td><td>${cell(i, 'target', `Activity ${i + 1} target date or remarks`)}</td></tr>`).join('')}</tbody>
     </table></div>
     <div class="scroll"><table class="grid-table mir-sheet">
       <thead><tr><th colspan="4">Safety / accident report</th></tr></thead>
       <tbody><tr><th>No. of accidents / incidents this month</th><td class="num">${count('accidents', 'Accidents or incidents this month')}</td><th>Lost-time incidents</th><td class="num">${count('lostTime', 'Lost-time incidents')}</td></tr></tbody>
     </table></div>
-    ${can ? `<div class="form-foot"><p class="error" role="alert" id="mir-error"></p><div class="actions">
-      <button class="text-btn" id="mir-discard"${page.mir?.month === month ? '' : ' hidden'}>Discard</button><button class="btn" id="mir-save">Save</button></div></div>` : ''}
+    <h3 class="mir-photos-head">Photos to print <span class="muted" id="mir-count">· ${v.photos.length} chosen</span></h3>
+    ${withPhotos.length ? withPhotos.map(({ w, refs, details }) => `<div class="mir-week">
+      <p>${esc(w.reportingWeek)} <span class="muted" data-week-count>· ${refs.filter(r => v.photos.includes(r)).length} of ${refs.length}</span></p>
+      <ul class="photos picks">${refs.map(pick(w, details)).join('')}</ul></div>`).join('') : emptyLine("No photos in this month's weekly reports.")}
+    <div class="form-foot"><p class="error" role="alert" id="mir-error"></p><div class="actions">
+      <button class="text-btn" id="mir-cancel">Cancel</button><button class="btn" id="mir-save">Save</button></div></div>
   </section>`;
 }
 
-/** The inspection sheet's boxes: each keystroke goes into page.mir; Save stores it on the month's record (making it when there is none). */
+/** The month's monthly record, which holds its inspection report. */
+const savedInspection = (c, month) => c.of('monthly_reports').find(r => (r.reportingMonth || '').trim().toLowerCase() === month.toLowerCase());
+/** Whether the open inspection form differs from what is saved. */
+const inspectionChanged = (c, mir) => !!mir && L.inspectionJson(mir) !== L.inspectionJson(L.inspectionOf(savedInspection(c, mir.month)?.inspectionJson));
+
+/** Create/Edit open the form; each keystroke and tick goes into page.mir; Save stores it on the month's record (making it when there is none). */
 function bindInspection(c) {
-  const { page, of } = c;
+  const { page } = c;
   const month = document.querySelector('.mir h2')?.textContent.replace(/^Monthly inspection report – /, '');
   const sheet = main.querySelector('.mir');
-  if (!month || !sheet.querySelector('#mir-save')) return;
-  const saved = () => of('monthly_reports').find(r => (r.reportingMonth || '').trim().toLowerCase() === month.toLowerCase());
-  const draft = () => {
-    if (page.mir?.month !== month) page.mir = { month, ...L.inspectionOf(saved()?.inspectionJson) };
-    return page.mir;
+  if (!month) return;
+  const open = document.getElementById('mir-open');
+  if (open) open.onclick = () => { page.mir = { month, ...L.inspectionOf(savedInspection(c, month)?.inspectionJson) }; drawProject(page); };
+  if (!sheet.querySelector('#mir-save')) return;
+  const draft = page.mir;
+  // Ticked photos in the form's order (week order); one in two weeks counts once.
+  const ticks = () => [...new Set([...sheet.querySelectorAll('[data-mir-photo]:checked')].map(x => x.value))];
+  sheet.onchange = e => {
+    if (!e.target.matches('[data-mir-photo]')) return;
+    sheet.querySelectorAll('[data-mir-photo]').forEach(x => { if (x.value === e.target.value) x.checked = e.target.checked; });
+    draft.photos = ticks();
+    document.getElementById('mir-count').textContent = `· ${draft.photos.length} chosen`;
+    sheet.querySelectorAll('.mir-week').forEach(wk => {
+      const on = [...wk.querySelectorAll('[data-mir-photo]')].filter(x => x.checked).length;
+      wk.querySelector('[data-week-count]').textContent = `· ${on} of ${wk.querySelectorAll('li').length}`;
+    });
   };
   sheet.oninput = e => {
     const k = e.target.dataset.mir;
     if (!k) return;
-    const d = draft();
-    if (k === 'accidents' || k === 'lostTime') d[k] = e.target.value;
-    else {
-      const i = Number(e.target.dataset.i);
-      d.planned[i] ||= { description: '', target: '' };
-      d.planned[i][k] = e.target.value;
-      // A row typed into last gets an empty one after it.
-      if (i === sheet.querySelectorAll('[data-mir="description"]').length - 1 && e.target.value.trim()) {
-        const active = { k, i, at: e.target.selectionStart };
-        drawProject(page);
-        const again = main.querySelector(`.mir [data-mir="${active.k}"][data-i="${active.i}"]`);
-        again?.focus(); again?.setSelectionRange(active.at, active.at);
-        return;
-      }
+    if (k === 'accidents' || k === 'lostTime') { draft[k] = e.target.value; return; }
+    const i = Number(e.target.dataset.i);
+    draft.planned[i] ||= { description: '', target: '' };
+    draft.planned[i][k] = e.target.value;
+    // A row typed into last gets an empty one after it.
+    if (i === sheet.querySelectorAll('[data-mir="description"]').length - 1 && e.target.value.trim()) {
+      const active = { k, i, at: e.target.selectionStart };
+      drawProject(page);
+      const again = main.querySelector(`.mir [data-mir="${active.k}"][data-i="${active.i}"]`);
+      again?.focus(); again?.setSelectionRange(active.at, active.at);
     }
-    document.getElementById('mir-discard').hidden = false;
   };
-  document.getElementById('mir-discard').onclick = () => { page.mir = null; drawProject(page); };
+  document.getElementById('mir-cancel').onclick = async () => {
+    if (inspectionChanged(c, page.mir) && !await ask('Discard your changes to the inspection report?', DISCARD)) return;
+    page.mir = null; drawProject(page);
+  };
   document.getElementById('mir-save').onclick = async () => {
     const btn = document.getElementById('mir-save'), err = document.getElementById('mir-error');
-    const rec = saved(), json = L.inspectionJson(draft());
-    if (json === L.inspectionJson(L.inspectionOf(rec?.inspectionJson))) { page.mir = null; drawProject(page); return; }
+    const rec = savedInspection(c, month);
+    draft.photos = ticks(); // a tick for a photo since taken out of its weekly report goes
+    if (L.inspectionOf(rec?.inspectionJson).created && !inspectionChanged(c, draft)) { page.mir = null; drawProject(page); return; }
     if (!navigator.onLine) { err.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
     btn.disabled = true; err.textContent = '';
-    const weeks = L.monthReports(c.weekly, month);
+    const json = L.inspectionJson(draft), weeks = L.monthReports(c.weekly, month);
     try {
       await (rec ? saveEdit(c, rec, { inspectionJson: json }, 'monthly report', L.monthlyAudit(month, weeks, true))
         : addRecord(c, ids => L.newMonthlyRecord({ ...ids, preparedBy: s.profile.name || s.user.email }, month, weeks, '', json), L.monthlyAudit(month, weeks, false)));
@@ -5121,7 +5160,7 @@ async function drawMonthlyPrint(c) {
   btn.onclick = () => window.print();
 }
 
-/** The Monthly Inspection Report (BlueBookForms.monthlyInspection) for `#/p/<id>/print/mir-2026-09`; its photos are two from each of the month's weeks. */
+/** The Monthly Inspection Report (BlueBookForms.monthlyInspection) for `#/p/<id>/print/mir-2026-09`; its photos are the ones chosen on the Monthly tab. */
 async function drawInspectionPrint(c) {
   const { page, project, of, documents, weekly } = c;
   const key = page.sub.slice(4), month = P.monthName(key);
@@ -5134,22 +5173,20 @@ async function drawInspectionPrint(c) {
     <div class="bb-scroll"><div class="bb" id="sheet"></div></div>`;
   bindSignatories(c, 'monthly');
   const { weeks, previous } = P.inspectionWeeks(weekly, key);
-  // Two from each week, in week order; files not uploaded yet and PDFs are left out, as on the phone.
+  const saved = of('monthly_reports').find(r => (r.reportingMonth || '').trim().toLowerCase() === month.toLowerCase());
+  const inspection = L.inspectionOf(saved?.inspectionJson);
+  // The photos chosen on the Monthly tab, with their titles from the weekly reports; one that will not open is left out, as on the phone.
+  const details = Object.assign({}, ...weeks.map(w => L.photoDetails(w.photoDetailsJson)));
   const photos = [];
-  for (const w of weeks) {
-    const details = L.photoDetails(w.photoDetailsJson), before = photos.length;
-    for (const ref of L.attachmentList(w.attachedPhotoUrlsJson).filter(x => !L.isPdf(x))) {
-      if (photos.length - before === 2) break;
-      const src = await photoUrl(ref);
-      if (src) photos.push({ src, title: details[ref]?.title || '', takenAt: details[ref]?.takenAt || '' });
-    }
+  for (const ref of inspection.photos) {
+    const src = await photoUrl(ref);
+    if (src) photos.push({ src, title: details[ref]?.title || '', takenAt: details[ref]?.takenAt || '' });
   }
   if (page.printToken !== token || page !== s.page) return;
-  const saved = of('monthly_reports').find(r => (r.reportingMonth || '').trim().toLowerCase() === month.toLowerCase());
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = P.monthlyInspectionHtml({
     project, month: key, weeks, previous, docs: documents, issues: of('project_issues'),
-    letters: L.mergedLetters(of('contractor_letters'), documents), inspection: L.inspectionOf(saved?.inspectionJson), photos,
+    letters: L.mergedLetters(of('contractor_letters'), documents), inspection, photos,
     // shortcut: weather comes only from the logs synced with weekly reports, as on the monthly form.
     weather: weekly.flatMap(r => (Array.isArray(r._weather) ? r._weather : [])),
     signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png',

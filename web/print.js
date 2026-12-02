@@ -598,7 +598,7 @@ export function inspectionWeeks(all, month) {
 /**
  * BlueBookForms.monthlyInspection: the Monthly Inspection Report for `month` ("2026-09"), for a `.bb` sheet. `weeks` and
  * `previous` are inspectionWeeks'; `weather` every logged day; `letters` merged; `inspection` is L.inspectionOf the
- * month's record; `photos` {src, title, takenAt}, two from each week.
+ * month's record; `photos` {src, title, takenAt}, the ones chosen on the Monthly tab.
  */
 export function monthlyInspectionHtml({ project, month, weeks, previous, weather, issues, letters, docs, inspection, photos, signatories: s, banner }) {
   const DAY = 86400000;

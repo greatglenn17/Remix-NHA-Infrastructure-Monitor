@@ -470,13 +470,16 @@ is read only.
   weekly figures, prepared by the signed-in name), a later one changes only the text; each writes the app's audit
   entry (`L.monthlyAudit`). The phone's own monthly form (`AddMonthlyReportDialog`) has no button that opens it and
   no recommendations box, and its workable-day counts are printed nowhere, so the rest of that form is not here.
-- **Monthly inspection report** on the Monthly view (`inspectionView`) is the two parts of the Monthly Inspection Report
-  no record holds, typed into the form's own tables: next month's planned activities (an empty row to type in is always
-  last) and the month's accident and lost-time counts. What is typed waits in `page.mir` until Save, so a sync's redraw
-  keeps it; it is saved as `inspectionJson` (`L.inspectionJson`, read back with `L.inspectionOf`) on the month's
-  `monthly_reports` record, made as Recommendations makes it when there is none. The phone's Monthly tab edits the same
-  field (`MonthlyInspectionDialog`). **Print inspection report** opens `#/p/<id>/print/mir-<yyyy-mm>`
-  (`P.monthlyInspectionHtml`, `BlueBookForms.monthlyInspection`); left blank, the typed parts print as lines to write on.
+- **Monthly inspection report** on the Monthly view (`inspectionView`): **Create inspection report** until the month's
+  report is saved once, then a one-line summary with **Edit** and **Print inspection report** (Print waits for Create,
+  so it never goes out with no photos chosen). Create and Edit open the form: next month's planned activities (an empty
+  row to type in is always last), the month's accident and lost-time counts, and **Photos to print**, the month's
+  weekly reports with their photos to tick (none ticked to start; saved in week order). The open form waits in
+  `page.mir` until Save, so a sync's redraw keeps it; it is saved as `inspectionJson` (`L.inspectionJson`, read back
+  with `L.inspectionOf`, whose `created` says it was saved once) on the month's `monthly_reports` record, made as
+  Recommendations makes it when there is none. The phone's Monthly tab does the same (`MonthlyInspectionDialog`).
+  Print opens `#/p/<id>/print/mir-<yyyy-mm>` (`P.monthlyInspectionHtml`, `BlueBookForms.monthlyInspection`); left
+  blank, the typed parts print as lines to write on.
 - **Edit photos** / **Add photos** on a weekly report (Progress → Weekly reports → a row's Details, and each album under
   Photos) is the app's photo strip for a report already saved: a title for each photo, take one off, add more (stored
   as the phone stores a site photo, a JPEG no larger than 2048 px). Save rewrites the report's two photo columns with
@@ -551,7 +554,7 @@ is read only.
   the unworkable-day rule), planned and actual against the last weekly report before the month, manpower averaged over
   the month's weekly reports (man-days: each week's count times its days in the month not marked no work), equipment
   from the last one that lists any, their activities, the month's issues and letters to the contractor (reference
-  numbers left to write), two photos from each week, and Prepared by / Noted by from the monthly signatories.
+  numbers left to write), the photos ticked on the Monthly view, and Prepared by / Noted by from the monthly signatories.
 - **Project Profile** print (Print on the Summary's profile card): the A4 Project Profile sheet as the phone prints it,
   with the orders under their headings and the person printing as "Prepared By".
 - **Status of Construction** print (Print on the Lots view): the plan PDF's first page inside its frame, each lot
