@@ -2056,6 +2056,61 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    /** The Monthly Inspection Report for [month] ("July 2026"); null when it can't be read. Its photos are the month's 6 latest. */
+    suspend fun monthlyInspectionForm(project: Project, month: String, signatories: com.example.util.Signatories): String? {
+        val ym = com.example.util.BlueBookForms.parseMonth(month) ?: return null
+        val context = getApplication<Application>()
+        val (weeks, previous) = com.example.util.BlueBookForms.inspectionWeeks(repository.getWeeklyReports(project.id).first(), ym)
+        // Latest week first, loading only until six are found.
+        val photos = mutableListOf<com.example.util.BlueBookForms.InspectionPhoto>()
+        for (w in weeks.asReversed()) {
+            val details = com.example.data.files.PhotoDetails.parse(w.photoDetailsJson)
+            for (ref in com.example.data.files.Attachments.parseList(w.attachedPhotoUrlsJson).filterNot { com.example.data.files.Attachments.isPdf(it) }) {
+                if (photos.size == 6) break
+                val src = if (!com.example.data.files.Attachments.isRef(ref)) ref.takeIf { it.startsWith("http") }
+                else com.example.data.files.Attachments.ensureLocal(context, ref)?.let { file ->
+                    "data:image/jpeg;base64," + android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+                }
+                src?.let { photos += com.example.util.BlueBookForms.InspectionPhoto(it, details[ref]?.title.orEmpty(), details[ref]?.takenAt.orEmpty()) }
+            }
+        }
+        val saved = repository.getMonthlyReports(project.id).first().firstOrNull { it.reportingMonth.trim().equals(month.trim(), ignoreCase = true) }
+        return com.example.util.BlueBookForms.monthlyInspection(
+            project, ym,
+            weeks.map {
+                com.example.util.BlueBookForms.InspectionWeek(
+                    it, com.example.ui.detail.tabs.parseManpowerList(it.manpowerJson), com.example.ui.detail.tabs.parseEquipmentList(it.equipmentJson),
+                    com.example.ui.detail.tabs.parseActivitiesList(it.activitiesJson)
+                )
+            },
+            previous,
+            repository.getDailyWeather(project.id).first(),
+            repository.getProjectIssues(project.id).first(),
+            com.example.util.ContractorLetters.merged(projectDao.getContractorLettersForProject(project.id).first(), repository.getPendingDocuments(project.id).first()),
+            contractLogs(project),
+            com.example.data.model.MonthlyInspection.parse(saved?.inspectionJson.orEmpty()),
+            photos,
+            signatories,
+            blueBookBanner
+        )
+    }
+
+    /**
+     * Saves [month]'s typed parts of the inspection report on its monthly record [saved], making the record (as the
+     * website's Recommendations does) when the month has none. [weeks] are the month's weekly reports in week order.
+     */
+    fun saveMonthlyInspection(projectId: Long, month: String, saved: MonthlyReport?, weeks: List<WeeklyReport>, inspection: com.example.data.model.MonthlyInspection) {
+        val role = currentUserAccount.value.role
+        if (!role.hasPermission(Permission.SUBMIT_REPORT) && !role.hasPermission(Permission.EDIT_REPORT)) return
+        val json = inspection.toJson()
+        if (saved != null) {
+            if (com.example.data.model.MonthlyInspection.parse(saved.inspectionJson) != inspection) updateMonthlyReportFull(saved.copy(inspectionJson = json))
+        } else {
+            val last = weeks.lastOrNull()
+            submitMonthlyReport(projectId, month, 100.0, last?.targetAccomplishmentPct ?: 0.0, last?.actualAccomplishmentPct ?: 0.0, 0, 0, "", "[]", inspectionJson = json)
+        }
+    }
+
     /**
      * The billing-format Abstract of Physical Accomplishment of an uploaded [abstract] with the typed [period];
      * [saleable] is the project's saleable lots, for one without a number of units.
@@ -2625,7 +2680,8 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         workableDays: Int,
         recommendations: String,
         paymentsJson: String,
-        accomplishmentItemsJson: String = "[]"
+        accomplishmentItemsJson: String = "[]",
+        inspectionJson: String = "{}"
     ) {
         viewModelScope.launch(missingProjectGuard) {
             val report = MonthlyReport(
@@ -2641,7 +2697,8 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
                 recommendations = recommendations,
                 preparedByName = currentUserAccount.value.name,
                 preparedByStatus = "Reviewed",
-                accomplishmentItemsJson = accomplishmentItemsJson
+                accomplishmentItemsJson = accomplishmentItemsJson,
+                inspectionJson = inspectionJson
             )
             reportDao.insertMonthlyReport(report)
             logAuditAction(

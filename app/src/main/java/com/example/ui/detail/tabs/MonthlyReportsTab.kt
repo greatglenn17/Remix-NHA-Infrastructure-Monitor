@@ -31,7 +31,9 @@ fun MonthlyReportsTab(
     onEditMonthlyReportClick: (MonthlyReport) -> Unit,
     onDeleteMonthlyReportClick: (MonthlyReport) -> Unit,
     onSignOffClick: (MonthlyReport, String, String, String) -> Unit,
-    onPrintMonthClick: (String, List<WeeklyReport>) -> Unit = { _, _ -> }
+    onPrintMonthClick: (String, List<WeeklyReport>) -> Unit = { _, _ -> },
+    onPrintInspectionClick: (String) -> Unit = {},
+    onSaveInspection: (String, MonthlyReport?, List<WeeklyReport>, MonthlyInspection) -> Unit = { _, _, _, _ -> }
 ) {
     // With no reports yet, start on the current month rather than a fixed one.
     val currentMonth = remember {
@@ -144,6 +146,58 @@ fun MonthlyReportsTab(
                 sumTarget = sumTarget,
                 sumActual = sumActual,
                 sumVariance = sumVariance
+            )
+        }
+
+        item {
+            val saved = monthlyReports.firstOrNull { it.reportingMonth.trim().equals(selectedMonth.trim(), ignoreCase = true) }
+            val inspection = remember(saved?.inspectionJson) { MonthlyInspection.parse(saved?.inspectionJson.orEmpty()) }
+            var editing by remember { mutableStateOf(false) }
+            val canEdit = currentUser.role.hasPermission(Permission.SUBMIT_REPORT) || currentUser.role.hasPermission(Permission.EDIT_REPORT)
+            if (editing) com.example.ui.dialogs.MonthlyInspectionDialog(selectedMonth, inspection, onDismiss = { editing = false }) {
+                editing = false
+                onSaveInspection(selectedMonth, saved, monthWeeklyReports, it)
+            }
+            MonthlyInspectionCard(selectedMonth, inspection, canEdit, onPrint = { onPrintInspectionClick(selectedMonth) }, onEdit = { editing = true })
+        }
+    }
+}
+
+/** The Monthly Inspection Report's typed parts for the month, with its Print and (for those who may) Edit. */
+@Composable
+private fun MonthlyInspectionCard(month: String, inspection: MonthlyInspection, canEdit: Boolean, onPrint: () -> Unit, onEdit: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().testTag("monthly_inspection_card")
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Monthly inspection report – $month", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(shape = MaterialTheme.shapes.small, onClick = onPrint, modifier = Modifier.testTag("print_inspection_button")) {
+                    Icon(Icons.Default.Print, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Print inspection report")
+                }
+                if (canEdit) OutlinedButton(shape = MaterialTheme.shapes.small, onClick = onEdit, modifier = Modifier.testTag("edit_inspection_button")) {
+                    Icon(Icons.Default.Edit, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Edit")
+                }
+            }
+            Text("Planned activities for next month", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (inspection.planned.isEmpty()) Text("None yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            inspection.planned.forEachIndexed { i, row ->
+                Column {
+                    Text("${i + 1}. ${row.description}", style = MaterialTheme.typography.bodyMedium)
+                    if (row.target.isNotBlank()) Text(row.target, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text("Safety", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Accidents / incidents: ${inspection.accidents.ifBlank { "–" }} · Lost-time: ${inspection.lostTime.ifBlank { "–" }}",
+                style = MaterialTheme.typography.bodyMedium
             )
         }
     }

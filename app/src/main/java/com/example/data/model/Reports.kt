@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -218,8 +219,45 @@ data class MonthlyReport(
     // Cross-device sync identity and version; see RecordSyncSchema.
     val uuid: String = UUID.randomUUID().toString(),
     val revision: Long = 1,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    // The Monthly Inspection Report's typed parts; see MonthlyInspection. Defaulted, so a record sent without it (the website, older phones) still loads.
+    @ColumnInfo(defaultValue = "{}") val inspectionJson: String = "{}"
 )
+
+data class PlannedActivity(val description: String, val target: String)
+
+/**
+ * What the Monthly Inspection Report has no records for, typed on the Monthly tab: next month's planned activities and
+ * the month's accident counts (blank when not filled in, so the form leaves a line to write on). web/logic.js inspectionOf.
+ */
+data class MonthlyInspection(
+    val planned: List<PlannedActivity> = emptyList(),
+    val accidents: String = "",
+    val lostTime: String = ""
+) {
+    fun toJson(): String = org.json.JSONObject().apply {
+        put("planned", org.json.JSONArray().apply {
+            planned.forEach { put(org.json.JSONObject().put("description", it.description).put("target", it.target)) }
+        })
+        put("accidents", accidents)
+        put("lostTime", lostTime)
+    }.toString()
+
+    companion object {
+        /** A saved record's typed parts; rows with nothing typed are left out, and anything unreadable reads as nothing typed. */
+        fun parse(json: String): MonthlyInspection = runCatching {
+            val o = org.json.JSONObject(json.ifBlank { "{}" })
+            val rows = o.optJSONArray("planned") ?: org.json.JSONArray()
+            MonthlyInspection(
+                (0 until rows.length()).mapNotNull { i ->
+                    rows.optJSONObject(i)?.let { PlannedActivity(it.optString("description").trim(), it.optString("target").trim()) }
+                }.filter { it.description.isNotEmpty() || it.target.isNotEmpty() },
+                o.optString("accidents").trim(),
+                o.optString("lostTime").trim()
+            )
+        }.getOrDefault(MonthlyInspection())
+    }
+}
 
 data class PaymentEntry(
     val name: String,

@@ -5,6 +5,11 @@ import com.example.data.model.DeveloperRequest
 import com.example.data.model.PendingDocument
 import com.example.data.model.Project
 import com.example.data.model.WeeklyReport
+import com.example.data.model.DailyActivity
+import com.example.data.model.EquipmentItem
+import com.example.data.model.ManpowerItem
+import com.example.data.model.MonthlyInspection
+import com.example.data.model.PlannedActivity
 import com.example.util.BlueBookForms
 import com.example.util.ContractLogs
 import com.example.util.ContractorLetters
@@ -283,4 +288,53 @@ class BlueBookFormsTest {
         val order = listOf("<td class='day'>SATURDAY", "<td class='day'>MONDAY", "<td class='day'>TUESDAY", "<td class='day'>FRIDAY").map(html::indexOf)
         assertTrue(order.toString(), order.all { it >= 0 } && order == order.sorted())
     }
+    @Test
+    fun inspection_fillsItselfFromTheMonthsRecords_asTheWebsitePrintsIt() {
+        val p = Project(
+            name = "Phase 1", location = "Bulacan", implementingOffice = "Bulacan District Office", contractor = "ARR", scopeOfWork = "",
+            contractCostOriginal = 1000.0, contractCostRevised = 1000.0, contractDurationDays = 100,
+            dateStarted = "2026-07-01", completionDateOriginal = "2026-10-08", completionDateRevised = ""
+        )
+        fun week(label: String, target: Double, actual: Double) = WeeklyReport(
+            projectId = 1, reportingWeek = label, daysElapsed = 0, remainingDays = 0, targetAccomplishmentPct = target, actualAccomplishmentPct = actual,
+            manpowerJson = "[]", equipmentJson = "[]", activitiesJson = "[]", issuesJson = "[]", accomplishmentItemsJson = "[]",
+            documentsIssuedReceivedJson = "[]", attachedPhotoUrlsJson = "[]", submittedByStaff = ""
+        )
+        val all = listOf(week("Aug 22, 2026 - Aug 28, 2026", 10.0, 9.0), week("Aug 29, 2026 - Sep 4, 2026", 12.0, 11.0), week("Sep 26, 2026 - Oct 2, 2026", 20.0, 21.0))
+        val (weeks, previous) = BlueBookForms.inspectionWeeks(all, YearMonth.of(2026, 9))
+        assertEquals(listOf(12.0, 20.0), weeks.map { it.targetAccomplishmentPct })
+        assertEquals(10.0, previous!!.targetAccomplishmentPct, 0.0)
+        fun cloudy(rainy: Int) = List(24) { h -> if (h in 8 until 8 + rainy) "RAINY" else "CLOUDY" }.joinToString(",")
+        val html = BlueBookForms.monthlyInspection(
+            p, YearMonth.of(2026, 9),
+            listOf(
+                BlueBookForms.InspectionWeek(weeks[0], listOf(ManpowerItem("Mason", 4)), emptyList(), listOf(DailyActivity("Monday", "Formworks", "Blk 1"))),
+                BlueBookForms.InspectionWeek(weeks[1], listOf(ManpowerItem("mason", 2), ManpowerItem("Labor", 5)), listOf(EquipmentItem("Backhoe", 1, "Idle")),
+                    listOf(DailyActivity("Monday", "formworks", "Blk 2")))
+            ),
+            previous,
+            listOf(day("2026-09-01", cloudy(0)), day("2026-09-02", cloudy(5)), day("2026-08-31", cloudy(9))),
+            listOf(com.example.data.model.ProjectIssue(projectId = 1, date = "2026-09-04", description = "Flooding", actionTaken = "Pumped", remarks = "Done", loggedBy = "")),
+            listOf(com.example.data.model.ContractorLetter(projectId = 1, dateSent = "2026-09-10", subject = "Site Instruction No. 3", dateReceived = "2026-09-11")),
+            ContractLogs.from(p, emptyList()),
+            MonthlyInspection(listOf(PlannedActivity("Pour Blk 3", "Oct 15")), "0", ""),
+            listOf(BlueBookForms.InspectionPhoto("a.jpg", "Road", "Sep 3, 2026")),
+            Signatories("Juan", "Site Engineer", "Ana", "District Manager", "Ben", "Regional Manager")
+        )
+        listOf(
+            "<td class='lab'>MIR NO.</td><td>3</td>", "September 1, 2026 to September 30, 2026", "92 calendar days", "92.00%", "8 calendar days",
+            "<td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>1</td>",
+            "<th>WEATHER</th><td>C</td><td>R</td><td></td>", "<th>NO WORK</th><td></td><td>&#10005;</td>",
+            "<td class='lab'>PLANNED</td><td class='n'>10.00%</td><td class='n'>10.00%</td><td class='n'>20.00%</td>",
+            "<td class='lab'>ACTUAL</td><td class='n'>9.00%</td><td class='n'>12.00%</td><td class='n'>21.00%</td>",
+            "<td class='n'>-1.00%</td><td class='n'>+2.00%</td><td class='n'>+1.00%</td>", "&#9746; Ahead of Schedule",
+            "<td>Mason</td><td class='n'>3</td><td class='n'>22</td><td>Backhoe</td><td class='n'>1</td><td class='c'></td><td class='c'>&#10003;</td>",
+            "<td>Labor</td><td class='n'>2.5</td><td class='n'>25</td>", "<td>TOTAL</td><td class='n'>5.5</td><td class='n'>47</td>",
+            "1. Formworks</td><td>Blk 1; Blk 2</td>", "1. Pour Blk 3</td><td>Oct 15</td>", "1. Flooding</td><td>Pumped; Done</td>",
+            "this month: <b>0</b>", "Lost-time incidents: ________", "<td>September 10, 2026</td><td>Site Instruction No. 3</td><td>Received September 11, 2026</td>",
+            "Photo 1: Road</div><div>Date taken: Sep 3, 2026", "Prepared by:", "Noted by:", "JUAN", "BEN"
+        ).forEach { assertTrue(it, html.contains(it)) }
+        assertFalse(html.contains("Checked by"))
+    }
 }
+

@@ -2672,7 +2672,7 @@ const monthEnd = weeks => { const last = weeks[weeks.length - 1]; return [Number
  * name, "Reviewed"), made when the month's recommendations are first saved. The form prints its days from the weather
  * logs, so the stored counts stay 0.
  */
-export function newMonthlyRecord({ uuid, projectUuid, assignedUids, uid, now, preparedBy }, month, weeks, recommendations) {
+export function newMonthlyRecord({ uuid, projectUuid, assignedUids, uid, now, preparedBy }, month, weeks, recommendations, inspectionJson = '{}') {
   const [target, actual] = monthEnd(weeks);
   return {
     uuid, type: 'monthly_reports', projectUuid, assignedUids, revision: 1, updatedAt: now, updatedByUid: uid, isDeleted: false,
@@ -2680,10 +2680,29 @@ export function newMonthlyRecord({ uuid, projectUuid, assignedUids, uid, now, pr
       reportingMonth: month, scopeWeightPct: 100, scopeTargetPct: target, scopeActualPct: actual, paymentsJson: '[]',
       unworkableDaysCount: 0, workableDaysCount: 0, cpesIssuesJson: '[]', recommendations,
       preparedByName: preparedBy, preparedByStatus: 'Reviewed', checkedByName: '', checkedByStatus: 'Pending Review',
-      notedByName: '', notedByStatus: 'Pending Review', auditTrailJson: '', accomplishmentItemsJson: '[]',
+      notedByName: '', notedByStatus: 'Pending Review', auditTrailJson: '', accomplishmentItemsJson: '[]', inspectionJson,
     }),
   };
 }
+
+/**
+ * MonthlyInspection.parse: a monthly record's typed parts of the inspection report, {planned: [{description, target}],
+ * accidents, lostTime}; rows with nothing typed are left out, and anything unreadable reads as nothing typed.
+ */
+export function inspectionOf(json) {
+  let o;
+  try { o = JSON.parse(json || '{}'); } catch { o = {}; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) o = {};
+  const planned = (Array.isArray(o.planned) ? o.planned : []).filter(r => r && typeof r === 'object')
+    .map(r => ({ description: str(r.description).trim(), target: str(r.target).trim() })).filter(r => r.description || r.target);
+  return { planned, accidents: str(o.accidents).trim(), lostTime: str(o.lostTime).trim() };
+}
+
+/** MonthlyInspection.toJson: what the Monthly tab saves, blank rows left out. */
+export const inspectionJson = ({ planned, accidents, lostTime }) => JSON.stringify({
+  planned: planned.map(r => ({ description: r.description.trim(), target: r.target.trim() })).filter(r => r.description || r.target),
+  accidents: accidents.trim(), lostTime: lostTime.trim(),
+});
 
 /** submitMonthlyReport's audit entry, or updateMonthlyReportFull's for an `edit`, word for word. */
 export function monthlyAudit(month, weeks, edit) {

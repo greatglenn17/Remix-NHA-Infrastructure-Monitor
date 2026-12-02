@@ -1255,7 +1255,12 @@ function drawProject(page) {
   keepInView(main.querySelector('.chips.scroll-row'));
   land();
   const month = document.getElementById('month');
-  if (month) month.onchange = () => { page.month = month.value; drawProject(page); };
+  if (month) month.onchange = async () => {
+    // What is typed on another month's inspection report goes when this month's is typed into; ask first.
+    if (page.mir && page.mir.month !== month.value && !await ask('Discard your changes to the inspection report?', DISCARD)) { month.value = page.mir.month; return; }
+    page.month = month.value; drawProject(page);
+  };
+  if (main.querySelector('.mir')) bindInspection(c);
   main.querySelectorAll('[data-wx]').forEach(el => { el[el.tagName === 'SELECT' ? 'onchange' : 'onclick'] = () => { page.wx[el.dataset.wx] = el.value; drawProject(page); }; });
   if (document.getElementById('site-photo')) showPhoto(project.latestUpdatePhotoUrl, document.getElementById('site-photo'));
   if (document.getElementById('lot-results')) bindLots(c);
@@ -1939,7 +1944,8 @@ function photoGrid(refs, details) {
 }
 
 /** MonthlyReportSingleTableCard: the month's weekly figures; the month stands at its last week. */
-function monthlyView({ page, weekly, of, now }) {
+function monthlyView(c) {
+  const { page, weekly, of, now } = c;
   const months = L.reportMonths(weekly, of('monthly_reports'), now);
   const month = months.includes(page.month) ? page.month : months[0];
   const rows = L.monthReports(weekly, month);
@@ -1959,7 +1965,91 @@ function monthlyView({ page, weekly, of, now }) {
         return `<tr><td>${esc(r.reportingWeek)}</td><td class="num">${pct(r.targetAccomplishmentPct)}</td><td class="num">${pct(r.actualAccomplishmentPct)}</td><td class="num n-${noteLevel(rv)}"><b>${signedPct(rv)}</b></td></tr>`; }).join(''),
       `<tfoot><tr><th>As of month end</th><th class="num">${pct(t)}</th><th class="num">${pct(a)}</th><th class="num n-${noteLevel(v)}">${signedPct(v)}</th></tr></tfoot>`)
       : emptyLine(`No weekly reports found for ${month}.`)}
+  </section>${inspectionView(c, month)}`;
+}
+
+/**
+ * MonthlyInspectionCard: the inspection report's typed parts for `month`, typed into the form's own two tables (planned
+ * activities, with one empty row to type in, and the safety counts). What is typed is kept in page.mir until saved, so a
+ * redraw from a sync keeps it.
+ */
+function inspectionView(c, month) {
+  const { page, of } = c;
+  const key = P.monthKey(month);
+  const saved = of('monthly_reports').find(r => (r.reportingMonth || '').trim().toLowerCase() === month.toLowerCase());
+  const can = L.canEdit(c.project, s.user.uid, s.claims);
+  const v = page.mir?.month === month ? page.mir : L.inspectionOf(saved?.inspectionJson);
+  const rows = [...v.planned];
+  if (can && (!rows.length || rows.at(-1).description || rows.at(-1).target)) rows.push({ description: '', target: '' });
+  const cell = (i, k, label) => (can ? `<input data-mir="${k}" data-i="${i}" value="${esc(rows[i][k])}" aria-label="${esc(label)}">` : esc(rows[i][k]));
+  const count = (k, label) => (can ? `<input data-mir="${k}" value="${esc(v[k])}" inputmode="numeric" aria-label="${esc(label)}">` : esc(v[k] || '–'));
+  return `<section class="card section month mir">
+    <div class="month-head">
+      <h2>Monthly inspection report – ${esc(month)}</h2>
+      ${key ? `<a class="text-btn" href="#/p/${esc(page.id)}/print/mir-${key}">${icon('print', 'sm')}Print inspection report</a>` : ''}
+    </div>
+    <div class="scroll"><table class="grid-table mir-sheet">
+      <thead><tr><th colspan="3">Planned activities for next month</th></tr><tr><th class="no"></th><th>Description</th><th>Target date / remarks</th></tr></thead>
+      <tbody>${rows.length ? rows.map((r, i) => `<tr><td class="no">${i + 1}.</td><td>${cell(i, 'description', `Activity ${i + 1} description`)}</td><td>${cell(i, 'target', `Activity ${i + 1} target date or remarks`)}</td></tr>`).join('')
+        : '<tr><td colspan="3" class="muted">None yet.</td></tr>'}</tbody>
+    </table></div>
+    <div class="scroll"><table class="grid-table mir-sheet">
+      <thead><tr><th colspan="4">Safety / accident report</th></tr></thead>
+      <tbody><tr><th>No. of accidents / incidents this month</th><td class="num">${count('accidents', 'Accidents or incidents this month')}</td><th>Lost-time incidents</th><td class="num">${count('lostTime', 'Lost-time incidents')}</td></tr></tbody>
+    </table></div>
+    ${can ? `<div class="form-foot"><p class="error" role="alert" id="mir-error"></p><div class="actions">
+      <button class="text-btn" id="mir-discard"${page.mir?.month === month ? '' : ' hidden'}>Discard</button><button class="btn" id="mir-save">Save</button></div></div>` : ''}
   </section>`;
+}
+
+/** The inspection sheet's boxes: each keystroke goes into page.mir; Save stores it on the month's record (making it when there is none). */
+function bindInspection(c) {
+  const { page, of } = c;
+  const month = document.querySelector('.mir h2')?.textContent.replace(/^Monthly inspection report – /, '');
+  const sheet = main.querySelector('.mir');
+  if (!month || !sheet.querySelector('#mir-save')) return;
+  const saved = () => of('monthly_reports').find(r => (r.reportingMonth || '').trim().toLowerCase() === month.toLowerCase());
+  const draft = () => {
+    if (page.mir?.month !== month) page.mir = { month, ...L.inspectionOf(saved()?.inspectionJson) };
+    return page.mir;
+  };
+  sheet.oninput = e => {
+    const k = e.target.dataset.mir;
+    if (!k) return;
+    const d = draft();
+    if (k === 'accidents' || k === 'lostTime') d[k] = e.target.value;
+    else {
+      const i = Number(e.target.dataset.i);
+      d.planned[i] ||= { description: '', target: '' };
+      d.planned[i][k] = e.target.value;
+      // A row typed into last gets an empty one after it.
+      if (i === sheet.querySelectorAll('[data-mir="description"]').length - 1 && e.target.value.trim()) {
+        const active = { k, i, at: e.target.selectionStart };
+        drawProject(page);
+        const again = main.querySelector(`.mir [data-mir="${active.k}"][data-i="${active.i}"]`);
+        again?.focus(); again?.setSelectionRange(active.at, active.at);
+        return;
+      }
+    }
+    document.getElementById('mir-discard').hidden = false;
+  };
+  document.getElementById('mir-discard').onclick = () => { page.mir = null; drawProject(page); };
+  document.getElementById('mir-save').onclick = async () => {
+    const btn = document.getElementById('mir-save'), err = document.getElementById('mir-error');
+    const rec = saved(), json = L.inspectionJson(draft());
+    if (json === L.inspectionJson(L.inspectionOf(rec?.inspectionJson))) { page.mir = null; drawProject(page); return; }
+    if (!navigator.onLine) { err.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
+    btn.disabled = true; err.textContent = '';
+    const weeks = L.monthReports(c.weekly, month);
+    try {
+      await (rec ? saveEdit(c, rec, { inspectionJson: json }, 'monthly report', L.monthlyAudit(month, weeks, true))
+        : addRecord(c, ids => L.newMonthlyRecord({ ...ids, preparedBy: s.profile.name || s.user.email }, month, weeks, '', json), L.monthlyAudit(month, weeks, false)));
+      page.mir = null; savedNote(); drawProject(page);
+    } catch (x) {
+      err.textContent = L.errorText(x, 'This account cannot edit this project.', 'Could not save. Try again.');
+      btn.disabled = false;
+    }
+  };
 }
 
 /* ---------- Lots (SubdivisionPlanTab) ---------- */
@@ -4831,6 +4921,7 @@ const bindSignatories = (c, mode) => { const b = document.getElementById('signat
 
 async function drawPrint(c) {
   if (/^\d{4}-\d{2}$/.test(c.page.sub || '')) return drawMonthlyPrint(c);
+  if (/^mir-\d{4}-\d{2}$/.test(c.page.sub || '')) return drawInspectionPrint(c);
   if (c.page.sub === 'sdp') return drawSdpPrint(c);
   if (c.page.sub === 'profile') return drawProfilePrint(c);
   if (/^chart-\d+$/.test(c.page.sub || '')) return drawChartPrint(c);
@@ -5019,6 +5110,47 @@ async function drawMonthlyPrint(c) {
     // shortcut: weather comes only from the logs synced with weekly reports; the phone also counts days not in a report.
     weather: weekly.flatMap(r => (Array.isArray(r._weather) ? r._weather : [])),
     saved,
+    signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png',
+  });
+  await Promise.all([...sheet.querySelectorAll('img')].map(img => img.decode().catch(() => {})));
+  if (page.printToken !== token) return;
+  const btn = document.getElementById('do-print');
+  btn.disabled = false;
+  btn.innerHTML = `${icon('print', 'sm')}Print`;
+  btn.onclick = () => window.print();
+}
+
+/** The Monthly Inspection Report (BlueBookForms.monthlyInspection) for `#/p/<id>/print/mir-2026-09`; its photos are the month's 6 latest. */
+async function drawInspectionPrint(c) {
+  const { page, project, of, documents, weekly } = c;
+  const key = page.sub.slice(4), month = P.monthName(key);
+  page.month = month; page.chips.progress = 'Monthly'; // the back link returns to this month
+  document.title = `Monthly Inspection Report - ${month}`;
+  const token = page.printToken = {};
+  main.innerHTML = `<div class="print-bar no-print"><a class="text-btn back" href="#/p/${esc(page.id)}/progress">${icon('arrow_back', 'sm')}Monthly reports</a>
+      ${printActions(c, 'Preparing photos…')}</div>
+    <p class="muted no-print print-note">A4, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
+    <div class="bb-scroll"><div class="bb" id="sheet"></div></div>`;
+  bindSignatories(c, 'monthly');
+  const { weeks, previous } = P.inspectionWeeks(weekly, key);
+  // Latest week first; files not uploaded yet and PDFs are left out, as on the phone.
+  const photos = [];
+  for (const w of [...weeks].reverse()) {
+    const details = L.photoDetails(w.photoDetailsJson);
+    for (const ref of L.attachmentList(w.attachedPhotoUrlsJson).filter(x => !L.isPdf(x))) {
+      if (photos.length === 6) break;
+      const src = await photoUrl(ref);
+      if (src) photos.push({ src, title: details[ref]?.title || '', takenAt: details[ref]?.takenAt || '' });
+    }
+  }
+  if (page.printToken !== token || page !== s.page) return;
+  const saved = of('monthly_reports').find(r => (r.reportingMonth || '').trim().toLowerCase() === month.toLowerCase());
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = P.monthlyInspectionHtml({
+    project, month: key, weeks, previous, docs: documents, issues: of('project_issues'),
+    letters: L.mergedLetters(of('contractor_letters'), documents), inspection: L.inspectionOf(saved?.inspectionJson), photos,
+    // shortcut: weather comes only from the logs synced with weekly reports, as on the monthly form.
+    weather: weekly.flatMap(r => (Array.isArray(r._weather) ? r._weather : [])),
     signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png',
   });
   await Promise.all([...sheet.querySelectorAll('img')].map(img => img.decode().catch(() => {})));
