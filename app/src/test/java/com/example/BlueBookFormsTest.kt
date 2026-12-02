@@ -318,7 +318,8 @@ class BlueBookFormsTest {
             listOf(com.example.data.model.ContractorLetter(projectId = 1, dateSent = "2026-09-10", subject = "Site Instruction No. 3", dateReceived = "2026-09-11")),
             ContractLogs.from(p, emptyList()),
             MonthlyInspection(listOf(PlannedActivity("Pour Blk 3", "Oct 15")), "0", ""),
-            listOf(BlueBookForms.InspectionPhoto("a.jpg", "Road", "Sep 3, 2026")),
+            // Two a week for five weeks: all ten print.
+            listOf(BlueBookForms.InspectionPhoto("a.jpg", "Road", "Sep 3, 2026")) + List(9) { BlueBookForms.InspectionPhoto("$it.jpg", "P${it + 2}", "") },
             Signatories("Juan", "Site Engineer", "Ana", "District Manager", "Ben", "Regional Manager")
         )
         listOf(
@@ -332,7 +333,7 @@ class BlueBookFormsTest {
             "<td>Labor</td><td class='n'>2.5</td><td class='n'>25</td>", "<td>TOTAL</td><td class='n'>5.5</td><td class='n'>47</td>",
             "1. Formworks</td><td>Blk 1; Blk 2</td>", "1. Pour Blk 3</td><td>Oct 15</td>", "1. Flooding</td><td>Pumped; Done</td>",
             "this month: <b>0</b>", "Lost-time incidents: ________", "<td>September 10, 2026</td><td>Site Instruction No. 3</td><td>Received September 11, 2026</td>",
-            "Photo 1: Road</div><div>Date taken: Sep 3, 2026", "Prepared by:", "Noted by:", "JUAN", "BEN"
+            "Photo 1: Road</div><div>Date taken: Sep 3, 2026", "Photo 10: P10", "Prepared by:", "Noted by:", "JUAN", "BEN"
         ).forEach { assertTrue(it, html.contains(it)) }
         assertFalse(html.contains("Checked by"))
     }

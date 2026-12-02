@@ -401,7 +401,7 @@ object BlueBookForms {
      * month's weather day by day, progress from its last weekly report against the last one before it, manpower
      * averaged over its weekly reports (man-days: each week's count times its days in the month not marked no work),
      * equipment from its last weekly report that lists any, the weeks' activities, the issues and letters to the
-     * contractor dated in the month, and up to six [photos]. [inspection] gives what the records do not hold.
+     * contractor dated in the month, and the [photos] (two from each week). [inspection] gives what the records do not hold.
      * web/print.js monthlyInspectionHtml prints the same page.
      */
     fun monthlyInspection(
@@ -545,7 +545,7 @@ object BlueBookForms {
 
         b.append("<table class='photos newpage'><tr><th colspan='2' class='sec'>PHOTO DOCUMENTATION (Project: ${esc(project.name)} &nbsp; Month: ${esc(month.format(MONTH))})</th></tr>")
         if (photos.isEmpty()) b.append("<tr><td colspan='2' class='empty'>No photos attached.</td></tr>")
-        photos.take(6).chunked(2).forEachIndexed { r, pair ->
+        photos.chunked(2).forEachIndexed { r, pair ->
             b.append("<tr>")
             pair.forEachIndexed { c, p ->
                 b.append("<td><img src='${p.src}'><div>Photo ${r * 2 + c + 1}: ${esc(p.title)}</div><div>Date taken: ${esc(p.takenAt)}</div></td>")
