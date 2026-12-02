@@ -2687,7 +2687,7 @@ export function newMonthlyRecord({ uuid, projectUuid, assignedUids, uid, now, pr
 
 /**
  * MonthlyInspection.parse: a monthly record's typed parts of the inspection report, {planned: [{description, target}],
- * accidents, lostTime}; rows with nothing typed are left out, and anything unreadable reads as nothing typed.
+ * accidents, lostTime, photos (refs chosen from the weekly reports), created}; rows with nothing typed are left out, and anything unreadable reads as nothing typed.
  */
 export function inspectionOf(json) {
   let o;
@@ -2695,13 +2695,15 @@ export function inspectionOf(json) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) o = {};
   const planned = (Array.isArray(o.planned) ? o.planned : []).filter(r => r && typeof r === 'object')
     .map(r => ({ description: str(r.description).trim(), target: str(r.target).trim() })).filter(r => r.description || r.target);
-  return { planned, accidents: str(o.accidents).trim(), lostTime: str(o.lostTime).trim() };
+  const photos = [...new Set((Array.isArray(o.photos) ? o.photos : []).map(str).filter(Boolean))];
+  // created: saved once, so the Monthly tab offers Edit and Print rather than Create.
+  return { planned, accidents: str(o.accidents).trim(), lostTime: str(o.lostTime).trim(), photos, created: Object.keys(o).length > 0 };
 }
 
 /** MonthlyInspection.toJson: what the Monthly tab saves, blank rows left out. */
-export const inspectionJson = ({ planned, accidents, lostTime }) => JSON.stringify({
+export const inspectionJson = ({ planned, accidents, lostTime, photos = [] }) => JSON.stringify({
   planned: planned.map(r => ({ description: r.description.trim(), target: r.target.trim() })).filter(r => r.description || r.target),
-  accidents: accidents.trim(), lostTime: lostTime.trim(),
+  accidents: accidents.trim(), lostTime: lostTime.trim(), photos: [...new Set(photos)],
 });
 
 /** submitMonthlyReport's audit entry, or updateMonthlyReportFull's for an `edit`, word for word. */

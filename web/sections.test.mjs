@@ -785,5 +785,7 @@ test('print: the monthly inspection report fills itself from the month\'s record
   assert.ok(ten.includes('Photo 10: P10'), 'all ten photos');
   assert.equal(P.dayCode({ hourlyConditionsCsv: '' }), '');
   assert.equal(L.inspectionJson({ planned: [{ description: ' A ', target: '' }, { description: '', target: '' }], accidents: ' 1', lostTime: '' }),
-    '{"planned":[{"description":"A","target":""}],"accidents":"1","lostTime":""}');
+    '{"planned":[{"description":"A","target":""}],"accidents":"1","lostTime":"","photos":[]}');
+  assert.deepEqual(L.inspectionOf('{"photos":["a","","a","b"]}'), { planned: [], accidents: '', lostTime: '', photos: ['a', 'b'], created: true });
+  assert.equal(L.inspectionOf('{}').created, false);
 });

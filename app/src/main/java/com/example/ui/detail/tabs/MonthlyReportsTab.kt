@@ -154,7 +154,7 @@ fun MonthlyReportsTab(
             val inspection = remember(saved?.inspectionJson) { MonthlyInspection.parse(saved?.inspectionJson.orEmpty()) }
             var editing by remember { mutableStateOf(false) }
             val canEdit = currentUser.role.hasPermission(Permission.SUBMIT_REPORT) || currentUser.role.hasPermission(Permission.EDIT_REPORT)
-            if (editing) com.example.ui.dialogs.MonthlyInspectionDialog(selectedMonth, inspection, onDismiss = { editing = false }) {
+            if (editing) com.example.ui.dialogs.MonthlyInspectionDialog(selectedMonth, inspection, monthWeeklyReports, onDismiss = { editing = false }) {
                 editing = false
                 onSaveInspection(selectedMonth, saved, monthWeeklyReports, it)
             }
@@ -163,7 +163,10 @@ fun MonthlyReportsTab(
     }
 }
 
-/** The Monthly Inspection Report's typed parts for the month, with its Print and (for those who may) Edit. */
+/**
+ * The month's Monthly Inspection Report: Create (for those who may) until it is saved once, then what it holds with its
+ * Print and Edit. Print waits for Create, so it never goes out with no photos chosen.
+ */
 @Composable
 private fun MonthlyInspectionCard(month: String, inspection: MonthlyInspection, canEdit: Boolean, onPrint: () -> Unit, onEdit: () -> Unit) {
     Card(
@@ -174,6 +177,14 @@ private fun MonthlyInspectionCard(month: String, inspection: MonthlyInspection, 
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Monthly inspection report – $month", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            if (!inspection.created) {
+                if (canEdit) Button(shape = MaterialTheme.shapes.small, onClick = onEdit, modifier = Modifier.testTag("create_inspection_button")) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Create inspection report")
+                } else Text("Not created yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                return@Column
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(shape = MaterialTheme.shapes.small, onClick = onPrint, modifier = Modifier.testTag("print_inspection_button")) {
                     Icon(Icons.Default.Print, contentDescription = null)
@@ -199,6 +210,8 @@ private fun MonthlyInspectionCard(month: String, inspection: MonthlyInspection, 
                 "Accidents / incidents: ${inspection.accidents.ifBlank { "–" }} · Lost-time: ${inspection.lostTime.ifBlank { "–" }}",
                 style = MaterialTheme.typography.bodyMedium
             )
+            Text("Photos", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (inspection.photos.isEmpty()) "None chosen" else "${inspection.photos.size} chosen", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
