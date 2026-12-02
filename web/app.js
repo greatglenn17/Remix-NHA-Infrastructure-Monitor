@@ -5121,7 +5121,7 @@ async function drawMonthlyPrint(c) {
   btn.onclick = () => window.print();
 }
 
-/** The Monthly Inspection Report (BlueBookForms.monthlyInspection) for `#/p/<id>/print/mir-2026-09`; its photos are the month's 6 latest. */
+/** The Monthly Inspection Report (BlueBookForms.monthlyInspection) for `#/p/<id>/print/mir-2026-09`; its photos are two from each of the month's weeks. */
 async function drawInspectionPrint(c) {
   const { page, project, of, documents, weekly } = c;
   const key = page.sub.slice(4), month = P.monthName(key);
@@ -5134,12 +5134,12 @@ async function drawInspectionPrint(c) {
     <div class="bb-scroll"><div class="bb" id="sheet"></div></div>`;
   bindSignatories(c, 'monthly');
   const { weeks, previous } = P.inspectionWeeks(weekly, key);
-  // Latest week first; files not uploaded yet and PDFs are left out, as on the phone.
+  // Two from each week, in week order; files not uploaded yet and PDFs are left out, as on the phone.
   const photos = [];
-  for (const w of [...weeks].reverse()) {
-    const details = L.photoDetails(w.photoDetailsJson);
+  for (const w of weeks) {
+    const details = L.photoDetails(w.photoDetailsJson), before = photos.length;
     for (const ref of L.attachmentList(w.attachedPhotoUrlsJson).filter(x => !L.isPdf(x))) {
-      if (photos.length === 6) break;
+      if (photos.length - before === 2) break;
       const src = await photoUrl(ref);
       if (src) photos.push({ src, title: details[ref]?.title || '', takenAt: details[ref]?.takenAt || '' });
     }

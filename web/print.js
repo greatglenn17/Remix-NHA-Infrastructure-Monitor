@@ -598,7 +598,7 @@ export function inspectionWeeks(all, month) {
 /**
  * BlueBookForms.monthlyInspection: the Monthly Inspection Report for `month` ("2026-09"), for a `.bb` sheet. `weeks` and
  * `previous` are inspectionWeeks'; `weather` every logged day; `letters` merged; `inspection` is L.inspectionOf the
- * month's record; `photos` up to six {src, title, takenAt}.
+ * month's record; `photos` {src, title, takenAt}, two from each week.
  */
 export function monthlyInspectionHtml({ project, month, weeks, previous, weather, issues, letters, docs, inspection, photos, signatories: s, banner }) {
   const DAY = 86400000;
@@ -708,10 +708,10 @@ export function monthlyInspectionHtml({ project, month, weeks, previous, weather
   b.push(`<table><tr><th colspan='4' class='sec'>X. SITE INSTRUCTION / SITE MEMORANDUM / NON-CONFORMANCE REPORT ISSUED FOR THE MONTH (If any)</th></tr><tr><th>REFERENCE NO.</th><th>DATE</th><th>SUBJECT / DESCRIPTION</th><th>STATUS</th></tr>
     ${Array.from({ length: Math.max(3, sent.length) }, (_, i) => { const l = sent[i]; return `<tr><td></td><td>${esc(l ? longDate(l.dateSent) : '')}</td><td>${esc(l?.subject ?? '')}</td><td>${esc(status(l))}</td></tr>`; }).join('')}</table>`);
 
-  const six = photos.slice(0, 6), pairs = [];
-  for (let i = 0; i < six.length; i += 2) pairs.push(six.slice(i, i + 2));
+  const pairs = [];
+  for (let i = 0; i < photos.length; i += 2) pairs.push(photos.slice(i, i + 2));
   b.push(`<table class='photos newpage'><tr><th colspan='2' class='sec'>PHOTO DOCUMENTATION (Project: ${esc(project.name)} &nbsp; Month: ${esc(monthName(month))})</th></tr>
-    ${six.length ? '' : "<tr><td colspan='2' class='empty'>No photos attached.</td></tr>"}
+    ${photos.length ? '' : "<tr><td colspan='2' class='empty'>No photos attached.</td></tr>"}
     ${pairs.map((pair, r) => `<tr>${pair.map((p, c) => `<td><img src='${esc(p.src)}' alt='${esc(p.title || 'Site photo')}'><div>Photo ${r * 2 + c + 1}: ${esc(p.title)}</div><div>Date taken: ${esc(p.takenAt)}</div></td>`).join('')}${pair.length === 1 ? '<td></td>' : ''}</tr>`).join('')}</table>`);
 
   b.push(`<div class='keep'>${signRow(s, [['Prepared by:', 'prepared'], ['Noted by:', 'noted']])}</div>`);

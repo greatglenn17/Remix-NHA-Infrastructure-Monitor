@@ -551,7 +551,7 @@ is read only.
   the unworkable-day rule), planned and actual against the last weekly report before the month, manpower averaged over
   the month's weekly reports (man-days: each week's count times its days in the month not marked no work), equipment
   from the last one that lists any, their activities, the month's issues and letters to the contractor (reference
-  numbers left to write), the 6 latest photos, and Prepared by / Noted by from the monthly signatories.
+  numbers left to write), two photos from each week, and Prepared by / Noted by from the monthly signatories.
 - **Project Profile** print (Print on the Summary's profile card): the A4 Project Profile sheet as the phone prints it,
   with the orders under their headings and the person printing as "Prepared By".
 - **Status of Construction** print (Print on the Lots view): the plan PDF's first page inside its frame, each lot

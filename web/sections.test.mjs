@@ -755,14 +755,15 @@ test('print: the monthly inspection report fills itself from the month\'s record
   const { weeks, previous } = P.inspectionWeeks(all, '2026-09');
   assert.deepEqual(weeks.map(w => w.targetAccomplishmentPct), [12, 20]);
   assert.equal(previous.targetAccomplishmentPct, 10);
-  const html = P.monthlyInspectionHtml({
+  const args = {
     project, month: '2026-09', weeks, previous, docs: [], issues: [{ description: 'Flooding', date: '2026-09-04', actionTaken: 'Pumped', remarks: 'Done' }],
     weather: [{ date: '2026-09-01', hourlyConditionsCsv: hours(0) }, { date: '2026-09-02', hourlyConditionsCsv: hours(5) }, { date: '2026-08-31', hourlyConditionsCsv: hours(9) }],
     letters: [{ dateSent: '2026-09-10', subject: 'Site Instruction No. 3', dateReceived: '2026-09-11' }],
     inspection: L.inspectionOf('{"planned":[{"description":"Pour Blk 3","target":"Oct 15"},{"description":" ","target":""}],"accidents":"0","lostTime":""}'),
     photos: [{ src: 'a.jpg', title: 'Road', takenAt: 'Sep 3, 2026' }], banner: '',
     signatories: P.monthlySignatories(project, { name: 'Juan' }),
-  });
+  };
+  const html = P.monthlyInspectionHtml(args);
   for (const x of ["<td class='lab'>MIR NO.</td><td>3</td>", 'September 1, 2026 to September 30, 2026', '92 calendar days', '92.00%', '8 calendar days',
     // Sep 1 cloudy, Sep 2 rainy and no work; August's log is left out.
     "<td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>1</td>",
@@ -779,6 +780,9 @@ test('print: the monthly inspection report fills itself from the month\'s record
     assert.ok(html.includes(x), x);
   }
   assert.ok(!html.includes('Checked by'), 'only Prepared and Noted by');
+  // Two a week for five weeks: all ten print, two to a row.
+  const ten = P.monthlyInspectionHtml({ ...args, photos: Array.from({ length: 10 }, (_, i) => ({ src: `${i}.jpg`, title: `P${i + 1}`, takenAt: '' })) });
+  assert.ok(ten.includes('Photo 10: P10'), 'all ten photos');
   assert.equal(P.dayCode({ hourlyConditionsCsv: '' }), '');
   assert.equal(L.inspectionJson({ planned: [{ description: ' A ', target: '' }, { description: '', target: '' }], accidents: ' 1', lostTime: '' }),
     '{"planned":[{"description":"A","target":""}],"accidents":"1","lostTime":""}');

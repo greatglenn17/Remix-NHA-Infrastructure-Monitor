@@ -2056,17 +2056,18 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    /** The Monthly Inspection Report for [month] ("July 2026"); null when it can't be read. Its photos are the month's 6 latest. */
+    /** The Monthly Inspection Report for [month] ("July 2026"); null when it can't be read. Its photos are two from each of the month's weeks. */
     suspend fun monthlyInspectionForm(project: Project, month: String, signatories: com.example.util.Signatories): String? {
         val ym = com.example.util.BlueBookForms.parseMonth(month) ?: return null
         val context = getApplication<Application>()
         val (weeks, previous) = com.example.util.BlueBookForms.inspectionWeeks(repository.getWeeklyReports(project.id).first(), ym)
-        // Latest week first, loading only until six are found.
+        // Week by week, loading only until each week has two that open.
         val photos = mutableListOf<com.example.util.BlueBookForms.InspectionPhoto>()
-        for (w in weeks.asReversed()) {
+        for (w in weeks) {
             val details = com.example.data.files.PhotoDetails.parse(w.photoDetailsJson)
+            val before = photos.size
             for (ref in com.example.data.files.Attachments.parseList(w.attachedPhotoUrlsJson).filterNot { com.example.data.files.Attachments.isPdf(it) }) {
-                if (photos.size == 6) break
+                if (photos.size - before == 2) break
                 val src = if (!com.example.data.files.Attachments.isRef(ref)) ref.takeIf { it.startsWith("http") }
                 else com.example.data.files.Attachments.ensureLocal(context, ref)?.let { file ->
                     "data:image/jpeg;base64," + android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
