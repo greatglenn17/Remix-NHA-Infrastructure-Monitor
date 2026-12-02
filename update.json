@@ -1,8 +1,8 @@
 {
-  "versionCode": 341,
-  "versionName": "2.8.61",
-  "releaseNotes": "v2.8.61: The Monthly Inspection Report's photo page now takes two photos from each week of the month, in week order, instead of the month's six latest.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.61/NHA_Monitor_v2.8.61_Build341.apk",
-  "apkSha256": "c9add6157d9897f4f9757801ce1b0037e26f2f9cd52ffcb8c3fb0bcd51699b15",
-  "isMandatory": false
+  "versionCode": 342,
+  "versionName": "2.8.62",
+  "releaseNotes": "v2.8.62: On the Monthly tab, Create inspection report opens one form for the planned activities, the safety counts and the photos to print, ticked from the month's weekly reports. Only the ticked photos print.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.62/NHA_Monitor_v2.8.62_Build342.apk",
+  "apkSha256": "f52719349d09bda99d1f2ed9f21a9b816322b6fe5bf1d4ebd89f2de9f5aa76ce",
+  "isMandatory": true
 }
