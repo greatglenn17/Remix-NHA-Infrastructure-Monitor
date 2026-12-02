@@ -1981,7 +1981,8 @@ function inspectionView(c, month) {
   const v = page.mir?.month === month ? page.mir : L.inspectionOf(saved?.inspectionJson);
   const rows = [...v.planned];
   if (can && (!rows.length || rows.at(-1).description || rows.at(-1).target)) rows.push({ description: '', target: '' });
-  const cell = (i, k, label) => (can ? `<input data-mir="${k}" data-i="${i}" value="${esc(rows[i][k])}" aria-label="${esc(label)}">` : esc(rows[i][k]));
+  const hint = { description: 'Type an activity', target: 'Target date or remarks' };
+  const cell = (i, k, label) => (can ? `<input data-mir="${k}" data-i="${i}" value="${esc(rows[i][k])}" placeholder="${hint[k]}" aria-label="${esc(label)}">` : esc(rows[i][k]));
   const count = (k, label) => (can ? `<input data-mir="${k}" value="${esc(v[k])}" inputmode="numeric" aria-label="${esc(label)}">` : esc(v[k] || '–'));
   return `<section class="card section month mir">
     <div class="month-head">
