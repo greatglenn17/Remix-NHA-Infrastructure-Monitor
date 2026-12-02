@@ -292,7 +292,10 @@ fun ProjectDetailScreen(
                                     onSignOffClick = { report, roleType, status, notes ->
                                         viewModel.updateMonthlySignoff(report, roleType, status, notes)
                                     },
-                                    onPrintMonthClick = { month, weeks -> printWithSignatories = SignatoriesKind.MONTHLY to { s: com.example.util.Signatories -> printForm("Monthly Report - $month") { viewModel.monthlyReportForm(currentProject, month, weeks, s) } } }
+                                    onPrintMonthClick = { month, weeks -> printWithSignatories = SignatoriesKind.MONTHLY to { s: com.example.util.Signatories -> printForm("Monthly Report - $month") { viewModel.monthlyReportForm(currentProject, month, weeks, s) } } },
+                                    // The monthly report's signatories: Prepared by and Noted by print on the inspection report.
+                                    onPrintInspectionClick = { month -> printWithSignatories = SignatoriesKind.MONTHLY to { s: com.example.util.Signatories -> printForm("Monthly Inspection Report - $month") { viewModel.monthlyInspectionForm(currentProject, month, s) } } },
+                                    onSaveInspection = { month, saved, weeks, inspection -> viewModel.saveMonthlyInspection(currentProject.id, month, saved, weeks, inspection) }
                                 )
                             "Lots" -> SubdivisionPlanTab(
                                 project = currentProject,

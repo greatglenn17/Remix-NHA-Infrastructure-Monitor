@@ -52,6 +52,7 @@ class ThemeGuardTest {
             "ui/dialogs/EditProfileDialog.kt",
             "ui/dialogs/EditProjectDialog.kt",
             "ui/dialogs/ManageUsersDialog.kt",
+            "ui/dialogs/MonthlyInspectionDialog.kt",
             "ui/dialogs/NotificationsDialog.kt",
             "ui/dialogs/ScopeOfWorksEditor.kt",
             "ui/detail/sections/DeveloperRequests.kt",

@@ -355,6 +355,211 @@ object BlueBookForms {
         return page("Monthly Project Engineer's Report", b.toString(), banner, narrow = true)
     }
 
+    /** A weekly report of the month with its lists read, for [monthlyInspection]. */
+    class InspectionWeek(val report: WeeklyReport, val manpower: List<ManpowerItem>, val equipment: List<EquipmentItem>, val activities: List<DailyActivity>)
+
+    /** A photo for [monthlyInspection]: its image src, title and when it was taken. */
+    class InspectionPhoto(val src: String, val title: String, val takenAt: String)
+
+    /**
+     * [month]'s weekly reports in week order (any week with a day in it), and the last report before them: the latest
+     * whose week starts before the month and is not one of them, for the "previous" figures. web/print.js inspectionWeeks.
+     */
+    fun inspectionWeeks(all: List<WeeklyReport>, month: YearMonth): Pair<List<WeeklyReport>, WeeklyReport?> {
+        val name = month.format(MONTH)
+        val weeks = all.filter { weekInMonth(it.reportingWeek, name) }.sortedWith(com.example.ui.dialogs.WeekRange.byWeek)
+        val previous = all.filter { it !in weeks && weekStart(it.reportingWeek)?.isBefore(month.atDay(1)) == true }
+            .maxWithOrNull(com.example.ui.dialogs.WeekRange.byWeek)
+        return weeks to previous
+    }
+
+    /**
+     * The day's code on the inspection report's weather log ("F", "C", "RS", "R", "S"): the most common condition of its
+     * 8 AM–4 PM hours, the worse one on a tie; blank when none reads. web/print.js dayCode.
+     */
+    internal fun dayCode(log: DailyHourlyWeather): String {
+        val hours = log.hourlyConditionsCsv.split(",")
+        val counts = (8..16).mapNotNull { h -> runCatching { WeatherCondition.valueOf(hours[h].trim()) }.getOrNull() }.groupingBy { it }.eachCount()
+        val top = counts.entries.maxWithOrNull(compareBy({ it.value }, { it.key.ordinal }))?.key ?: return ""
+        return DAY_CODES[top.ordinal]
+    }
+
+    /** [workableDays]'s rule for one day: more than 4 of its 8 AM–4 PM hours Rainy or Stormy. */
+    private fun unworkable(log: DailyHourlyWeather): Boolean {
+        val hours = log.hourlyConditionsCsv.split(",")
+        return (8..16).count { h -> runCatching { !WeatherCondition.valueOf(hours[h].trim()).isWorkable }.getOrDefault(false) } > 4
+    }
+
+    /** A count to one decimal, none when whole: "4", "2.5". */
+    private fun count(v: Double) = java.text.DecimalFormat("#,##0.#", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = java.math.RoundingMode.HALF_UP }.format(v)
+
+    /** A slippage at 2 decimals, "+" when ahead. */
+    private fun signed(v: Double) = (Math.round(v * 100) / 100.0 + 0.0).let { if (it > 0) "+${pct(it)}" else pct(it) }
+
+    /**
+     * The Monthly Inspection Report for [month], filled from the records: the contract figures as of month end, the
+     * month's weather day by day, progress from its last weekly report against the last one before it, manpower
+     * averaged over its weekly reports (man-days: each week's count times its days in the month not marked no work),
+     * equipment from its last weekly report that lists any, the weeks' activities, the issues and letters to the
+     * contractor dated in the month, and up to six [photos]. [inspection] gives what the records do not hold.
+     * web/print.js monthlyInspectionHtml prints the same page.
+     */
+    fun monthlyInspection(
+        project: Project,
+        month: YearMonth,
+        weeks: List<InspectionWeek>,
+        previous: WeeklyReport?,
+        weather: List<DailyHourlyWeather>,
+        issues: List<ProjectIssue>,
+        letters: List<com.example.data.model.ContractorLetter>,
+        logs: ContractLogs,
+        inspection: com.example.data.model.MonthlyInspection,
+        photos: List<InspectionPhoto>,
+        signatories: Signatories,
+        banner: String = ""
+    ): String {
+        val b = StringBuilder()
+        val first = month.atDay(1)
+        val last = month.atEndOfMonth()
+        val start = parseDate(project.dateStarted)
+        val monthNo = start?.let { (ChronoUnit.MONTHS.between(YearMonth.from(it), month) + 1).toString() }.orEmpty()
+        b.append("<h1>MONTHLY INSPECTION REPORT</h1>")
+        b.append("<table class='info'><tr><td class='lab'>MIR NO.</td><td>${esc(monthNo)}</td><td class='lab'>REPORTING MONTH</td><td>${esc(month.format(MONTH))}</td></tr>")
+        b.append("<tr><td class='lab'>PERIOD COVERED</td><td colspan='3'>${first.format(LONG_DATE)} to ${last.format(LONG_DATE)}</td></tr></table>")
+
+        // As of month end, against the completion date the orders give.
+        val end = parseDate(logs.revisedCompletion)
+        val total = if (start != null && end != null) ChronoUnit.DAYS.between(start, end).toInt() + 1 else null
+        val (elapsed, remaining) = ProjectSchedule.elapsedAndRemaining(project.dateStarted, logs.revisedCompletion, last.toString())
+        val known = total != null
+        val orders = (logs.extensions.map { "Time Extension No. ${it.no}: ${it.days} c.d." + if (it.status.isEmpty()) "" else " ${it.status}" } +
+            logs.suspensions.map { "${it.label}: ${it.value}" + if (it.status.isEmpty()) "" else " ${it.status}" }).joinToString("<br>") { esc(it) }.ifEmpty { "None" }
+        b.append("""
+            <table class='info'>
+              <tr><th colspan='4' class='sec'>I. PROJECT INFORMATION</th></tr>
+              <tr><td class='lab'>PROJECT NAME</td><td colspan='3'>${esc(project.name)}</td></tr>
+              <tr><td class='lab'>LOCATION</td><td colspan='3'>${esc(project.location)}</td></tr>
+              <tr><td class='lab'>CONTRACTOR</td><td colspan='3'>${esc(project.contractor)}</td></tr>
+              <tr><td class='lab'>IMPLEMENTING OFFICE</td><td colspan='3'>${esc(project.implementingOffice)}</td></tr>
+              <tr><td class='lab'>CONTRACT AMOUNT</td><td colspan='3'>${esc(peso(logs.revisedCost ?: logs.originalCost))}</td></tr>
+              <tr><td class='lab'>PROJECT DURATION</td><td>${project.contractDurationDays} calendar days</td><td class='lab'>DAYS ELAPSED</td><td class='nw'>${if (known) "$elapsed calendar days" else ""}</td></tr>
+              <tr><td class='lab'>PROJECT START</td><td>${esc(date(project.dateStarted))}</td><td class='lab'>% TIME ELAPSED</td><td class='nw'>${total?.takeIf { it > 0 }?.let { pct(elapsed * 100.0 / it) }.orEmpty()}</td></tr>
+              <tr><td class='lab'>COMPLETION DATE</td><td>${esc(date(project.completionDateOriginal))}</td><td class='lab'>REMAINING DAYS</td><td class='nw'>${if (known) "$remaining calendar days" else ""}</td></tr>
+              <tr><td class='lab'>TIME EXT. / SUSPENSION</td><td>$orders</td><td class='lab'>REVISED COMPLETION</td><td class='nw'>${esc(date(logs.revisedCompletion))}</td></tr>
+            </table>
+        """.trimIndent())
+
+        // The month's logged days, one log a day.
+        val days = weather.mapNotNull { log -> parseDate(log.date)?.takeIf { YearMonth.from(it) == month }?.let { it to log } }
+            .distinctBy { it.first }.toMap()
+        val codes = days.mapValues { dayCode(it.value) }
+        val noWork = days.filterValues(::unworkable).keys
+        b.append("<table><tr><th colspan='7' class='sec'>II. WEATHER SUMMARY FOR THE MONTH (NO. OF DAYS)</th></tr><tr>")
+        DAY_LABELS.forEach { b.append("<th>${esc(it)}</th>") }
+        b.append("<th>WORKABLE DAYS</th><th>UNWORKABLE DAYS</th></tr><tr>")
+        DAY_CODES.forEach { code -> b.append("<td class='c'>${codes.values.count { it == code }}</td>") }
+        b.append("<td class='c'>${days.size - noWork.size}</td><td class='c'>${noWork.size}</td></tr></table>")
+        val n = month.lengthOfMonth()
+        b.append("<table class='days'><tr><th colspan='${n + 1}' class='sec'>DAILY WEATHER LOG (F-Fair, C-Cloudy, RS-Rain Shower, R-Rainy, S-Stormy; &#10005; under NO WORK for unworkable days)</th></tr>")
+        b.append("<tr><th>DAY</th>${(1..n).joinToString("") { "<th>$it</th>" }}</tr>")
+        b.append("<tr><th>WEATHER</th>${(1..n).joinToString("") { "<td>${codes[month.atDay(it)].orEmpty()}</td>" }}</tr>")
+        b.append("<tr><th>NO WORK</th>${(1..n).joinToString("") { "<td>${if (month.atDay(it) in noWork) "&#10005;" else ""}</td>" }}</tr></table>")
+
+        // Previous is the last report before the month (none: nothing done yet); to date the month's last.
+        val toDate = weeks.lastOrNull()?.report
+        val prevPlanned = previous?.targetAccomplishmentPct ?: 0.0
+        val prevActual = previous?.actualAccomplishmentPct ?: 0.0
+        fun cells(planned: Boolean) = if (toDate == null) "<td></td><td></td><td></td>" else {
+            val p = if (planned) prevPlanned else prevActual
+            val d = if (planned) toDate.targetAccomplishmentPct else toDate.actualAccomplishmentPct
+            "<td class='n'>${pct(p)}</td><td class='n'>${pct(d - p)}</td><td class='n'>${pct(d)}</td>"
+        }
+        val slip = toDate?.let { Math.round((it.actualAccomplishmentPct - it.targetAccomplishmentPct) * 100) / 100.0 }
+        fun box(on: Boolean) = if (on) "&#9746;" else "&#9744;"
+        b.append("<table><tr><th colspan='4' class='sec'>III. PHYSICAL ACCOMPLISHMENT (%)</th></tr><tr><th></th><th>PREVIOUS (TO LAST MONTH)</th><th>THIS MONTH</th><th>TO DATE</th></tr>")
+        b.append("<tr><td class='lab'>PLANNED</td>${cells(true)}</tr><tr><td class='lab'>ACTUAL</td>${cells(false)}</tr>")
+        b.append("<tr><td class='lab'>SLIPPAGE (+ ahead / &#8211; behind)</td>")
+        b.append(if (toDate == null) "<td></td><td></td><td></td>" else "<td class='n'>${signed(prevActual - prevPlanned)}</td><td class='n'>${signed((toDate.actualAccomplishmentPct - prevActual) - (toDate.targetAccomplishmentPct - prevPlanned))}</td><td class='n'>${signed(toDate.actualAccomplishmentPct - toDate.targetAccomplishmentPct)}</td>")
+        b.append("</tr><tr><td colspan='4'>STATUS: &nbsp; ${box(slip != null && slip > 0)} Ahead of Schedule &nbsp;&nbsp; ${box(slip == 0.0)} On Schedule &nbsp;&nbsp; ${box(slip != null && slip < 0)} Behind Schedule</td></tr></table>")
+
+        // Manpower by designation over the month's weeks; equipment as the last week that lists any left it.
+        val daysWorked = weeks.map { w ->
+            weekStart(w.report.reportingWeek)?.let { s -> (0L..6L).map { s.plusDays(it) }.count { YearMonth.from(it) == month && it !in noWork } } ?: 0
+        }
+        val designations = weeks.flatMap { w -> w.manpower.map { it.designation.trim() } }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        val manpower = designations.map { d ->
+            val counts = weeks.map { w -> w.manpower.filter { it.designation.trim().equals(d, ignoreCase = true) }.sumOf { it.count } }
+            Triple(d, counts.sum().toDouble() / weeks.size, counts.indices.sumOf { counts[it] * daysWorked[it] })
+        }
+        val equipment = weeks.lastOrNull { it.equipment.isNotEmpty() }?.equipment.orEmpty()
+        b.append("<table><tr><th colspan='3' class='sec'>IV. MANPOWER</th><th colspan='6' class='sec'>V. TOOLS, PLANT AND EQUIPMENT (O-Operational, I-Idle, R-Reserve)</th></tr>")
+        b.append("<tr><th rowspan='2'>DESIGNATION</th><th rowspan='2'>AVE. NO. / DAY</th><th rowspan='2'>TOTAL MAN-DAYS</th><th rowspan='2'>DESCRIPTION</th><th rowspan='2'>NO.</th><th colspan='3'>STATUS</th><th rowspan='2'>REMARKS</th></tr><tr><th>O</th><th>I</th><th>R</th></tr>")
+        repeat(maxOf(6, manpower.size, equipment.size)) { i ->
+            val m = manpower.getOrNull(i)
+            val e = equipment.getOrNull(i)
+            fun mark(s: String) = if (e != null && e.status.startsWith(s, ignoreCase = true)) "&#10003;" else ""
+            b.append("<tr><td>${esc(m?.first ?: "")}</td><td class='n'>${m?.let { count(it.second) } ?: ""}</td><td class='n'>${m?.third ?: ""}</td>")
+            b.append("<td>${esc(e?.description ?: "")}</td><td class='n'>${e?.count ?: ""}</td><td class='c'>${mark("O")}</td><td class='c'>${mark("I")}</td><td class='c'>${mark("R")}</td><td>${esc(e?.remarks ?: "")}</td></tr>")
+        }
+        b.append("<tr class='tot'><td>TOTAL</td><td class='n'>${count(manpower.sumOf { it.second })}</td><td class='n'>${manpower.sumOf { it.third }}</td><td>TOTAL</td><td class='n'>${equipment.sumOf { it.count }}</td><td colspan='4'></td></tr></table>")
+
+        // Each activity once, in the order the weeks first give it, with every remark it was given.
+        val done = linkedMapOf<String, Pair<String, MutableList<String>>>()
+        weeks.flatMap { it.activities }.filter { it.description.isNotBlank() }.forEach { a ->
+            val row = done.getOrPut(a.description.trim().lowercase()) { a.description.trim() to mutableListOf() }
+            a.remarks.trim().takeIf { it.isNotEmpty() && it !in row.second }?.let(row.second::add)
+        }
+        val work = done.values.toList()
+        b.append("<table><tr><th colspan='2' class='sec'>VI. WORK ACCOMPLISHED FOR THE MONTH</th></tr><tr><th>DESCRIPTION</th><th>REMARKS</th></tr>")
+        numbered(maxOf(5, work.size)) { i -> work.getOrNull(i).let { listOf(it?.first, it?.second?.joinToString("; ")) } }.let(b::append)
+        b.append("</table>")
+
+        b.append("<table><tr><th colspan='2' class='sec'>VII. PLANNED ACTIVITIES FOR NEXT MONTH</th></tr><tr><th>DESCRIPTION</th><th>TARGET DATE / REMARKS</th></tr>")
+        numbered(maxOf(3, inspection.planned.size)) { i -> inspection.planned.getOrNull(i).let { listOf(it?.description, it?.target) } }.let(b::append)
+        b.append("</table>")
+
+        val monthIssues = issues.filter { parseDate(it.date)?.let { d -> YearMonth.from(d) == month } ?: false }
+        b.append("<table><tr><th colspan='2' class='sec'>VIII. ISSUES / PROBLEMS ENCOUNTERED</th></tr><tr><th>ISSUE / PROBLEM</th><th>ACTION TAKEN / RECOMMENDATION</th></tr>")
+        numbered(maxOf(3, monthIssues.size)) { i ->
+            monthIssues.getOrNull(i).let { listOf(it?.description, it?.let { x -> listOf(x.actionTaken, x.remarks).filter(String::isNotBlank).joinToString("; ") }) }
+        }.let(b::append)
+        b.append("</table>")
+
+        fun typed(v: String) = if (v.isBlank()) "________" else "<b>${esc(v)}</b>"
+        b.append("<table><tr><th class='sec'>IX. SAFETY / ACCIDENT REPORT</th></tr><tr><td>No. of accidents / incidents this month: ${typed(inspection.accidents)} &nbsp;&nbsp;&nbsp; Lost-time incidents: ${typed(inspection.lostTime)}</td></tr></table>")
+
+        // Letters to the contractor sent in the month; their reference numbers are written by hand.
+        val sent = letters.filter { parseDate(it.dateSent)?.let { d -> YearMonth.from(d) == month } ?: false }.sortedBy { it.dateSent }
+        b.append("<table><tr><th colspan='4' class='sec'>X. SITE INSTRUCTION / SITE MEMORANDUM / NON-CONFORMANCE REPORT ISSUED FOR THE MONTH (If any)</th></tr><tr><th>REFERENCE NO.</th><th>DATE</th><th>SUBJECT / DESCRIPTION</th><th>STATUS</th></tr>")
+        repeat(maxOf(3, sent.size)) { i ->
+            val l = sent.getOrNull(i)
+            val status = when {
+                l == null -> ""
+                l.dateReplied.isNotBlank() -> "Replied ${date(l.dateReplied)}"
+                l.dateReceived.isNotBlank() -> "Received ${date(l.dateReceived)}"
+                else -> "Issued"
+            }
+            b.append("<tr><td></td><td>${esc(l?.dateSent?.let(::date) ?: "")}</td><td>${esc(l?.subject ?: "")}</td><td>${esc(status)}</td></tr>")
+        }
+        b.append("</table>")
+
+        b.append("<table class='photos newpage'><tr><th colspan='2' class='sec'>PHOTO DOCUMENTATION (Project: ${esc(project.name)} &nbsp; Month: ${esc(month.format(MONTH))})</th></tr>")
+        if (photos.isEmpty()) b.append("<tr><td colspan='2' class='empty'>No photos attached.</td></tr>")
+        photos.take(6).chunked(2).forEachIndexed { r, pair ->
+            b.append("<tr>")
+            pair.forEachIndexed { c, p ->
+                b.append("<td><img src='${p.src}'><div>Photo ${r * 2 + c + 1}: ${esc(p.title)}</div><div>Date taken: ${esc(p.takenAt)}</div></td>")
+            }
+            if (pair.size == 1) b.append("<td></td>")
+            b.append("</tr>")
+        }
+        b.append("</table>")
+
+        b.append("<div class='keep'><table class='sig'><tr>${signer("Prepared by:", signatories.preparedName, signatories.preparedPosition, signatories.preparedOffice)}")
+        b.append("${signer("Noted by:", signatories.notedName, signatories.notedPosition, signatories.notedOffice)}</tr></table></div>")
+        return page("Monthly Inspection Report", b.toString(), banner, narrow = true)
+    }
+
     /** One site's plan for [sdpPlan]: [image] is the framed plan as a data URI. */
     class SdpSheet(val site: String, val image: String, val summary: SdpSummary.Summary)
 
@@ -750,6 +955,9 @@ object BlueBookForms {
     private val WEEK_FORMATS = listOf("MMM d, yyyy", "MMMM d, yyyy").map { DateTimeFormatter.ofPattern(it, Locale.ENGLISH) }
     // The reporting week runs Saturday to Friday.
     private val WEEK_DAYS = listOf("Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
+    // The inspection report's weather codes and names, in WeatherCondition order.
+    private val DAY_CODES = listOf("F", "C", "RS", "R", "S")
+    private val DAY_LABELS = listOf("FAIR", "CLOUDY", "RAIN SHOWER", "RAINY", "STORMY")
 
     // Print ink, not app colours: black text on white A4 paper.
     // [banner] is the NHA header image as a data URI; blank leaves it out.
@@ -789,6 +997,9 @@ object BlueBookForms {
         .small { font-size: 6.5pt; }
         table.photos td { width: 50%; text-align: center; }
         table.photos img { max-width: 100%; max-height: 80mm; }
+        table.newpage { break-before: page; }
+        table.days th, table.days td { padding: 0.8mm 0.3mm; text-align: center; font-size: 7pt; }
+        table.days th.sec { text-align: left; }
         table.profile td { border: none; padding: 0.8mm 1mm; font-size: 10.5pt; }
         td.pl { width: 38%; font-weight: bold; }
         table.profile td.ps { font-weight: normal; padding-left: 10mm; }

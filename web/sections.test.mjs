@@ -727,3 +727,46 @@ test('bar chart print: bars to the day, each month\'s share, the S-curve, the ca
   assert.equal(P.barChartPages({ project, docs: [], version: coloured, index: 1, signatories: {} }).length, 1);
   assert.equal(P.barChartPages({ project, docs: [], version: { items: [{ name: 'A', amount: 1, bars: [[1, 270]] }] }, index: 0, signatories: {} }).length, 2);
 });
+
+test('print: the monthly inspection report fills itself from the month\'s records', () => {
+  const project = { name: 'Phase 1', location: 'Bulacan', contractor: 'ARR', implementingOffice: 'Bulacan District Office', contractCostOriginal: 1000,
+    contractDurationDays: 100, dateStarted: '2026-07-01', completionDateOriginal: '2026-10-08' };
+  const hours = rainy => Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 8 + rainy ? 'RAINY' : 'CLOUDY')).join(',');
+  const week = (label, target, actual, extra = {}) => ({ reportingWeek: label, targetAccomplishmentPct: target, actualAccomplishmentPct: actual, ...extra });
+  const all = [
+    week('Aug 22, 2026 - Aug 28, 2026', 10, 9),
+    week('Aug 29, 2026 - Sep 4, 2026', 12, 11, { manpowerJson: '[{"designation":"Mason","count":4}]', activitiesJson: '[{"day":"Monday","description":"Formworks","remarks":"Blk 1"}]' }),
+    week('Sep 26, 2026 - Oct 2, 2026', 20, 21, { manpowerJson: '[{"designation":"mason","count":2},{"designation":"Labor","count":5}]',
+      equipmentJson: '[{"description":"Backhoe","count":1,"status":"Idle"}]', activitiesJson: '[{"day":"Monday","description":"formworks","remarks":"Blk 2"}]' }),
+  ];
+  const { weeks, previous } = P.inspectionWeeks(all, '2026-09');
+  assert.deepEqual(weeks.map(w => w.targetAccomplishmentPct), [12, 20]);
+  assert.equal(previous.targetAccomplishmentPct, 10);
+  const html = P.monthlyInspectionHtml({
+    project, month: '2026-09', weeks, previous, docs: [], issues: [{ description: 'Flooding', date: '2026-09-04', actionTaken: 'Pumped', remarks: 'Done' }],
+    weather: [{ date: '2026-09-01', hourlyConditionsCsv: hours(0) }, { date: '2026-09-02', hourlyConditionsCsv: hours(5) }, { date: '2026-08-31', hourlyConditionsCsv: hours(9) }],
+    letters: [{ dateSent: '2026-09-10', subject: 'Site Instruction No. 3', dateReceived: '2026-09-11' }],
+    inspection: L.inspectionOf('{"planned":[{"description":"Pour Blk 3","target":"Oct 15"},{"description":" ","target":""}],"accidents":"0","lostTime":""}'),
+    photos: [{ src: 'a.jpg', title: 'Road', takenAt: 'Sep 3, 2026' }], banner: '',
+    signatories: P.monthlySignatories(project, { name: 'Juan' }),
+  });
+  for (const x of ["<td class='lab'>MIR NO.</td><td>3</td>", 'September 1, 2026 to September 30, 2026', '92 calendar days', '92.00%', '8 calendar days',
+    // Sep 1 cloudy, Sep 2 rainy and no work; August's log is left out.
+    "<td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>1</td>",
+    '<th>WEATHER</th><td>C</td><td>R</td><td></td>', '<th>NO WORK</th><td></td><td>&#10005;</td>',
+    "<td class='lab'>PLANNED</td><td class='n'>10.00%</td><td class='n'>10.00%</td><td class='n'>20.00%</td>",
+    "<td class='lab'>ACTUAL</td><td class='n'>9.00%</td><td class='n'>12.00%</td><td class='n'>21.00%</td>",
+    "<td class='n'>-1.00%</td><td class='n'>+2.00%</td><td class='n'>+1.00%</td>", '&#9746; Ahead of Schedule',
+    // Mason: 4 a day the first week (Sep 1-4 less Sep 2: 3 days), 2 the last (Sep 26-30: 5 days).
+    "<td>Mason</td><td class='n'>3</td><td class='n'>22</td><td>Backhoe</td><td class='n'>1</td><td class='c'></td><td class='c'>&#10003;</td>",
+    "<td>Labor</td><td class='n'>2.5</td><td class='n'>25</td>", "<td>TOTAL</td><td class='n'>5.5</td><td class='n'>47</td>",
+    '1. Formworks</td><td>Blk 1; Blk 2</td>', '1. Pour Blk 3</td><td>Oct 15</td>', '1. Flooding</td><td>Pumped; Done</td>',
+    'this month: <b>0</b>', 'Lost-time incidents: ________', '<td>September 10, 2026</td><td>Site Instruction No. 3</td><td>Received September 11, 2026</td>',
+    'Photo 1: Road</div><div>Date taken: Sep 3, 2026', 'Prepared by:', 'Noted by:', 'JUAN']) {
+    assert.ok(html.includes(x), x);
+  }
+  assert.ok(!html.includes('Checked by'), 'only Prepared and Noted by');
+  assert.equal(P.dayCode({ hourlyConditionsCsv: '' }), '');
+  assert.equal(L.inspectionJson({ planned: [{ description: ' A ', target: '' }, { description: '', target: '' }], accidents: ' 1', lostTime: '' }),
+    '{"planned":[{"description":"A","target":""}],"accidents":"1","lostTime":""}');
+});

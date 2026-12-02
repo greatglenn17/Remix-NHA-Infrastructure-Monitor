@@ -1126,7 +1126,7 @@ test('monthly report: the record a first save of recommendations makes, and the 
       reportingMonth: 'September 2026', scopeWeightPct: 100, scopeTargetPct: 38, scopeActualPct: 36.5, paymentsJson: '[]',
       unworkableDaysCount: 0, workableDaysCount: 0, cpesIssuesJson: '[]', recommendations: 'Fast-track the drainage works.',
       preparedByName: 'Engr. Cruz', preparedByStatus: 'Reviewed', checkedByName: '', checkedByStatus: 'Pending Review',
-      notedByName: '', notedByStatus: 'Pending Review', auditTrailJson: '', accomplishmentItemsJson: '[]',
+      notedByName: '', notedByStatus: 'Pending Review', auditTrailJson: '', accomplishmentItemsJson: '[]', inspectionJson: '{}',
     },
   });
   // A month with no weekly report stands at 0.

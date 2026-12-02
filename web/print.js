@@ -559,6 +559,153 @@ export function monthlyReportHtml({ project, month, weeks, payments, issues, doc
 }
 
 
+/* ---------- The Monthly Inspection Report (BlueBookForms.monthlyInspection) ---------- */
+
+const DAY_CODES = ['F', 'C', 'RS', 'R', 'S'], DAY_LABELS = ['FAIR', 'CLOUDY', 'RAIN SHOWER', 'RAINY', 'STORMY'];
+const WORK_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16];
+const hoursOf = w => (w.hourlyConditionsCsv || '').split(',');
+/** BlueBookForms.dayCode: the most common condition of the day's 8 AM–4 PM hours, the worse one on a tie; '' when none reads. */
+export function dayCode(w) {
+  const h = hoursOf(w), counts = [0, 0, 0, 0, 0];
+  for (const x of WORK_HOURS) { const i = WEATHER.findIndex(c => c[0] === (h[x] || '').trim()); if (i >= 0) counts[i]++; }
+  const top = Math.max(...counts);
+  return top ? DAY_CODES[counts.lastIndexOf(top)] : '';
+}
+const unworkable = w => { const h = hoursOf(w); return WORK_HOURS.filter(x => ['RAINY', 'STORMY'].includes((h[x] || '').trim())).length > 4; };
+const count1 = v => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
+const signedPct = v => { const r = Math.round(v * 100) / 100 + 0; return r > 0 ? `+${pct(r)}` : pct(r); };
+
+/** BlueBookForms.inspectionWeeks: `month`'s ("2026-09") weekly reports in week order, and the last report before them. */
+export function inspectionWeeks(all, month) {
+  const weeks = L.monthReports(all, monthName(month));
+  const first = Date.parse(`${month}-01T00:00:00Z`);
+  const before = all.filter(r => !weeks.includes(r) && (L.weekStart(r.reportingWeek) ?? Infinity) < first).sort(L.byWeek);
+  return { weeks, previous: before.at(-1) ?? null };
+}
+
+/**
+ * BlueBookForms.monthlyInspection: the Monthly Inspection Report for `month` ("2026-09"), for a `.bb` sheet. `weeks` and
+ * `previous` are inspectionWeeks'; `weather` every logged day; `letters` merged; `inspection` is L.inspectionOf the
+ * month's record; `photos` up to six {src, title, takenAt}.
+ */
+export function monthlyInspectionHtml({ project, month, weeks, previous, weather, issues, letters, docs, inspection, photos, signatories: s, banner }) {
+  const DAY = 86400000;
+  const first = `${month}-01`, n = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+  const last = `${month}-${String(n).padStart(2, '0')}`;
+  const start = dayMs(project.dateStarted);
+  const monthNo = start == null ? '' : String((Number(month.slice(0, 4)) - Number(project.dateStarted.slice(0, 4))) * 12 + Number(month.slice(5)) - Number(project.dateStarted.slice(5, 7)) + 1);
+  const b = [`${banner ? `<img class='banner' src='${esc(banner)}' alt='National Housing Authority'>` : ''}<h1>MONTHLY INSPECTION REPORT</h1>
+    <table class='info'><tr><td class='lab'>MIR NO.</td><td>${esc(monthNo)}</td><td class='lab'>REPORTING MONTH</td><td>${esc(monthName(month))}</td></tr>
+    <tr><td class='lab'>PERIOD COVERED</td><td colspan='3'>${longDate(first)} to ${longDate(last)}</td></tr></table>`];
+
+  // As of month end, against the completion date the orders give.
+  const revised = L.revisedCompletion(project, docs) ?? L.effectiveCompletion(project);
+  const end = dayMs(revised), monthEnd = dayMs(last);
+  const known = start != null && end != null;
+  const total = known ? Math.round((end - start) / DAY) + 1 : null;
+  const elapsed = known ? Math.max(0, Math.round((monthEnd - start) / DAY) + 1) : 0, remaining = known ? Math.max(0, Math.round((end - monthEnd) / DAY)) : 0;
+  const mark = o => (o.status ? ` ${o.status}` : '');
+  const orders = [...extensionsOf(docs).map(e => `Time Extension No. ${e.no}: ${e.days} c.d.${mark(e)}`), ...ordersOf(docs).suspensions.map(o => `${o.label}: ${o.value}${mark(o)}`)]
+    .map(esc).join('<br>') || 'None';
+  b.push(`<table class='info'><tr><th colspan='4' class='sec'>I. PROJECT INFORMATION</th></tr>
+    <tr><td class='lab'>PROJECT NAME</td><td colspan='3'>${esc(project.name)}</td></tr>
+    <tr><td class='lab'>LOCATION</td><td colspan='3'>${esc(project.location)}</td></tr>
+    <tr><td class='lab'>CONTRACTOR</td><td colspan='3'>${esc(project.contractor)}</td></tr>
+    <tr><td class='lab'>IMPLEMENTING OFFICE</td><td colspan='3'>${esc(project.implementingOffice)}</td></tr>
+    <tr><td class='lab'>CONTRACT AMOUNT</td><td colspan='3'>${esc(peso(L.currentCost(project, docs)))}</td></tr>
+    <tr><td class='lab'>PROJECT DURATION</td><td>${esc(project.contractDurationDays ?? 0)} calendar days</td><td class='lab'>DAYS ELAPSED</td><td class='nw'>${known ? `${elapsed} calendar days` : ''}</td></tr>
+    <tr><td class='lab'>PROJECT START</td><td>${esc(longDate(project.dateStarted))}</td><td class='lab'>% TIME ELAPSED</td><td class='nw'>${total > 0 ? pct(elapsed * 100 / total) : ''}</td></tr>
+    <tr><td class='lab'>COMPLETION DATE</td><td>${esc(longDate(project.completionDateOriginal))}</td><td class='lab'>REMAINING DAYS</td><td class='nw'>${known ? `${remaining} calendar days` : ''}</td></tr>
+    <tr><td class='lab'>TIME EXT. / SUSPENSION</td><td>${orders}</td><td class='lab'>REVISED COMPLETION</td><td class='nw'>${esc(longDate(revised))}</td></tr></table>`);
+
+  // The month's logged days, one log a day.
+  const days = new Map();
+  for (const w of weather) if (iso(w.date) && w.date.trim().startsWith(month) && !days.has(w.date.trim())) days.set(w.date.trim(), w);
+  const codes = [...days.values()].map(dayCode), noWork = new Set([...days].filter(([, w]) => unworkable(w)).map(([d]) => d));
+  b.push(`<table><tr><th colspan='7' class='sec'>II. WEATHER SUMMARY FOR THE MONTH (NO. OF DAYS)</th></tr><tr>${DAY_LABELS.map(x => `<th>${x}</th>`).join('')}<th>WORKABLE DAYS</th><th>UNWORKABLE DAYS</th></tr>
+    <tr>${DAY_CODES.map(c => `<td class='c'>${codes.filter(x => x === c).length}</td>`).join('')}<td class='c'>${days.size - noWork.size}</td><td class='c'>${noWork.size}</td></tr></table>`);
+  const dates = Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
+  b.push(`<table class='days'><tr><th colspan='${n + 1}' class='sec'>DAILY WEATHER LOG (F-Fair, C-Cloudy, RS-Rain Shower, R-Rainy, S-Stormy; &#10005; under NO WORK for unworkable days)</th></tr>
+    <tr><th>DAY</th>${dates.map((_, i) => `<th>${i + 1}</th>`).join('')}</tr>
+    <tr><th>WEATHER</th>${dates.map(d => `<td>${days.has(d) ? dayCode(days.get(d)) : ''}</td>`).join('')}</tr>
+    <tr><th>NO WORK</th>${dates.map(d => `<td>${noWork.has(d) ? '&#10005;' : ''}</td>`).join('')}</tr></table>`);
+
+  // Previous is the last report before the month (none: nothing done yet); to date the month's last.
+  const toDate = weeks.at(-1), num = v => Number(v) || 0;
+  const pp = num(previous?.targetAccomplishmentPct), pa = num(previous?.actualAccomplishmentPct);
+  const tp = num(toDate?.targetAccomplishmentPct), ta = num(toDate?.actualAccomplishmentPct);
+  const row = (p, d) => (toDate ? `<td class='n'>${pct(p)}</td><td class='n'>${pct(d - p)}</td><td class='n'>${pct(d)}</td>` : '<td></td><td></td><td></td>');
+  const slip = toDate ? Math.round((ta - tp) * 100) / 100 : null;
+  const box = on => (on ? '&#9746;' : '&#9744;');
+  b.push(`<table><tr><th colspan='4' class='sec'>III. PHYSICAL ACCOMPLISHMENT (%)</th></tr><tr><th></th><th>PREVIOUS (TO LAST MONTH)</th><th>THIS MONTH</th><th>TO DATE</th></tr>
+    <tr><td class='lab'>PLANNED</td>${row(pp, tp)}</tr><tr><td class='lab'>ACTUAL</td>${row(pa, ta)}</tr>
+    <tr><td class='lab'>SLIPPAGE (+ ahead / &#8211; behind)</td>${toDate ? `<td class='n'>${signedPct(pa - pp)}</td><td class='n'>${signedPct((ta - pa) - (tp - pp))}</td><td class='n'>${signedPct(ta - tp)}</td>` : '<td></td><td></td><td></td>'}</tr>
+    <tr><td colspan='4'>STATUS: &nbsp; ${box(slip > 0)} Ahead of Schedule &nbsp;&nbsp; ${box(slip === 0)} On Schedule &nbsp;&nbsp; ${box(slip != null && slip < 0)} Behind Schedule</td></tr></table>`);
+
+  // Manpower by designation over the month's weeks; equipment as the last week that lists any left it.
+  const lists = weeks.map(w => ({ manpower: L.manpowerOf(w.manpowerJson), equipment: L.equipmentOf(w.equipmentJson), activities: L.activitiesOf(w.activitiesJson) }));
+  const worked = weeks.map(w => {
+    const ws = L.weekStart(w.reportingWeek);
+    if (ws == null) return 0;
+    return Array.from({ length: 7 }, (_, i) => new Date(ws + i * DAY).toISOString().slice(0, 10)).filter(d => d.startsWith(month) && !noWork.has(d)).length;
+  });
+  const designations = [];
+  for (const l of lists) for (const m of l.manpower) { const d = m.designation.trim(); if (d && !designations.some(x => x.toLowerCase() === d.toLowerCase())) designations.push(d); }
+  const manpower = designations.map(d => {
+    const counts = lists.map(l => l.manpower.filter(m => m.designation.trim().toLowerCase() === d.toLowerCase()).reduce((t, m) => t + m.count, 0));
+    return [d, counts.reduce((t, c) => t + c, 0) / weeks.length, counts.reduce((t, c, i) => t + c * worked[i], 0)];
+  });
+  const equipment = [...lists].reverse().find(l => l.equipment.length)?.equipment ?? [];
+  const tick = (e, letter) => (e && e.status.toUpperCase().startsWith(letter) ? '&#10003;' : '');
+  b.push(`<table><tr><th colspan='3' class='sec'>IV. MANPOWER</th><th colspan='6' class='sec'>V. TOOLS, PLANT AND EQUIPMENT (O-Operational, I-Idle, R-Reserve)</th></tr>
+    <tr><th rowspan='2'>DESIGNATION</th><th rowspan='2'>AVE. NO. / DAY</th><th rowspan='2'>TOTAL MAN-DAYS</th><th rowspan='2'>DESCRIPTION</th><th rowspan='2'>NO.</th><th colspan='3'>STATUS</th><th rowspan='2'>REMARKS</th></tr><tr><th>O</th><th>I</th><th>R</th></tr>
+    ${Array.from({ length: Math.max(6, manpower.length, equipment.length) }, (_, i) => {
+      const m = manpower[i], e = equipment[i];
+      return `<tr><td>${esc(m?.[0] ?? '')}</td><td class='n'>${m ? count1(m[1]) : ''}</td><td class='n'>${m ? m[2] : ''}</td>`
+        + `<td>${esc(e?.description ?? '')}</td><td class='n'>${e ? e.count : ''}</td><td class='c'>${tick(e, 'O')}</td><td class='c'>${tick(e, 'I')}</td><td class='c'>${tick(e, 'R')}</td><td>${esc(e?.remarks ?? '')}</td></tr>`;
+    }).join('')}
+    <tr class='tot'><td>TOTAL</td><td class='n'>${count1(manpower.reduce((t, m) => t + m[1], 0))}</td><td class='n'>${manpower.reduce((t, m) => t + m[2], 0)}</td><td>TOTAL</td><td class='n'>${equipment.reduce((t, e) => t + e.count, 0)}</td><td colspan='4'></td></tr></table>`);
+
+  // Each activity once, in the order the weeks first give it, with every remark it was given.
+  const work = new Map();
+  for (const a of lists.flatMap(l => l.activities)) {
+    if (!a.description.trim()) continue;
+    const key = a.description.trim().toLowerCase();
+    if (!work.has(key)) work.set(key, [a.description.trim(), []]);
+    const r = a.remarks.trim(), rows = work.get(key)[1];
+    if (r && !rows.includes(r)) rows.push(r);
+  }
+  const done = [...work.values()];
+  b.push(`<table><tr><th colspan='2' class='sec'>VI. WORK ACCOMPLISHED FOR THE MONTH</th></tr><tr><th>DESCRIPTION</th><th>REMARKS</th></tr>
+    ${numbered(Math.max(5, done.length), i => [done[i]?.[0], done[i]?.[1].join('; ')])}</table>`);
+
+  const planned = inspection.planned;
+  b.push(`<table><tr><th colspan='2' class='sec'>VII. PLANNED ACTIVITIES FOR NEXT MONTH</th></tr><tr><th>DESCRIPTION</th><th>TARGET DATE / REMARKS</th></tr>
+    ${numbered(Math.max(3, planned.length), i => [planned[i]?.description, planned[i]?.target])}</table>`);
+
+  const monthIssues = issues.filter(x => monthOf(x.date) === month);
+  b.push(`<table><tr><th colspan='2' class='sec'>VIII. ISSUES / PROBLEMS ENCOUNTERED</th></tr><tr><th>ISSUE / PROBLEM</th><th>ACTION TAKEN / RECOMMENDATION</th></tr>
+    ${numbered(Math.max(3, monthIssues.length), i => { const x = monthIssues[i]; return [x?.description, x ? [x.actionTaken, x.remarks].filter(v => (v || '').trim()).join('; ') : null]; })}</table>`);
+
+  const typed = v => ((v || '').trim() ? `<b>${esc(v.trim())}</b>` : '________');
+  b.push(`<table><tr><th class='sec'>IX. SAFETY / ACCIDENT REPORT</th></tr><tr><td>No. of accidents / incidents this month: ${typed(inspection.accidents)} &nbsp;&nbsp;&nbsp; Lost-time incidents: ${typed(inspection.lostTime)}</td></tr></table>`);
+
+  // Letters to the contractor sent in the month; their reference numbers are written by hand.
+  const sent = letters.filter(l => monthOf(l.dateSent) === month).sort((a, c) => a.dateSent.localeCompare(c.dateSent));
+  const status = l => (!l ? '' : l.dateReplied ? `Replied ${longDate(l.dateReplied)}` : l.dateReceived ? `Received ${longDate(l.dateReceived)}` : 'Issued');
+  b.push(`<table><tr><th colspan='4' class='sec'>X. SITE INSTRUCTION / SITE MEMORANDUM / NON-CONFORMANCE REPORT ISSUED FOR THE MONTH (If any)</th></tr><tr><th>REFERENCE NO.</th><th>DATE</th><th>SUBJECT / DESCRIPTION</th><th>STATUS</th></tr>
+    ${Array.from({ length: Math.max(3, sent.length) }, (_, i) => { const l = sent[i]; return `<tr><td></td><td>${esc(l ? longDate(l.dateSent) : '')}</td><td>${esc(l?.subject ?? '')}</td><td>${esc(status(l))}</td></tr>`; }).join('')}</table>`);
+
+  const six = photos.slice(0, 6), pairs = [];
+  for (let i = 0; i < six.length; i += 2) pairs.push(six.slice(i, i + 2));
+  b.push(`<table class='photos newpage'><tr><th colspan='2' class='sec'>PHOTO DOCUMENTATION (Project: ${esc(project.name)} &nbsp; Month: ${esc(monthName(month))})</th></tr>
+    ${six.length ? '' : "<tr><td colspan='2' class='empty'>No photos attached.</td></tr>"}
+    ${pairs.map((pair, r) => `<tr>${pair.map((p, c) => `<td><img src='${esc(p.src)}' alt='${esc(p.title || 'Site photo')}'><div>Photo ${r * 2 + c + 1}: ${esc(p.title)}</div><div>Date taken: ${esc(p.takenAt)}</div></td>`).join('')}${pair.length === 1 ? '<td></td>' : ''}</tr>`).join('')}</table>`);
+
+  b.push(`<div class='keep'>${signRow(s, [['Prepared by:', 'prepared'], ['Noted by:', 'noted']])}</div>`);
+  return b.join('\n');
+}
+
 /**
  * BlueBookForms.sdpPlan: the subdivision plan coloured by lot progress on one A4 page, with the legend of saleable units
  * per band. `sheets` are [{site, image, summary}] (image a data URI, summary from L.sdpSummary). One plan has the legend
