@@ -1,8 +1,8 @@
 {
-  "versionCode": 339,
-  "versionName": "2.8.59",
-  "releaseNotes": "v2.8.59: On the project screen's Bar chart tab, the colours drawn on the website, such as a suspension, show on the bars, with a legend naming each colour.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.59/NHA_Monitor_v2.8.59_Build339.apk",
-  "apkSha256": "1cb895231ee1b597517749982829fd4702a61a31693518bb71b4185a674a885a",
+  "versionCode": 340,
+  "versionName": "2.8.60",
+  "releaseNotes": "v2.8.60: On the Monthly tab, a Monthly Inspection Report that fills itself from the month's records, with next month's planned activities and the safety counts typed in, and prints or emails like the other reports.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.60/NHA_Monitor_v2.8.60_Build340.apk",
+  "apkSha256": "e136519711b9803a193a80ded1996b6685b6b5e25d826f379b5b8850ff0e341a",
   "isMandatory": false
 }
