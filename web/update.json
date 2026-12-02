@@ -1,8 +1,8 @@
 {
-  "versionCode": 340,
-  "versionName": "2.8.60",
-  "releaseNotes": "v2.8.60: On the Monthly tab, a Monthly Inspection Report that fills itself from the month's records, with next month's planned activities and the safety counts typed in, and prints or emails like the other reports.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.60/NHA_Monitor_v2.8.60_Build340.apk",
-  "apkSha256": "e136519711b9803a193a80ded1996b6685b6b5e25d826f379b5b8850ff0e341a",
+  "versionCode": 341,
+  "versionName": "2.8.61",
+  "releaseNotes": "v2.8.61: The Monthly Inspection Report's photo page now takes two photos from each week of the month, in week order, instead of the month's six latest.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.61/NHA_Monitor_v2.8.61_Build341.apk",
+  "apkSha256": "c9add6157d9897f4f9757801ce1b0037e26f2f9cd52ffcb8c3fb0bcd51699b15",
   "isMandatory": false
 }
