@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.StackedLineChart
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,15 +52,19 @@ import kotlinx.coroutines.withContext
 
 /** The approved bar chart: the chart in force, today's planned %, and its S-curve by month; [onEdit] null hides editing. */
 @Composable
-internal fun BarChartCard(project: Project, documents: List<PendingDocument>, today: LocalDate, onEdit: (() -> Unit)?, modifier: Modifier) {
+internal fun BarChartCard(project: Project, documents: List<PendingDocument>, today: LocalDate, onEdit: (() -> Unit)?, modifier: Modifier, onPrint: () -> Unit = {}) {
     val scheme = MaterialTheme.colorScheme
     val versions = remember(project.barChartJson) { BarChart.parse(project.barChartJson) }
     val plan = remember(project, documents, today) { BarChart.planOn(project, documents, today) }
     SectionCard(
         "Approved bar chart", Icons.Default.StackedLineChart, modifier,
-        action = onEdit?.let { edit ->
-            {
-                IconButton(onClick = edit, modifier = Modifier.testTag("edit_bar_chart_button")) {
+        action = {
+            Row {
+                // Print, PDF and Excel of the chart in force, as the website's Excel lays it out.
+                if (versions.isNotEmpty()) IconButton(onClick = onPrint, modifier = Modifier.testTag("print_bar_chart_button")) {
+                    Icon(Icons.Default.Print, contentDescription = "Print or download bar chart", tint = scheme.onSurfaceVariant)
+                }
+                if (onEdit != null) IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_bar_chart_button")) {
                     Icon(Icons.Default.Edit, contentDescription = "Edit bar chart", tint = scheme.onSurfaceVariant)
                 }
             }

@@ -566,6 +566,48 @@ object BlueBookForms {
     const val LANDSCAPE_PAGE = "size: A4 landscape"
 
     /**
+     * The bar chart [version] (0 the original) as the website's Excel download lays it out: an item a row, its bars as
+     * filled 5-day cells under Month 1, Month 2..., the cash flow, and the billing abstract's signers with Approved by
+     * left to sign. [writer] is web/shared/export.js (the app's assets), which draws the sheet on load (chartModel) and
+     * leaves it in window.nhaSheetModel for the Excel. Printed on landscape A4, shrunk to the page's width.
+     */
+    fun barChart(project: Project, version: BarChart.Version, index: Int, completion: String, s: Signatories, writer: String): String {
+        fun row(vararg cells: String) = org.json.JSONArray(cells.toList())
+        fun signer(title: String, name: String, position: String, office: String) = row(title, name, listOf(position, office).filter { it.isNotBlank() }.joinToString("\n"))
+        val info = org.json.JSONObject()
+            .put("name", version.label.ifBlank { "Chart ${index + 1}" } + if (index > 0) " · from ${date(version.effective)}" else "")
+            .put("durationDays", if (index > 0) 0 else project.contractDurationDays)
+            .put("rows", org.json.JSONArray(listOf(
+                row("PROJECT TITLE", project.name, "CONTRACT COST", peso(version.total)),
+                row("LOCATION", project.location, "CONTRACT DURATION", "${project.contractDurationDays} calendar days"),
+                row("CONTRACTOR", project.contractor, "CONTRACT PERIOD", "${date(project.dateStarted)} - ${date(completion)}"),
+            )))
+            .put("signers", org.json.JSONArray(listOf(
+                signer("Prepared by:", s.preparedName, s.preparedPosition, s.preparedOffice),
+                signer("Checked by:", s.checkedName, s.checkedPosition, s.checkedOffice),
+                signer("Reviewed by:", s.reviewedName, s.reviewedPosition, s.reviewedOffice),
+                signer("Recommending Approval:", s.notedName, s.notedPosition, s.notedOffice),
+                row("Approved by:", "", ""),
+            )))
+        // "</" written as "<\/" so a name holding "</script>" cannot end the script.
+        val data = { json: String -> json.replace("</", "<\\/") }
+        return """
+            <!doctype html><html><head><meta charset='utf-8'><title>Bar Chart</title><style>
+            @page { $LANDSCAPE_PAGE; margin: 6mm; }
+            body { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; margin: 0; }
+            @media screen { html { background: #9e9e9e; } body { width: max-content; padding: 6mm; margin: 6mm auto; } }
+            table.xl td { padding: 0 2px; overflow: hidden; }
+            </style></head><body><script>$writer</script><script>
+            window.nhaSheetModel = SheetExport.chartModel(${data(BarChart.toJson(listOf(version)))}[0], ${data(info.toString())});
+            document.body.insertAdjacentHTML('beforeend', SheetExport.modelHtml(window.nhaSheetModel));
+            // 285 mm across the landscape page, in CSS px: a wider sheet prints shrunk to fit.
+            const wide = document.querySelector('table.xl').offsetWidth, fit = Math.min(1, 285 * 96 / 25.4 / wide);
+            document.head.insertAdjacentHTML('beforeend', '<style>@media print { table.xl { zoom: ' + fit + '; } }</style>');
+            </script></body></html>
+        """.trimIndent()
+    }
+
+    /**
      * The subdivision plan coloured by lot progress, filling one A4 page, with a legend of saleable
      * units per band over its bottom-left corner. With several [sheets] (sites) the plans sit side by
      * side on a [landscape] page, or one above the other on a portrait one, and the legend counts each

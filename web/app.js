@@ -16,6 +16,7 @@ import * as L from './logic.js';
 import * as P from './print.js';
 import { readChartWorkbook } from './chart-excel.js';
 import { readAbstractWorkbook } from './apa-excel.js';
+import './shared/export.js'; // sets globalThis.SheetExport: the Excel and Word downloads of the print pages
 
 // `?emulator` on localhost talks to `firebase emulators:start --project demo-nha` instead of the live project.
 const emulator = new URLSearchParams(location.search).has('emulator') && ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -4952,10 +4953,46 @@ function recommendationsForm(c, month, saved) {
   d.showModal();
 }
 
-/** The print bar's right side: Recommendations (monthly) and Signatories, for those who can edit the project, and the Print button. */
-const printActions = (c, label, monthly = false) => `<span class="print-actions">${L.canEdit(c.project, s.user.uid, s.claims) ? `${monthly ? `<button class="text-btn" id="recommendations">${icon('edit', 'sm')}Recommendations</button>` : ''}<button class="text-btn" id="signatories">${icon('edit', 'sm')}Signatories</button>` : ''}
-  <button class="btn" id="do-print" disabled>${icon('print', 'sm')}${label}</button></span>`;
-const bindSignatories = (c, mode) => { const b = document.getElementById('signatories'); if (b) b.onclick = () => signatoriesForm(c, mode); };
+/**
+ * The print bar's right side: Recommendations (monthly) and Signatories, for those who can edit the project; the
+ * downloads, `kind` ('xlsx' Excel for the abstracts and the bar chart, 'doc' Word for the reports) and PDF; and Print.
+ */
+const printActions = (c, label, kind, monthly = false) => `<span class="print-actions">${L.canEdit(c.project, s.user.uid, s.claims) ? `${monthly ? `<button class="text-btn" id="recommendations">${icon('edit', 'sm')}Recommendations</button>` : ''}<button class="text-btn" id="signatories">${icon('edit', 'sm')}Signatories</button>` : ''}
+  ${downloadButtons(kind)}<button class="btn" id="do-print" disabled>${icon('print', 'sm')}${label}</button></span>`;
+const downloadButtons = kind => `<button class="text-btn" data-export="${kind}">${icon(kind === 'xlsx' ? 'table_view' : 'description', 'sm')}${kind === 'xlsx' ? 'Excel' : 'Word'}</button>
+  <button class="text-btn" data-export="pdf">${icon('picture_as_pdf', 'sm')}PDF</button>`;
+/** Binds the print bar: Signatories (none on the profile, `mode` null) and the downloads. */
+const bindSignatories = (c, mode) => {
+  const b = document.getElementById('signatories');
+  if (b && mode) b.onclick = () => signatoriesForm(c, mode);
+  main.querySelectorAll('[data-export]').forEach(x => { x.onclick = () => download(c, x); });
+};
+
+/**
+ * A print page's download: Excel or Word made here from the sheet as drawn (shared/export.js), or the bar chart's Excel
+ * from the chart (page.sheetModel), named as the PDF would be. PDF is Print, as the browser's "Save as PDF" printer
+ * writes it (a page cannot write a PDF itself), with the billing abstract's warning. Waits, like Print, for the photos.
+ */
+async function download(c, button) {
+  const print = document.getElementById('do-print'), kind = button.dataset.export, X = globalThis.SheetExport;
+  if (print.disabled) { announce('The sheet is still being prepared. Try again in a moment.'); return; }
+  if (kind === 'pdf') { print.click(); return; }
+  const sheet = document.getElementById('sheet'), title = document.title, name = title.replace(/[^A-Za-z0-9 .,()_-]/g, '_').trim().slice(0, 120) || 'NHA Report';
+  button.disabled = true;
+  try {
+    const blob = kind === 'xlsx'
+      ? new Blob([/^chart-/.test(c.page.sub) ? X.xlsxBytes(c.page.sheetModel()) : X.xlsx(sheet, title.split(' - ')[0])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      : new Blob([await X.doc(sheet, title)], { type: 'application/msword' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${name}.${kind}` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  } catch (x) {
+    console.error(x);
+    tell(`The ${kind === 'xlsx' ? 'Excel' : 'Word'} file could not be made.`, 'Try again, or download the PDF.');
+  } finally {
+    button.disabled = false;
+  }
+}
 
 /* ---------- Weekly report print (BlueBookForms.weeklyReport on an A4 sheet) ---------- */
 
@@ -4974,7 +5011,7 @@ async function drawPrint(c) {
   // The file name "Save as PDF" offers, as the phone names it (BlueBookPrint.pdfName).
   document.title = `Weekly Report - ${(report.reportingWeek || '').replace(/^Week \d+: /, '')}`;
   const token = page.printToken = {};
-  main.innerHTML = `<div class="print-bar no-print">${back}${printActions(c, 'Preparing photos…')}</div>
+  main.innerHTML = `<div class="print-bar no-print">${back}${printActions(c, 'Preparing photos…', 'doc')}</div>
     <p class="muted no-print print-note">A4, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     <div class="bb-scroll"><div class="bb" id="sheet"></div></div>`;
   bindSignatories(c, 'weekly');
@@ -4998,17 +5035,19 @@ async function drawPrint(c) {
 }
 
 /** The Project Profile sheet (BlueBookForms.projectProfile, Print on the Summary's profile card) for `#/p/<id>/print/profile`. */
-function drawProfilePrint({ page, project, documents }) {
+function drawProfilePrint(c) {
+  const { page, project, documents } = c;
   document.title = `Project Profile - ${project.name}`; // the file name "Save as PDF" offers, as on the phone
   // 12 mm page margins, as the phone prints this sheet (not the 6 mm of its full-page prints).
   main.innerHTML = `<style>@page { margin: 12mm; }</style><div class="print-bar no-print"><a class="text-btn back" href="#/p/${esc(page.id)}">${icon('arrow_back', 'sm')}Summary</a>
-      <button class="btn" id="do-print">${icon('print', 'sm')}Print</button></div>
+      <span class="print-actions">${downloadButtons('doc')}<button class="btn" id="do-print">${icon('print', 'sm')}Print</button></span></div>
     <p class="muted no-print print-note">A4, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     <div class="bb-scroll"><div class="bb" id="sheet">${P.projectProfileHtml({
       project, docs: documents, asOf: today(), banner: 'blue-book-header.png',
       // The phone's Prepared By is the person printing; an account without an office reads as the district office.
       preparer: { name: s.profile.name || '', title: s.profile.title || '', office: s.profile.office || 'Bulacan District Office' },
     })}</div></div>`;
+  bindSignatories(c, null);
   document.getElementById('do-print').onclick = () => window.print();
 }
 
@@ -5029,7 +5068,7 @@ function drawChartPrint(c) {
   const name = i => versions[i].label || `Chart ${i + 1}`, choices = [0, 1, 2, 3, 4, 5, 6], asked = Number(kept(c, 'chart-pages') ?? 0), pages = choices.includes(asked) ? asked : 0, paper = /A4/.test(kept(c, 'chart-paper')) ? 'A4' : 'A3';
   const build = wide => P.barChartPages({ project, docs: documents, version, index, pages, wide, signatories: P.billingSignatories(project, s.profile), banner: 'blue-book-header.png' }), sheets = build(285);
   document.title = `Bar Chart - ${name(index)}`; // the file name "Save as PDF" offers
-  main.innerHTML = `<style>@page { size: ${paper} landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print')}</div>
+  main.innerHTML = `<style>@page { size: ${paper} landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print', 'xlsx')}</div>
     <div class="print-opts no-print">${versions.length > 1 ? `<div class="chips" role="group" aria-label="Chart">${versions.map((_, i) => `<button type="button" data-chart="${i}" aria-pressed="${i === index}">${esc(name(i))}</button>`).join('')}</div>` : ''}
       <label class="field row">Pages to join<select id="chart-pages">${choices.map(n => `<option value="${n}"${n === pages ? ' selected' : ''}>${n || `Auto (${sheets.length})`}</option>`).join('')}</select></label>
       <label class="field row">Paper<select id="chart-paper">${['A3', 'A4'].map(p => `<option${p === paper ? ' selected' : ''}>${p}</option>`).join('')}</select></label>
@@ -5046,6 +5085,18 @@ function drawChartPrint(c) {
   new ResizeObserver(() => sheet.style.setProperty('--fit', Math.min(1, (sheet.parentElement.clientWidth - 2) / ((sheets.length * 285 / shrink + 12) * PX)))).observe(sheet.parentElement);
   main.querySelectorAll('[data-chart]').forEach(b => { b.onclick = () => { location.hash = `#/p/${page.id}/print/chart-${b.dataset.chart}`; }; });
   for (const [id, value] of [['chart-pages', Number], ['chart-paper', String]]) document.getElementById(id).onchange = e => { keep(c, id, value(e.target.value)); drawChartPrint(c); document.getElementById(id).focus(); };
+  // Excel: the chart as an item a row and its bars in 5-day cells, with the print's heading and signers.
+  page.sheetModel = () => {
+    const sig = P.billingSignatories(project, s.profile), cost = (version.items || []).reduce((t, i) => t + (Number(i.amount) || 0), 0);
+    const end = index > 0 ? L.revisedCompletion(project, documents) ?? L.effectiveCompletion(project) : project.completionDateOriginal;
+    const signer = (title, k) => [title, sig[`${k}Name`], [sig[`${k}Position`], sig[`${k}Office`]].filter(x => (x || '').trim()).join('\n')];
+    return globalThis.SheetExport.chartModel(version, {
+      name: `${name(index)}${index > 0 ? ` · from ${P.longDate(version.effective)}` : ''}`, durationDays: index > 0 ? 0 : project.contractDurationDays,
+      rows: [['PROJECT TITLE', project.name, 'CONTRACT COST', P.peso(cost)], ['LOCATION', project.location, 'CONTRACT DURATION', `${project.contractDurationDays ?? 0} calendar days`],
+        ['CONTRACTOR', project.contractor, 'CONTRACT PERIOD', `${P.longDate(project.dateStarted)} - ${P.longDate(end)}`]],
+      signers: [signer('Prepared by:', 'prepared'), signer('Checked by:', 'checked'), signer('Reviewed by:', 'reviewed'), signer('Recommending Approval:', 'recommended'), ['Approved by:', '', '']],
+    });
+  };
   bindSignatories(c, 'billing');
   const btn = document.getElementById('do-print');
   btn.disabled = false;
@@ -5064,7 +5115,7 @@ function drawActualAbstractPrint(c) {
   const back = `<a class="text-btn back" href="#/p/${esc(page.id)}/actual/${monthly ? 'monthly/' : ''}${esc(asOf)}">${icon('arrow_back', 'sm')}Actual Accomplishment</a>`;
   if (!abstract) { drawOnce(main, `${back}<p class="muted" role="alert">${esc(made?.error || 'This abstract was deleted or does not exist.')}</p>`); return; }
   document.title = `Abstract of Physical Accomplishment - As of ${L.displayDate(asOf)}`; // the file name "Save as PDF" offers
-  main.innerHTML = `<style>@page { size: A4 landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print')}</div>
+  main.innerHTML = `<style>@page { size: A4 landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print', 'xlsx')}</div>
     <p class="muted no-print print-note">A4 landscape, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     <div class="bb-scroll"><div class="bb full land" id="sheet">${P.actualAbstractHtml({
       project, docs: documents, abstract, signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png',
@@ -5094,7 +5145,7 @@ function drawAbstractPrint(c) {
   const box = (name, label, attrs = ' inputmode="decimal" placeholder="0"') => `<label class="field">${label}<input name="${name}" autocomplete="off" value="${esc(typed[name])}"${attrs}></label>`;
   // The box being typed in, when a record arrives mid-typing: it keeps the cursor after the redraw.
   const active = document.activeElement?.closest?.('#apa-typed') ? document.activeElement : null;
-  main.innerHTML = `<style>@page { size: A4 landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print')}</div>
+  main.innerHTML = `<style>@page { size: A4 landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print', 'xlsx')}</div>
     <p class="muted no-print print-note">A4 landscape, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     ${section('This billing', 'receipt_long', `<div class="apa-typed" id="apa-typed">${box('covered', 'Period covered', '')}
         ${acquisition > 0 ? box('lots', 'Land acquisition (lots)') : ''}${development > 0 ? box('development', 'Land development (lots)') : ''}
@@ -5137,7 +5188,7 @@ async function drawMonthlyPrint(c) {
   document.title = `Monthly Report - ${month}`;
   const token = page.printToken = {};
   main.innerHTML = `<div class="print-bar no-print"><a class="text-btn back" href="#/p/${esc(page.id)}/progress">${icon('arrow_back', 'sm')}Monthly reports</a>
-      ${printActions(c, 'Preparing…', true)}</div>
+      ${printActions(c, 'Preparing…', 'doc', true)}</div>
     <p class="muted no-print print-note">A4, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     <div class="bb-scroll"><div class="bb" id="sheet"></div></div>`;
   bindSignatories(c, 'monthly');
@@ -5168,7 +5219,7 @@ async function drawInspectionPrint(c) {
   document.title = `Monthly Inspection Report - ${month}`;
   const token = page.printToken = {};
   main.innerHTML = `<div class="print-bar no-print"><a class="text-btn back" href="#/p/${esc(page.id)}/progress">${icon('arrow_back', 'sm')}Monthly reports</a>
-      ${printActions(c, 'Preparing photos…')}</div>
+      ${printActions(c, 'Preparing photos…', 'doc')}</div>
     <p class="muted no-print print-note">A4, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     <div class="bb-scroll"><div class="bb" id="sheet"></div></div>`;
   bindSignatories(c, 'monthly');

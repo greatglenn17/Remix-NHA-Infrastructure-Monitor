@@ -561,6 +561,13 @@ is read only.
   coloured by progress, and the legend of units per band, for one site or all sites on one landscape or portrait
   page, as the phone prints it. The PDF is drawn by pdf.js 4.10.38, bundled in `web/vendor/pdfjs/` (Apache 2.0, see
   `licenses/pdfjs-Apache-2.0.txt`; its standard fonts carry their own licences).
+- **Downloads** on the print pages, besides Print: **Excel** for the abstract, the billing abstract and the bar
+  chart, **Word** for the weekly and monthly reports, the Monthly Inspection Report and the Project Profile, and
+  **PDF** for all of them. PDF is the print window's "Save as PDF" (a page cannot write a PDF itself). Excel and Word
+  are made in the browser by `shared/export.js`. The Excel is the sheet as laid out, with merged cells, bold, fills
+  and borders, and the figures as numbers. The bar chart's Excel is an item a row with its bars as filled 5-day cells,
+  which Import from Excel reads back. The Word file is a single-file web page Word opens as a document, with its
+  pictures. The phone's print preview runs the same file (the app's assets take `web/shared`), so change it once.
 
 The layouts, type and components follow the Android app (`app/src/main/java/com/example/ui/`).
 The colours are a dark "command center" palette (a #0B0F17 canvas with a faint dot grid, #111827

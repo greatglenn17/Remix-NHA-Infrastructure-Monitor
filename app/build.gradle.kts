@@ -59,6 +59,8 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
+  // The website's Excel and Word writer (web/shared/export.js), run by the print preview: one copy for both.
+  sourceSets { getByName("main") { assets.directories.add("../web/shared") } }
   // pdfbox-android brings in bouncycastle; nothing uses its post-quantum ciphers, whose data files add ~8 MB.
   // Only the resource files go: the classes stay, so the BC provider still loads.
   packaging { resources { excludes += "org/bouncycastle/pqc/**" } }

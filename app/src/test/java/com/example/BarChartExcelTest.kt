@@ -6,7 +6,9 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -134,5 +136,28 @@ class BarChartExcelTest {
 
     @Test fun refusesWhatIsNotAWorkbook() {
         assertThrows(BarChartExcel.NotAnExcelFile::class.java) { BarChartExcel.read("not a zip".byteInputStream()) }
+    }
+
+    // The phone's bar chart print (BlueBookForms.barChart) draws the website's Excel layout with export.js.
+    private val project = com.example.data.model.Project(
+        name = "Sample", location = "Pandi, Bulacan", implementingOffice = "Bulacan District Office", contractor = "ABC Builders", scopeOfWork = "",
+        contractCostOriginal = 1000.0, contractCostRevised = 1000.0, contractDurationDays = 405,
+        dateStarted = "2018-10-01", completionDateOriginal = "2019-11-09", completionDateRevised = ""
+    )
+
+    @Test
+    fun barChartPageRunsTheWebsitesWriterOnTheChart() {
+        val version = com.example.util.BarChart.Version("Original", "2018-10-01", listOf(
+            com.example.util.BarChart.Item("Site works </script><b>", 1000.0, listOf(com.example.util.BarChart.Bar(1, 30))),
+        ))
+        val s = com.example.util.Signatories("Ana", "Engineer", "Ben", "Principal Engineer A", "Cora", "Regional Manager")
+        val html = com.example.util.BlueBookForms.barChart(project, version, 0, "2019-11-09", s, writer = "/* writer */")
+        assertTrue(html.contains(com.example.util.BlueBookForms.LANDSCAPE_PAGE))
+        assertTrue(html.contains("<script>/* writer */</script>"))
+        assertTrue(html.contains("window.nhaSheetModel = SheetExport.chartModel("))
+        // A name cannot close the script it is written in.
+        assertFalse(html.contains("Site works </script>"))
+        assertTrue(html.contains("Site works <\\/script>"))
+        listOf("October 1, 2018 - November 9, 2019", "\"durationDays\":405", "Recommending Approval:").forEach { assertTrue(it, html.contains(it)) }
     }
 }
