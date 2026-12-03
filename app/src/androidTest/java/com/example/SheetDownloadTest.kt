@@ -50,9 +50,12 @@ class SheetDownloadTest {
 
     private val form = """
         <!doctype html><html><head><style>@page { size: A4 landscape; } body { width: 285mm; }
-        td { border: 1px solid #000; } td.n { text-align: right; }</style></head><body>
+        td { border: 1px solid #000; } td.n { text-align: right; } img.banner { display: block; width: 100%; }
+        table.sig { table-layout: fixed; width: 100%; } table.sig td { border: none; } .line { border-top: 0.6pt solid #000; width: 85%; }</style></head><body>
+        <img class='banner' src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAYAAAABCAIAAAByq0inAAAADUlEQVR4nGNgMJiAhgAncwSB1C6fWgAAAABJRU5ErkJggg=='>
         <h1>SUMMARY OF WORK ACCOMPLISHED</h1>
         <table><tr><td colspan='2'>LAND DEVELOPMENT</td></tr><tr><td>Amount</td><td class='n'>Php 1,234.50</td></tr></table>
+        <table class='sig'><tr><td>Prepared by:<br><br><br><b>JUAN DELA CRUZ</b><div class='line'></div>Engineer</td><td>Checked by:<br><br><br><b></b><div class='line'></div>Manager</td></tr></table>
         </body></html>
     """.trimIndent()
 
@@ -60,8 +63,18 @@ class SheetDownloadTest {
     fun abstractBecomesAnExcelWorkbook() {
         val sheet = parts(make(form, BlueBookPrint.SheetFile.EXCEL, "Billing Abstract - As of Nov 6, 2026"))
         val xml = sheet.getValue("xl/worksheets/sheet1.xml")
-        listOf("SUMMARY OF WORK ACCOMPLISHED", "LAND DEVELOPMENT", "<v>1234.5</v>", "orientation=\"landscape\"", "<mergeCell ").forEach { assertTrue(it, xml.contains(it)) }
+        listOf("SUMMARY OF WORK ACCOMPLISHED", "LAND DEVELOPMENT", "<v>1234.5</v>", "orientation=\"landscape\"", "<mergeCell ", "<drawing r:id=\"rId1\"/>").forEach { assertTrue(it, xml.contains(it)) }
         assertTrue(sheet.getValue("xl/workbook.xml").contains("name=\"Billing Abstract\""))
+        // The banner is in it as a picture, and the signer's name is a cell of its own, in bold, under room to sign.
+        assertTrue(sheet.containsKey("xl/media/image1.png"))
+        val styles = sheet.getValue("xl/styles.xml")
+        val fonts = Regex("<font>(.*?)</font>").findAll(styles).map { it.groupValues[1] }.toList()
+        val xfs = Regex("""<xf numFmtId="\d+" fontId="(\d+)"""").findAll(styles.substringAfter("<cellXfs")).map { it.groupValues[1].toInt() }.toList()
+        val name = Regex("""<c r="A(\d+)" s="(\d+)" t="inlineStr"><is><t xml:space="preserve">JUAN DELA CRUZ</t>""").find(xml)
+        val title = Regex("""<c r="A(\d+)"[^>]*><is><t xml:space="preserve">Prepared by:</t>""").find(xml)
+        assertNotNull(name); assertNotNull(title)
+        assertTrue(fonts[xfs[name!!.groupValues[2].toInt()]].contains("<b/>"))
+        assertTrue("room to sign", name.groupValues[1].toInt() - title!!.groupValues[1].toInt() >= 2)
     }
 
     @Test

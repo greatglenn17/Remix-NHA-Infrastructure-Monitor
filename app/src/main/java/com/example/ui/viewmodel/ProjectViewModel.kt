@@ -2006,7 +2006,7 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
             else com.example.util.ProjectSchedule.revisedCompletion(project.dateStarted, project.contractDurationDays, repository.getPendingDocuments(project.id).first())
                 ?: project.completionDateOriginal
         val writer = getApplication<Application>().assets.open("export.js").bufferedReader().use { it.readText() }
-        return com.example.util.BlueBookForms.barChart(project, version, index, completion, billingSignatoriesFor(project), writer)
+        return com.example.util.BlueBookForms.barChart(project, version, index, completion, billingSignatoriesFor(project), writer, blueBookBanner)
     }
 
     suspend fun projectProfileForm(project: Project): String {

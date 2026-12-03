@@ -569,9 +569,10 @@ object BlueBookForms {
      * The bar chart [version] (0 the original) as the website's Excel download lays it out: an item a row, its bars as
      * filled 5-day cells under Month 1, Month 2..., the cash flow, and the billing abstract's signers with Approved by
      * left to sign. [writer] is web/shared/export.js (the app's assets), which draws the sheet on load (chartModel) and
-     * leaves it in window.nhaSheetModel for the Excel. Printed on landscape A4, shrunk to the page's width.
+     * leaves it in window.nhaSheetModel for the Excel, under the NHA [banner] when given. Printed on landscape A4, shrunk
+     * to the page's width.
      */
-    fun barChart(project: Project, version: BarChart.Version, index: Int, completion: String, s: Signatories, writer: String): String {
+    fun barChart(project: Project, version: BarChart.Version, index: Int, completion: String, s: Signatories, writer: String, banner: String = ""): String {
         fun row(vararg cells: String) = org.json.JSONArray(cells.toList())
         fun signer(title: String, name: String, position: String, office: String) = row(title, name, listOf(position, office).filter { it.isNotBlank() }.joinToString("\n"))
         val info = org.json.JSONObject()
@@ -589,6 +590,7 @@ object BlueBookForms {
                 signer("Recommending Approval:", s.notedName, s.notedPosition, s.notedOffice),
                 row("Approved by:", "", ""),
             )))
+        if (banner.isNotEmpty()) info.put("banner", banner)
         // "</" written as "<\/" so a name holding "</script>" cannot end the script.
         val data = { json: String -> json.replace("</", "<\\/") }
         return """
