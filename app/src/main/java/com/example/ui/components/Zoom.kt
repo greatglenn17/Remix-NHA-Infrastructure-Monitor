@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.annotation.SuppressLint
 import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -100,7 +101,8 @@ fun PrintPreview(
                     }
                 )
                 AndroidView(
-                    factory = { context ->
+                    // lint reads the bridge inside apply as an unknown T; SheetBridge's methods are @JavascriptInterface
+                    factory = @SuppressLint("JavascriptInterface") { context ->
                         WebView(context).apply {
                             settings.javaScriptEnabled = true // the Excel and Word downloads run export.js on this page
                             addJavascriptInterface(bridge, BlueBookPrint.BRIDGE)
