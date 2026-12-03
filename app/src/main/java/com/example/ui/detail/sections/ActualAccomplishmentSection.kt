@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,6 +54,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun money(value: Double) = "%,.2f".format(Locale.US, value)
+
+/** An abstract row's fill on the screen: titles (parts, groups) and totals (subtotals, GRAND TOTAL) apart from the pay items. Never on a printed sheet. */
+internal fun abstractRowColor(kind: String, scheme: ColorScheme): Color = when (kind) {
+    "part", "group" -> scheme.primaryContainer
+    "subtotal", "total" -> scheme.surfaceVariant
+    else -> scheme.surface
+}
 
 /** A row of the summary card's table, ruled as the website's: the name, then Target, Actual and +/-. */
 @Composable
@@ -128,7 +136,7 @@ private fun ItemsHeader(scroll: ScrollState) {
 
 /**
  * Row [index] of the abstract in the table, the sheet's columns up to TO DATE and an empty cell left blank; a group is its
- * number, then its name across the rest. Groups, subtotals and the grand total are bold.
+ * number, then its name across the rest. Groups, subtotals and the grand total are bold and tinted ([abstractRowColor]).
  */
 @Composable
 private fun ItemRow(row: AbstractExcel.Row, index: Int, scroll: ScrollState) {
@@ -136,7 +144,8 @@ private fun ItemRow(row: AbstractExcel.Row, index: Int, scroll: ScrollState) {
     val bold = row.kind == "group" || row.kind == "subtotal" || row.kind == "total"
     fun qty(v: Double?) = v?.let(ProjectAbstracts::quantityText).orEmpty()
     fun amount(v: Double?) = v?.let(::money).orEmpty()
-    TableRow(scroll, Modifier.background(MaterialTheme.colorScheme.surface).semantics(mergeDescendants = true) {}.testTag("abstract_row_$index")) {
+    // A part in the table is its own pay item (Land Acquisition): its title is the heading above.
+    TableRow(scroll, Modifier.background(abstractRowColor(if (row.kind == "part") "item" else row.kind, MaterialTheme.colorScheme)).semantics(mergeDescendants = true) {}.testTag("abstract_row_$index")) {
         ItemCell(row.no, w[0], TextAlign.Start, bold)
         if (row.kind == "group") ItemCell(row.name, w.drop(1).fold(0.dp) { sum, x -> sum + x }, TextAlign.Start, bold)
         else {
@@ -309,7 +318,11 @@ private fun NewAbstractDialog(abstracts: List<ProjectAbstract>, madeBy: String, 
                                 }
                             }
                             row.kind == "part" || row.kind == "group" -> item(key = i) {
-                                Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                                Text(
+                                    name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = scheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(top = 4.dp).fillMaxWidth().background(abstractRowColor(row.kind, scheme), MaterialTheme.shapes.extraSmall)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp).testTag("next_title_$i")
+                                )
                             }
                         }
                     }
@@ -545,7 +558,7 @@ fun ActualAccomplishmentSection(
             if (row.kind == "part") block("part$i") {
                 val open = index !in folded
                 Surface(
-                    color = scheme.surfaceVariant, shape = MaterialTheme.shapes.small,
+                    color = abstractRowColor("part", scheme), shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth().clickable { if (open) folded += index else folded -= index }.testTag("abstract_part_$index")
                 ) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
