@@ -1,8 +1,8 @@
 {
-  "versionCode": 345,
-  "versionName": "2.8.65",
-  "releaseNotes": "v2.8.65: When you make a new abstract, each housing construction item shows its previous quantity in units too, for example Previous 3,408 (about 120 units). On the screen only; the printed abstract is unchanged.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.65/NHA_Monitor_v2.8.65_Build345.apk",
-  "apkSha256": "8158c400ee67acf226114f9131c6d2fdbb9b7b7c8c88a7492ee2e18945fbee6d",
+  "versionCode": 346,
+  "versionName": "2.8.66",
+  "releaseNotes": "v2.8.66: In abstracts, the title rows (parts like LAND DEVELOPMENT and groups like ROADWORKS) are now light blue and the Subtotal and GRAND TOTAL rows grey, so the pay items stand out. On the screen only; the printed abstract is unchanged. The website also has a light theme (Light theme button at the top right).",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.66/NHA_Monitor_v2.8.66_Build346.apk",
+  "apkSha256": "6274751958b25ab3bf35c355fd7bf35519524ad50714f98ce29033e616674082",
   "isMandatory": false
 }
