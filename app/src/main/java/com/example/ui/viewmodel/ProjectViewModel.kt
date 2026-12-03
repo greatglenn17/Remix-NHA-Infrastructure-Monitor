@@ -1997,6 +1997,18 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         if (updated != project) updateProjectMaster(updated)
     }
 
+    /** The bar chart in force today (BlueBookForms.barChart); null without one. Its period ends on the revised completion for a revised chart. */
+    suspend fun barChartForm(project: Project): String? {
+        val versions = com.example.util.BarChart.parse(project.barChartJson)
+        val version = com.example.util.BarChart.versionOn(versions, LocalDate.now()) ?: return null
+        val index = versions.indexOf(version)
+        val completion = if (index == 0) project.completionDateOriginal
+            else com.example.util.ProjectSchedule.revisedCompletion(project.dateStarted, project.contractDurationDays, repository.getPendingDocuments(project.id).first())
+                ?: project.completionDateOriginal
+        val writer = getApplication<Application>().assets.open("export.js").bufferedReader().use { it.readText() }
+        return com.example.util.BlueBookForms.barChart(project, version, index, completion, billingSignatoriesFor(project), writer)
+    }
+
     suspend fun projectProfileForm(project: Project): String {
         val user = currentUserAccount.value
         return com.example.util.BlueBookForms.projectProfile(
