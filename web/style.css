@@ -1,5 +1,5 @@
 /* Command-center palette (user's brief, 2026-11-08): a #0B0F17 canvas with a faint dot grid,
-   #111827 panels with white 8% hairlines, blue for action, status in emerald / amber / rose. Always dark. */
+   #111827 panels with white 8% hairlines, blue for action, status in emerald / amber / rose. Dark unless the light theme is picked (below). */
 /* IBM Plex (SIL OFL, licenses/IBM-Plex-OFL.txt): Sans for text, Mono for measured figures. Its figures are
    tabular as drawn, so numbers line up without a font feature. */
 @font-face {
@@ -43,6 +43,23 @@
   --mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
   color-scheme: dark;
 }
+/* The light theme (theme.js sets data-theme: the header's button, else the system's setting). Text and status
+   colours at 4.5:1 or more on white; the Blue Book prints keep their own white paper either way. */
+:root[data-theme="light"] {
+  --bg: #F1F5F9; --surface: rgb(255 255 255 / 0.94); --surface-solid: #FFFFFF; --surface-variant: #E2E8F0; --field: #FFFFFF;
+  --text: #0F172A; --text-2: #475569; --border: rgb(15 23 42 / 0.1); --outline: rgb(15 23 42 / 0.24);
+  --link: #1D4ED8; --primary-container: rgb(37 99 235 / 0.1); --on-primary-container: #1E40AF;
+  --accent: #2563EB; --billed: #7C3AED;
+  --ok: #047857; --watch: #B45309; --behind: #BE123C; --neutral: #64748B;
+  --track: rgb(15 23 42 / 0.12);
+  --bar-bg: #FFFFFF; --bar-text: #0F172A; --bar-text-2: #475569; --bar-chip: #E2E8F0; --bar-link: #1D4ED8;
+  --dots: rgb(71 85 105 / 0.14);
+  --watch-text: #92400E; --behind-text: #9F1239; --tick: rgb(15 23 42 / 0.08);
+  --blueprint: rgb(37 99 235 / 0.08); --blueprint-line: rgb(37 99 235 / 0.18); --blueprint-bg: rgb(219 234 254 / 0.5);
+  --ledger-bg: rgb(241 245 249 / 0.8); --ledger-line: #CBD5E1;
+  color-scheme: light;
+}
+:root[data-theme="light"] .lc-bill.on { color: #fff; } /* 5.7:1 on the light theme's deeper violet */
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -85,8 +102,9 @@ small { font-size: 12px; }
 .brand-text > span { font-size: 12px; font-weight: 600; letter-spacing: 0.6px; color: var(--bar-text-2); }
 #who { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--bar-text-2); }
 #who .badge.view { background: var(--bar-chip); color: var(--bar-text-2); }
-#who .text-btn { color: var(--bar-link); }
-#who .text-btn:hover { background: var(--bar-chip); }
+#who .text-btn, #theme { color: var(--bar-link); }
+#theme { flex: none; }
+#who .text-btn:hover, #theme:hover { background: var(--bar-chip); }
 #who:empty { display: none; }
 
 main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
@@ -454,8 +472,8 @@ thead .num { font-family: inherit; }
   /* The bar scrolls off so a phone's height goes to the projects; its links keep their names for screen readers. */
   .appbar { position: static; }
   #who { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-  #who .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  #who .text-btn { min-width: 44px; justify-content: center; }
+  #who .lbl, #theme .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #who .text-btn, #theme { min-width: 44px; justify-content: center; }
   /* Badges drop under the name so long names keep both lines. */
   .tile-top { flex-wrap: wrap; }
   .tile-badges { order: 3; flex-basis: calc(100% - 60px); max-width: none; display: flex; flex-wrap: wrap; gap: 4px; margin-left: 60px; }
@@ -642,6 +660,12 @@ div.apa-part { padding-top: 16px; }
 .apa-items thead th { text-align: center; }
 .apa-items td:nth-child(2) { white-space: normal; min-width: 220px; }
 .apa-group td, .apa-subtotal td, .apa-total td { font-weight: 600; }
+/* Titles (parts, groups) and totals (subtotals, GRAND TOTAL) tinted apart from the pay items, as on the phone. Screen only: the Blue Book sheets copy the paper form. */
+.apa-group td, .apa-part > summary { background: var(--primary-container); }
+.apa-subtotal td, .apa-total td { background: var(--surface-variant); }
+.apa-part > summary { margin: 0 -16px; padding: 0 16px; border-radius: 11px 11px 0 0; } /* the tint spans the card */
+.apa-part:not([open]) > summary { border-radius: 11px; }
+.apa-part[open] > summary { margin-bottom: 12px; }
 /* The tab's target / actual / advance or slippage table, and the boxes typed above the printed billing abstract. */
 /* The standing and the lots-and-units tables side by side where both fit, not one over the other with the right half empty. */
 .apa-pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 32px; }
@@ -924,7 +948,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .lot-stage img, .lot-stage svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .lot-wait { position: absolute; left: 16px; top: 12px; white-space: nowrap; }
 /* Shown while the wheel scrolls past the plan: it zooms only with Ctrl or ⌘ held. */
-.wheel-hint { position: absolute; left: 50%; top: 12px; z-index: 3; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 6px; font: 600 13px var(--sans); color: var(--text); background: rgb(11 15 23 / 0.85); border: 1px solid var(--outline); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 150ms ease-out; }
+.wheel-hint { position: absolute; left: 50%; top: 12px; z-index: 3; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 6px; font: 600 13px var(--sans); color: var(--text); background: color-mix(in srgb, var(--surface-solid) 88%, transparent); border: 1px solid var(--outline); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 150ms ease-out; }
 .wheel-hint.on { opacity: 1; }
 @media (pointer: coarse) { .wheel-hint { display: none; } }
 @media (prefers-reduced-motion: reduce) { .wheel-hint { transition: none; } }
@@ -949,7 +973,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .lot-draw p { flex: 1 1 240px; margin: 0; }
 .lot-stage polygon.sel { fill-opacity: 0.65; }
 .lot-stage polygon.ring { fill: none; stroke: #fff; stroke-width: calc(2px / var(--k, 1)); stroke-linejoin: round; pointer-events: none; }
-.lot-stage polygon.ring.halo { stroke: var(--bg); stroke-width: calc(4px / var(--k, 1)); } /* 4 and 2 px: 7 and 3 covered most of a small lot zoomed out (user, 2026-11-21) */
+.lot-stage polygon.ring.halo { stroke: #0B0F17; stroke-width: calc(4px / var(--k, 1)); } /* 4 and 2 px: 7 and 3 covered most of a small lot zoomed out (user, 2026-11-21) */
 .lot-legend .dot.billed { background: none; border: 2px dashed var(--billed); /* the light violet: the legend is on the dark panel */ width: 8px; height: 8px; }
 .zoom-bar { width: fit-content; margin: 8px 0 12px auto; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface-variant); }
 .zoom-bar button { font: 600 12px var(--sans); color: var(--text); background: var(--surface); border: 1px solid var(--outline); border-radius: 6px; padding: 6px 8px; min-width: 30px; min-height: 40px; cursor: pointer; }
@@ -1003,7 +1027,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .lot-card .chips { margin: 8px 0 0; }
 .lot-stage polygon.frame { fill: none; stroke: #1D4ED8; stroke-width: calc(2.5px / var(--k, 1)); stroke-dasharray: calc(12px / var(--k, 1)) calc(8px / var(--k, 1)); pointer-events: none; }
 /* Lot numbers: 12px on screen at any zoom (app.js fitLabels sets --k), haloed white so they read over the plan's lines. */
-.lot-stage text.lot-no { font: 600 calc(12px / var(--k, 1)) var(--sans); fill: var(--bg); stroke: #fff; stroke-width: calc(3px / var(--k, 1)); stroke-linejoin: round; paint-order: stroke; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.lot-stage text.lot-no { font: 600 calc(12px / var(--k, 1)) var(--sans); fill: #0B0F17; stroke: #fff; stroke-width: calc(3px / var(--k, 1)); stroke-linejoin: round; paint-order: stroke; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .lot-stage text.lot-no.dim { opacity: 0.35; }
 .lot-stage text.lot-no.hide { display: none; }
 .lot-stage polygon[data-lot]:focus { outline: none; }

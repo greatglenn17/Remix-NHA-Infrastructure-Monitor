@@ -1,6 +1,12 @@
 package com.example
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -28,6 +34,7 @@ import com.example.data.model.WeeklyReport
 import com.example.ui.detail.ProjectSection
 import com.example.ui.detail.ProjectSectionTabs
 import com.example.ui.detail.sections.ActualAccomplishmentSection
+import com.example.ui.detail.sections.abstractRowColor
 import com.example.ui.dialogs.AddWeeklyReportDialog
 import com.example.ui.dialogs.WeeklyDrafts
 import com.example.ui.theme.NHATheme
@@ -400,6 +407,24 @@ class ActualAccomplishmentUiTest {
         rule.setContent { NHATheme(themeMode = AppThemeMode.LIGHT) { ActualAccomplishmentSection(project, emptyList(), listOf(grouped), "", null, null, {}, { _, _ -> }) } }
         rule.onNodeWithTag("abstract_row_1").assert(hasText("Site Works"))
         assertEquals(rule.onNodeWithTag("abstract_row_2").fetchSemanticsNode().size.width, rule.onNodeWithTag("abstract_row_1").fetchSemanticsNode().size.width)
+    }
+
+    // Titles (parts, groups) and totals (subtotals, GRAND TOTAL) are filled apart from the pay items and from each other, in both themes.
+    @Test fun abstractRowColor_setsTitlesAndTotalsApart_inBothThemes() {
+        var theme by mutableStateOf(AppThemeMode.LIGHT)
+        var scheme: ColorScheme? = null
+        rule.setContent { NHATheme(themeMode = theme) { scheme = MaterialTheme.colorScheme } }
+        listOf(AppThemeMode.LIGHT, AppThemeMode.DARK).forEach { mode ->
+            theme = mode
+            rule.waitForIdle()
+            val s = scheme!!
+            assertEquals("$mode is the theme shown", mode == AppThemeMode.DARK, s.surface.luminance() < 0.5f)
+            val (title, total, item) = listOf("group", "total", "item").map { abstractRowColor(it, s) }
+            assertEquals(title, abstractRowColor("part", s))
+            assertEquals(total, abstractRowColor("subtotal", s))
+            assertEquals(s.surface, item)
+            assertEquals("$mode: three different fills", 3, setOf(title, total, item).size)
+        }
     }
 
     // "Monthly": the abstract of the month as of a date, computed from the filed ones; it prints, and nothing else is offered.
