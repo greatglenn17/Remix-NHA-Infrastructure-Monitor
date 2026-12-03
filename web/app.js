@@ -4588,7 +4588,8 @@ function nextAbstractSheet(c) {
   if (rows.length && next.from !== from) Object.assign(next, { from, kept: false, ...opening(L.nextAbstractTyped(rows, same)) });
   const computed = L.nextAbstractRows(rows, nextQuantities(next, rows, units), Number(source?.equivUnits) || 0);
   const q = v => `<td class="num">${L.quantityText(v)}</td>`;
-  const line = (r, i) => (L.isPayLine(r) ? `<tr><td>${esc(r.no)}</td><td>${esc(r.name)}</td>${q(r.qty)}<td>${esc(r.unit)}</td>${q(computed[i].prev[0])}
+  const line = (r, i) => (L.isPayLine(r) ? `<tr><td>${esc(r.no)}</td><td>${esc(r.name)}</td>${q(r.qty)}<td>${esc(r.unit)}</td>${houses.has(i)
+      ? `<td class="num">${L.quantityText(computed[i].prev[0])}<div class="muted small houses" id="next-prev-units-${i}">${esc(L.houseUnitsText(r, computed[i].prev[0], units))}</div></td>` : q(computed[i].prev[0])}
       <td><input inputmode="decimal" data-next="${i}" value="${esc(next.text[i] ?? '')}" aria-label="${houses.has(i) ? 'Houses this period' : 'This period'}: ${esc(`${r.no} ${r.name}`)}">${houses.has(i)
         ? `<div class="muted small houses" id="next-qty-${i}">${esc(houseText(r, units, computed[i].period[0]))}</div>` : ''}</td><td class="num" id="next-done-${i}">${L.quantityText(computed[i].toDate[0])}</td></tr>`
     : r.kind === 'part' || r.kind === 'group' ? `<tr class="apa-group"><td>${esc(r.no)}</td><td colspan="6">${esc(r.name)}</td></tr>` : '');
