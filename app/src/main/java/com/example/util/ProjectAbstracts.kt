@@ -341,6 +341,15 @@ object ProjectAbstracts {
         return out
     }
 
+    /**
+     * A house line's quantity [q] in the project's housing [units], each the line's QTY / [units] ([houses]), as the New
+     * abstract's hint beside it: "≈ 120 units". On the screen only, never on a sheet. The website's houseUnitsText.
+     */
+    fun unitsText(row: AbstractExcel.Row, q: Double, units: Int): String {
+        val n = round2(q * units / (row.qty ?: 1.0))
+        return "≈ ${quantityText(n)} unit${if (n == 1.0) "" else "s"}"
+    }
+
     /** A quantity as the abstract shows it: up to 4 decimals, with commas. */
     fun quantityText(v: Double): String =
         java.text.DecimalFormat("#,##0.####", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = java.math.RoundingMode.HALF_UP }.format(v) // a tie rounds up, as the website's does

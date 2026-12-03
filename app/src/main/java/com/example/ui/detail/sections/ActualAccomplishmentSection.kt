@@ -286,8 +286,10 @@ private fun NewAbstractDialog(abstracts: List<ProjectAbstract>, madeBy: String, 
                                 Column(Modifier.fillMaxWidth()) {
                                     Text(name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
                                     Text(
-                                        "${ProjectAbstracts.quantityText(row.qty ?: 0.0)} ${row.unit} · Previous ${ProjectAbstracts.quantityText(computed[i].prev[0] ?: 0.0)}",
-                                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant
+                                        "${ProjectAbstracts.quantityText(row.qty ?: 0.0)} ${row.unit} · Previous ${ProjectAbstracts.quantityText(computed[i].prev[0] ?: 0.0)}" +
+                                            // A housing construction item's previous in houses too: "≈ 120 units".
+                                            if (i in houses) " (${ProjectAbstracts.unitsText(row, computed[i].prev[0] ?: 0.0, units)})" else "",
+                                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.testTag("next_previous_$i")
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedTextField(

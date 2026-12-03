@@ -1999,6 +1999,11 @@ test('the next abstract takes housing construction items in houses: each house i
   assert.equal(L.nextAbstractRows(rows, typed)[3].period[1], 170400);
   assert.deepEqual(L.abstractHouses(rows, typed, 370, true), { 1: 12, 3: 120, 5: 12.5 }); // a saved abstract's quantities back as houses
   assert.ok(Number.isNaN(L.abstractHouses(rows, { 3: NaN }, 370)[3]));
+  // The New abstract's hint beside a house line's previous: 3,408 sq.m of 10,508 over 370 units is 120 units.
+  assert.equal(L.houseUnitsText(rows[3], 3408, 370), '≈ 120 units');
+  assert.equal(L.houseUnitsText(rows[3], 1000, 370), '≈ 35.21 units');
+  assert.equal(L.houseUnitsText(rows[3], 28.4, 370), '≈ 1 unit');
+  assert.equal(L.houseUnitsText(rows[3], null, 370), '≈ 0 units');
   // A quantity that does not split evenly comes back to the houses typed.
   assert.deepEqual(L.abstractHouses(rows, L.abstractHouses(rows, { 3: 7 }, 9), 9, true), { 3: 7 });
   // The last house gives the QTY exactly, however the abstracts before it rounded, and no more.

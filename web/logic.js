@@ -2185,6 +2185,12 @@ export function abstractHouseLines(rows, units) {
 }
 
 /**
+ * ProjectAbstracts.unitsText: a house line's quantity `q` in the project's housing `units`, each the line's QTY / `units`
+ * (abstractHouses), as the New abstract's hint beside it: "≈ 120 units". On the screen only, never on a sheet.
+ */
+export const houseUnitsText = (r, q, units) => { const n = round2((Number(q) || 0) * units / r.qty); return `≈ ${quantityText(n)} unit${n === 1 ? '' : 's'}`; };
+
+/**
  * ProjectAbstracts.houses: `typed` (by row index, `rows` the source's) with each house line's houses this period as
  * its quantity, each house QTY / `units`. It is worked from the houses to date, so the last house gives the QTY
  * exactly however the abstracts before it rounded: the to date is the houses to date x QTY / `units` at 4 decimals,

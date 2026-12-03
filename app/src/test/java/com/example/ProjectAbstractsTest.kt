@@ -388,6 +388,10 @@ class ProjectAbstractsTest {
         assertEquals(mapOf(1 to 12.0, 3 to 3408.0, 5 to 625.0), typed)
         assertEquals(170400.0, ProjectAbstracts.nextRows(rows, typed)[3].period[1])
         assertEquals(mapOf(1 to 12.0, 3 to 120.0, 5 to 12.5), ProjectAbstracts.houses(rows, typed, 370, back = true)) // a saved abstract's quantities back as houses
+        // The New abstract's hint beside a house line's previous: 3,408 sq.m of 10,508 over 370 units is 120 units.
+        assertEquals("≈ 120 units", ProjectAbstracts.unitsText(rows[3], 3408.0, 370))
+        assertEquals("≈ 35.21 units", ProjectAbstracts.unitsText(rows[3], 1000.0, 370))
+        assertEquals("≈ 1 unit", ProjectAbstracts.unitsText(rows[3], 28.4, 370))
         assertTrue(ProjectAbstracts.houses(rows, mapOf(3 to Double.NaN), 370)[3]!!.isNaN())
         // A quantity that does not split evenly comes back to the houses typed.
         assertEquals(mapOf(3 to 7.0), ProjectAbstracts.houses(rows, ProjectAbstracts.houses(rows, mapOf(3 to 7.0), 9), 9, back = true))
