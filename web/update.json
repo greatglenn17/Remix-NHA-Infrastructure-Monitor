@@ -1,8 +1,8 @@
 {
-  "versionCode": 344,
-  "versionName": "2.8.64",
-  "releaseNotes": "v2.8.64: Excel downloads of the abstract, billing abstract and bar chart now have the NHA header, space to sign, and the signers' names in bold, as on the PDF.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.64/NHA_Monitor_v2.8.64_Build344.apk",
-  "apkSha256": "0507de5a923b23230b1a431206e59cad535fa6dd268d4b003e70003b309d7678",
+  "versionCode": 345,
+  "versionName": "2.8.65",
+  "releaseNotes": "v2.8.65: When you make a new abstract, each housing construction item shows its previous quantity in units too, for example Previous 3,408 (about 120 units). On the screen only; the printed abstract is unchanged.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.65/NHA_Monitor_v2.8.65_Build345.apk",
+  "apkSha256": "8158c400ee67acf226114f9131c6d2fdbb9b7b7c8c88a7492ee2e18945fbee6d",
   "isMandatory": false
 }
