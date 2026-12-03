@@ -1,8 +1,8 @@
 {
-  "versionCode": 343,
-  "versionName": "2.8.63",
-  "releaseNotes": "v2.8.63: In the print preview, Download saves the form as a PDF, or as Excel (abstract, billing abstract, bar chart) or Word (weekly, monthly and inspection reports, project profile). The bar chart card on the Summary tab has a print button.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.63/NHA_Monitor_v2.8.63_Build343.apk",
-  "apkSha256": "45d5c3d4c507e548cb99569866d470ec84d95407dfafbee5ac5881e87ecd6f79",
+  "versionCode": 344,
+  "versionName": "2.8.64",
+  "releaseNotes": "v2.8.64: Excel downloads of the abstract, billing abstract and bar chart now have the NHA header, space to sign, and the signers' names in bold, as on the PDF.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.64/NHA_Monitor_v2.8.64_Build344.apk",
+  "apkSha256": "0507de5a923b23230b1a431206e59cad535fa6dd268d4b003e70003b309d7678",
   "isMandatory": false
 }
