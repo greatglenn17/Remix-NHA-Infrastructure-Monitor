@@ -4981,7 +4981,7 @@ async function download(c, button) {
   button.disabled = true;
   try {
     const blob = kind === 'xlsx'
-      ? new Blob([/^chart-/.test(c.page.sub) ? X.xlsxBytes(c.page.sheetModel()) : X.xlsx(sheet, title.split(' - ')[0])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      ? new Blob([await X.xlsx(/^chart-/.test(c.page.sub) ? c.page.sheetModel() : sheet, title.split(' - ')[0])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
       : new Blob([await X.doc(sheet, title)], { type: 'application/msword' });
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${name}.${kind}` });
     a.click();
@@ -5094,6 +5094,7 @@ function drawChartPrint(c) {
       name: `${name(index)}${index > 0 ? ` · from ${P.longDate(version.effective)}` : ''}`, durationDays: index > 0 ? 0 : project.contractDurationDays,
       rows: [['PROJECT TITLE', project.name, 'CONTRACT COST', P.peso(cost)], ['LOCATION', project.location, 'CONTRACT DURATION', `${project.contractDurationDays ?? 0} calendar days`],
         ['CONTRACTOR', project.contractor, 'CONTRACT PERIOD', `${P.longDate(project.dateStarted)} - ${P.longDate(end)}`]],
+      banner: 'blue-book-header.png',
       signers: [signer('Prepared by:', 'prepared'), signer('Checked by:', 'checked'), signer('Reviewed by:', 'reviewed'), signer('Recommending Approval:', 'recommended'), ['Approved by:', '', '']],
     });
   };

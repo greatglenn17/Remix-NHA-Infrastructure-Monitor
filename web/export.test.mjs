@@ -62,3 +62,37 @@ test('the bar chart download imports back as the same chart', async () => {
   assert.ok(html.includes('>250,000.00<'));
   assert.ok(html.includes('A. CRUZ'));
 });
+
+test('the banner goes in the workbook as a picture over its row', async () => {
+  const png = `data:image/png;base64,${Buffer.from('not really a png').toString('base64')}`;
+  const bytes = await X.xlsx({ name: 'Billing Abstract', cols: [10, 20], rows: [40], cells: [{ r: 1, c: 0, t: 'SUMMARY', s: {} }], pics: [{ r: 0, c: 0, w: 200, h: 33, src: png }] });
+  const files = await unzip(bytes);
+  assert.ok(files['xl/worksheets/sheet1.xml'].includes('<drawing r:id="rId1"/>'));
+  assert.ok(files['xl/worksheets/_rels/sheet1.xml.rels'].includes('../drawings/drawing1.xml'));
+  assert.ok(files['xl/drawings/drawing1.xml'].includes('<xdr:ext cx="1905000" cy="314325"/>'));
+  assert.ok(files['xl/drawings/_rels/drawing1.xml.rels'].includes('../media/image1.png'));
+  assert.ok(Buffer.from(bytes).includes('xl/media/image1.pngnot really a png'));
+  assert.ok(files['[Content_Types].xml'].includes('/xl/drawings/drawing1.xml'));
+  // A picture that will not load leaves the sheet without it.
+  const none = await unzip(await X.xlsx({ cols: [10], cells: [], pics: [{ r: 0, c: 0, w: 10, h: 10, src: 'data:text/plain,x' }] }));
+  assert.ok(!('xl/drawings/drawing1.xml' in none));
+});
+
+test('the bar chart signers: the title, room to sign, the name in bold over a line of its own, the position', () => {
+  const model = X.chartModel({ items: [{ name: 'Site works', amount: 1000, bars: [[1, 60]] }] }, {
+    banner: 'blue-book-header.png',
+    signers: [['Prepared by:', 'a. cruz', 'Contractor'], ['Checked by:', 'B. Reyes', 'Engineer\nNHA Bulacan'], ['Approved by:', '', '']],
+  });
+  assert.deepEqual(model.pics, [{ r: 0, c: 0, c2: model.cols.length - 1, share: 0.4, src: 'blue-book-header.png' }]);
+  const name = model.cells.find(c => c.t === 'A. CRUZ'), title = model.cells.find(c => c.t === 'Prepared by:');
+  assert.ok(name.s.b);
+  assert.equal(name.r, title.r + 2);
+  assert.ok(model.rows[title.r + 1] >= 20, 'room to sign');
+  const lines = model.cells.filter(c => c.s.border === 'top').sort((a, b) => a.c - b.c);
+  assert.equal(lines.length, 3);
+  lines.slice(1).forEach((l, i) => assert.ok(l.c > lines[i].c2 + 1, 'each signer has a line of its own, a column apart'));
+  assert.ok(model.cells.some(c => c.t === 'Engineer\nNHA Bulacan' && c.r === title.r + 4));
+  const html = X.modelHtml(model);
+  assert.ok(html.includes("<img src='blue-book-header.png'"));
+  assert.ok(html.includes('border-top:0.6pt solid #000'));
+});

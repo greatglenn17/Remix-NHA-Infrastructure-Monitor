@@ -127,7 +127,7 @@ object BlueBookPrint {
     fun makeSheet(view: WebView, bridge: SheetBridge, format: SheetFile, title: String, onDone: (ByteArray?) -> Unit) {
         bridge.onDone = onDone
         val writer = view.context.assets.open("export.js").bufferedReader().use { it.readText() }
-        val make = if (format == SheetFile.EXCEL) "window.nhaSheetModel ? X.xlsxBytes(window.nhaSheetModel) : X.xlsx(document.body, ${JSONObject.quote(title.substringBefore(" - "))})"
+        val make = if (format == SheetFile.EXCEL) "await X.xlsx(window.nhaSheetModel || document.body, ${JSONObject.quote(title.substringBefore(" - "))})"
             else "new TextEncoder().encode(await X.doc(document.body, ${JSONObject.quote(title)}))"
         view.evaluateJavascript("$writer\n;(async () => { try { const X = globalThis.SheetExport; $BRIDGE.done(X.base64($make)); } catch (e) { $BRIDGE.failed(String(e && e.stack || e)); } })();", null)
     }
