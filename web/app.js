@@ -1753,8 +1753,8 @@ function bindChart(c) {
     return { td, i: td.parentElement.dataset.item ?? 'all', k, at: { left: r.left + k * w, top: r.top, width: w, height: r.height } };
   };
   // Each move of the pointer: the day pointed at when it is another one than before (null off the days), else undefined.
-  let pointed = null;
-  const moved = e => { const hit = dayAt(e), key = hit && `${hit.i}:${hit.k}`; if (key === pointed) return undefined; pointed = key; return hit; };
+  let pointed = null, last = null; // last: where the pointer is, for repoint
+  const moved = e => { last = [e.clientX, e.clientY]; const hit = dayAt(e), key = hit && `${hit.i}:${hit.k}`; if (key === pointed) return undefined; pointed = key; return hit; };
   // Pointing at a day shows where the project is planned to be by the end of it: the cumulative %, to the day; where
   // the chart can be painted, the day is outlined too.
   const tipAt = hit => {
@@ -1763,11 +1763,22 @@ function bindChart(c) {
     if (!hit || !v) return;
     const day = hit.k + 1, date = L.chartDayDate(project.dateStarted, day), { at } = hit;
     tip.textContent = `${date ? `${L.displayDate(date)} · ` : ''}Month ${Math.ceil(day / MONTH_CELLS)}, day ${(day - 1) % MONTH_CELLS + 1} · Project at ${L.chartPctOn(L.draftVersion(v), day).toFixed(2)}%`;
-    tip.style.left = `${at.left + at.width / 2}px`;
+    // Over the day, but kept inside the window at the chart's two ends (it is centred on `left`).
+    const half = tip.offsetWidth / 2, room = document.documentElement.clientWidth;
+    tip.style.left = `${Math.max(half + 4, Math.min(room - half - 4, at.left + at.width / 2))}px`;
     tip.style.top = `${at.top}px`;
     if (mark) Object.assign(mark.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
   };
-  const untip = () => { pointed = null; tipAt(null); };
+  const untip = () => { pointed = last = null; tipAt(null); };
+  // A scroll or zoom moves the days under a pointer that stays still, and no mousemove says so: the outline and tip
+  // are put on the day now under it. Bound on the document, as the page scrolls too; it lets go once the sheet is gone.
+  const repoint = () => {
+    const target = last && document.elementFromPoint(...last), hit = target && el.contains(target) ? dayAt({ target, clientX: last[0] }) : null;
+    pointed = hit && `${hit.i}:${hit.k}`;
+    tipAt(hit);
+  };
+  const onScroll = () => { if (!el.isConnected) document.removeEventListener('scroll', onScroll, true); else if (last) repoint(); };
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true });
   el.onmousemove = e => { const hit = moved(e); if (hit !== undefined) tipAt(hit); };
   el.onmouseleave = untip;
 
@@ -1775,7 +1786,7 @@ function bindChart(c) {
     const on = sel => e.target.closest(sel), tab = on('[data-tab]'), v = open(), i = on('[data-item]')?.dataset.item;
     if (tab) { st.selected = Number(tab.dataset.tab); leave(); redraw(`[data-tab="${st.selected}"]`); return; }
     const zoom = on('[data-zoom]')?.dataset.zoom;
-    if (zoom) { zoomTo(zoom === 'fit' ? fitZoom() : zoom === '1' ? 1 : st.zoom + (zoom === 'in' ? 0.1 : -0.1)); return; }
+    if (zoom) { zoomTo(zoom === 'fit' ? fitZoom() : zoom === '1' ? 1 : st.zoom + (zoom === 'in' ? 0.1 : -0.1)); if (last) repoint(); return; }
     if (!can) return;
     // Undo holds the items and the months asked for as they were before each press on the sheet (a column, or days painted) and each Add month. Any other change to
     // the chart empties it, here and where a box is typed in, so it never takes back more than those presses.
