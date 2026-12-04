@@ -252,11 +252,6 @@ test('print: monthly form pieces read months, orders, weather and signatories li
   assert.equal(P.monthKey('Sept 2026'), null);
   assert.equal(P.monthName('2026-09'), 'September 2026');
 
-  const hours = bad => Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 8 + bad ? 'RAINY' : 'FAIR')).join(',');
-  assert.deepEqual(P.workableDays([
-    { date: '2026-09-02', hourlyConditionsCsv: hours(5) }, { date: '2026-09-02', hourlyConditionsCsv: hours(0) }, // the first log of a day counts
-    { date: '2026-09-03', hourlyConditionsCsv: hours(4) }, { date: '2026-08-31', hourlyConditionsCsv: 'STORMY' }, { date: 'x', hourlyConditionsCsv: '' },
-  ]), [['2026-08', 1, 0], ['2026-09', 1, 1]]);
 
   const { suspensions, variations } = P.ordersOf([
     { documentName: 'Work Suspension Order No. 1', status: 'Approved', remarks: 'Duration: 90 Days | Effectivity: 2026-08-24 | Reason: Rain' },
@@ -308,19 +303,20 @@ test('print: the monthly form has every section and the month\'s figures', () =>
   assert.ok(html.includes("<tr class='tot'><td colspan='3'>GRAND TOTAL</td><td class='n'>Php 1,000.00</td><td class='n'>10.00%</td><td class='n'>Php 9,000.00 (90.00%)</td></tr>"), 'payment grand total');
 });
 
-test('print: section V has the days the contractor declared, the planned work on the unworkable days and the month\'s remark', () => {
+test('print: section V counts only the days the contractor declared, each contract month, with the month\'s remark', () => {
   const project = { dateStarted: '2026-11-01', contractDurationDays: 100,
     barChartJson: JSON.stringify([{ effective: '2026-11-01', items: [{ name: 'A', amount: 600, bars: [[1, 30]] }, { name: 'B', amount: 400, bars: [[1, 10]] }] }]) };
-  const rain = date => ({ date, hourlyConditionsCsv: Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 14 ? 'RAINY' : 'FAIR')).join(',') });
-  const print = declarations => P.monthlyReportHtml({ project, month: '2026-11', weeks: [], docs: [], payments: [], issues: [], weather: [rain('2026-11-03'), rain('2026-11-12')],
-    saved: {}, banner: '', signatories: P.monthlySignatories(project, {}), declarations });
-  const none = print([]);
-  assert.ok(none.includes("<th>DECLARED BY CONTRACTOR</th><th>% OF PLANNED WORK</th>"));
-  assert.ok(none.includes("<td>November 2026</td><td class='n'>0</td><td class='n'>2</td><td class='n'>0</td><td class='n'>8.00%</td>"), none);
-  assert.ok(none.includes('Remark: The contractor declared no unworkable days for November 2026, although the weather log shows 2 (Nov 3, Nov 12), carrying 8.00% of planned work.'));
-  const one = print([{ month: '2026-11', updatedAt: 1, declaredDaysJson: '[{"date":"2026-11-12","reason":"RAIN"}]' }]);
-  assert.ok(one.includes("<td class='n'>2</td><td class='n'>1</td><td class='n'>8.00%</td>"));
-  assert.ok(one.includes('not declared: Nov 3, carrying 6.00% of planned work.'));
+  const declarations = [{ month: '2026-11', updatedAt: 1, declaredDaysJson: '[{"date":"2026-11-03","reason":"RAIN"},{"date":"2026-11-12","reason":"RAIN"},{"date":"2026-11-20","reason":"HEAT"}]' }];
+  const print = month => P.monthlyReportHtml({ project, month, weeks: [], docs: [], payments: [], issues: [], saved: {}, banner: '', signatories: P.monthlySignatories(project, {}), declarations });
+  const november = print('2026-11');
+  assert.ok(november.includes("<th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>% OF PLANNED WORK</th></tr>"));
+  assert.ok(!november.includes('DECLARED BY CONTRACTOR'));
+  assert.ok(november.includes("<td class='c'>1</td><td>November 2026</td><td class='n'>27</td><td class='n'>3</td><td class='n'>10.00%</td>"), november);
+  assert.ok(november.includes('Remark: The contractor declared 3 unworkable days for November 2026: Nov 3 (rain), Nov 12 (rain), Nov 20 (heat index), carrying 10.00% of planned work.'));
+  const december = print('2026-12');
+  assert.ok(december.includes("<td class='c'>2</td><td>December 2026</td><td class='n'>31</td><td class='n'>0</td><td class='n'>0.00%</td>"));
+  assert.ok(december.includes("<td colspan='2'>GRAND TOTAL</td><td class='n'>58</td><td class='n'>3</td><td class='n'>10.00%</td>"));
+  assert.ok(december.includes('Remark: The contractor declared no unworkable days for December 2026.'));
 });
 
 test('print: monthly balances follow the contract cost in date order, not the order the billings were entered', () => {

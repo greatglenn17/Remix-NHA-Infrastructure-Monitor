@@ -57,11 +57,11 @@ class UnworkableDaysCardTest {
                 }
             }
         }
-        rule.onNodeWithText("The contractor declared no unworkable days for November 2026, although the weather log shows 1 (Nov 3), carrying 6.00% of planned work.").assertExists()
+        rule.onNodeWithText("The contractor declared no unworkable days for November 2026.").assertExists()
         rule.onNodeWithText("Save declaration").assertIsNotEnabled()
 
-        rule.onNodeWithContentDescription("Nov 3, weather R, unworkable in the log, not declared").performScrollTo().performClick()
-        rule.onNodeWithText("The contractor declared 1 unworkable day for November 2026. The rain days match the weather log.").assertExists()
+        rule.onNodeWithContentDescription("Nov 3, weather R, not declared").performScrollTo().performClick()
+        rule.onNodeWithText("The contractor declared 1 unworkable day for November 2026: Nov 3 (rain), carrying 6.00% of planned work.").assertExists()
         rule.onNodeWithContentDescription("Nov 9, not declared").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Nov 9, declared for rain").performScrollTo().performClick() // a second tap: heat index
         rule.onNodeWithContentDescription("Nov 9, declared for heat index").assertExists()

@@ -2232,21 +2232,10 @@ test('a community facility advance payment: 15% of the original contract, paid i
   assert.deepEqual(L.deletedBillingEdits([b1, b2], advance, 10_000_000), [[advance, null]]);
 });
 
-// UnworkableDaysTest uses the same project, logs and figures.
+// UnworkableDaysTest uses the same project and figures.
 // Chart from Nov 1, 2026: A 600 over days 1–30 (2% of the project a day), B 400 over days 1–10 (4% a day); 100 c.d.
 const UD_PROJECT = { dateStarted: '2026-11-01', contractDurationDays: 100,
   barChartJson: JSON.stringify([{ effective: '2026-11-01', items: [{ name: 'A', amount: 600, bars: [[1, 30]] }, { name: 'B', amount: 400, bars: [[1, 10]] }] }]) };
-/** A day's 24 hours, `bad` of its 8 AM–4 PM hours as `kind`, the rest Fair. */
-const udLog = (date, bad, kind = 'RAINY') => ({ date, hourlyConditionsCsv: Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 8 + bad ? kind : 'FAIR')).join(',') });
-const UD_WEATHER = [udLog('2026-11-03', 6), udLog('2026-11-05', 4, 'RAIN_SHOWERS'), udLog('2026-11-12', 5, 'STORMY'), udLog('2026-11-20', 4),
-  udLog('2026-11-03', 0), udLog('2026-10-30', 9)]; // a second Nov 3 log and an October day do not count
-
-test('isUnworkable: more than 4 of the 8 AM–4 PM hours Rainy or Stormy', () => {
-  assert.equal(L.isUnworkable(udLog('2026-11-03', 5)), true);
-  assert.equal(L.isUnworkable(udLog('2026-11-03', 4)), false);
-  assert.equal(L.isUnworkable(udLog('2026-11-03', 9, 'RAIN_SHOWERS')), false);
-  assert.equal(L.isUnworkable({ date: '2026-11-03', hourlyConditionsCsv: '' }), false);
-});
 
 test('plannedWorkOn: the bar chart\'s work for one day, by item', () => {
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
@@ -2258,39 +2247,35 @@ test('plannedWorkOn: the bar chart\'s work for one day, by item', () => {
   assert.equal(L.plannedWorkOn({ ...UD_PROJECT, barChartJson: '' }, [], '2026-11-03'), null);
 });
 
-test('unworkableMonth: the weather log against the contractor\'s declaration', () => {
+test('unworkableMonth: a day is unworkable only when the contractor declared it', () => {
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
   const day = (date, reason = 'RAIN') => ({ date, reason });
-  const declaration = { month: '2026-11', declaredDaysJson: JSON.stringify([day('2026-11-12'), day('2026-11-05'), day('2026-12-01')]), notice: 'Letter dated Nov 30, 2026' };
-  const m = L.unworkableMonth({ project: UD_PROJECT, docs: [], weather: UD_WEATHER, declaration, month: '2026-11' });
-  assert.equal(m.logged, 4);
-  assert.deepEqual(m.log.dates, ['2026-11-03', '2026-11-12']);
-  assert.deepEqual(m.declared.dates, ['2026-11-05', '2026-11-12']); // December's date is another month's
-  assert.deepEqual(m.notDeclared.dates, ['2026-11-03']);
-  assert.deepEqual(m.disputed.dates, ['2026-11-05']);
-  near(m.log.pct, 8); near(m.notDeclared.pct, 6); near(m.declared.pct, 2 + 6); near(m.log.time, 2);
-  assert.deepEqual(m.items.map(i => i.name), ['A', 'B']); near(m.items[0].pct, 2); near(m.items[1].pct, 4);
-  assert.equal(m.flag, true);
-  assert.equal(m.note, 'The contractor declared 2 unworkable days for November 2026. Unworkable in the weather log but not declared: Nov 3, carrying 6.00% of planned work. Declared for rain but not unworkable in the weather log: Nov 5.');
-  // A heat index day: counted as declared, never disputed, said to be unchecked.
-  const hot = L.unworkableMonth({ project: UD_PROJECT, docs: [], weather: UD_WEATHER, declaration: { declaredDaysJson: JSON.stringify([day('2026-11-03'), day('2026-11-12'), day('2026-11-20', 'HEAT')]) }, month: '2026-11' });
-  assert.deepEqual(hot.disputed.dates, []); assert.deepEqual(hot.heat.dates, ['2026-11-20']); assert.equal(hot.declared.days, 3); assert.equal(hot.flag, false);
-  assert.equal(hot.note, 'The contractor declared 3 unworkable days for November 2026 (2 for rain, 1 for heat index). The weather log does not record the heat index, so Nov 20 cannot be checked against it. The rain days match the weather log.');
+  const declaration = { month: '2026-11', declaredDaysJson: JSON.stringify([day('2026-11-12'), day('2026-11-03'), day('2026-11-20', 'HEAT'), day('2026-12-01')]) };
+  const m = L.unworkableMonth({ project: UD_PROJECT, docs: [], declaration, month: '2026-11' });
+  assert.deepEqual(m.declared.dates, ['2026-11-03', '2026-11-12', '2026-11-20']); // December's date is another month's
+  assert.deepEqual(m.rain.dates, ['2026-11-03', '2026-11-12']); assert.deepEqual(m.heat.dates, ['2026-11-20']);
+  near(m.declared.pct, 6 + 2 + 2); near(m.rain.pct, 8); near(m.heat.pct, 2); near(m.declared.time, 3);
+  assert.deepEqual(m.items.map(i => i.name), ['A', 'B']); near(m.items[0].pct, 6); near(m.items[1].pct, 4);
+  assert.equal(m.contractDays, 30); assert.equal(m.workable, 27);
+  assert.equal(m.note, 'The contractor declared 3 unworkable days for November 2026: Nov 3 (rain), Nov 12 (rain), Nov 20 (heat index), carrying 10.00% of planned work.');
 
-  // Nothing declared: the note the user asked for.
-  const none = L.unworkableMonth({ project: UD_PROJECT, docs: [], weather: UD_WEATHER, declaration: null, month: '2026-11' });
-  assert.equal(none.note, 'The contractor declared no unworkable days for November 2026, although the weather log shows 2 (Nov 3, Nov 12), carrying 8.00% of planned work.');
-  // Declared as logged.
-  const same = L.unworkableMonth({ project: UD_PROJECT, docs: [], weather: UD_WEATHER, declaration: { declaredDaysJson: JSON.stringify([day('2026-11-03'), day('2026-11-12')]) }, month: '2026-11' });
-  assert.equal(same.note, 'The contractor declared 2 unworkable days for November 2026. The rain days match the weather log.');
-  assert.equal(same.flag, false);
+  // Nothing declared: the note says so.
+  const none = L.unworkableMonth({ project: UD_PROJECT, docs: [], declaration: null, month: '2026-11' });
+  assert.equal(none.note, 'The contractor declared no unworkable days for November 2026.');
+  assert.equal(none.declared.days, 0); assert.equal(none.workable, 30);
   // No bar chart: days and contract time only.
-  const plain = L.unworkableMonth({ project: { ...UD_PROJECT, barChartJson: '' }, docs: [], weather: UD_WEATHER, declaration: null, month: '2026-11' });
-  assert.equal(plain.log.pct, null);
-  assert.equal(plain.note, 'The contractor declared no unworkable days for November 2026, although the weather log shows 2 (Nov 3, Nov 12).');
-  // Nothing unworkable and nothing declared: no note.
-  assert.equal(L.unworkableMonth({ project: UD_PROJECT, docs: [], weather: UD_WEATHER, declaration: null, month: '2026-10' }).log.days, 1);
-  assert.equal(L.unworkableMonth({ project: UD_PROJECT, docs: [], weather: [], declaration: null, month: '2026-11' }).note, null);
+  const plain = L.unworkableMonth({ project: { ...UD_PROJECT, barChartJson: '' }, docs: [], declaration: { declaredDaysJson: JSON.stringify([day('2026-11-03')]) }, month: '2026-11' });
+  assert.equal(plain.declared.pct, null); assert.deepEqual(plain.items, []);
+  assert.equal(plain.note, 'The contractor declared 1 unworkable day for November 2026: Nov 3 (rain).');
+  // Contract days: from the start date to the last day of the duration plus approved extensions.
+  const late = { ...UD_PROJECT, dateStarted: '2026-11-21' };
+  assert.equal(L.unworkableMonth({ project: late, docs: [], declaration: null, month: '2026-11' }).contractDays, 10);
+  assert.equal(L.unworkableMonth({ project: late, docs: [], declaration: null, month: '2026-10' }).contractDays, 0);
+  assert.equal(L.unworkableMonth({ project: late, docs: [], declaration: null, month: '2027-02' }).contractDays, 28);
+  assert.equal(L.unworkableMonth({ project: late, docs: [], declaration: null, month: '2027-03' }).contractDays, 0); // the 100th day is Feb 28, 2027
+  const extended = [{ documentName: 'Time Extension No. 1 - 30 Days', status: 'Approved' }];
+  assert.equal(L.unworkableMonth({ project: late, docs: extended, declaration: null, month: '2027-03' }).contractDays, 30);
+  assert.equal(L.unworkableMonth({ project: { ...UD_PROJECT, dateStarted: '' }, docs: [], declaration: null, month: '2026-11' }).contractDays, 30);
 });
 
 test('declaration records: the month\'s latest, its dates, the audit', () => {

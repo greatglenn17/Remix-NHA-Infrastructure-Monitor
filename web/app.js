@@ -3249,10 +3249,10 @@ function weatherView({ page, weekly, ...c }) {
 }
 
 /**
- * UnworkableDaysCard: the month's unworkable days in the weather log against the days the contractor's letter
- * declares (in a letter or only by telling the engineer), for rain or for heat index, with the planned work of the
- * approved bar chart on them. Writers mark the declared days and save them (an unworkable_declarations record, one a
- * month); the figures follow the marks before they are saved.
+ * UnworkableDaysCard: the days the contractor declared unworkable in the month (in a letter or only by telling the
+ * engineer), for rain or for heat index, with the planned work of the approved bar chart on them; a day is unworkable
+ * only when declared. Writers mark the declared days and save them (an unworkable_declarations record, one a month);
+ * the figures follow the marks before they are saved.
  */
 function unworkableBlock(c, month, logs) {
   const st = c.page.wx, rec = L.declarationOf(c.of('unworkable_declarations'), month);
@@ -3260,34 +3260,34 @@ function unworkableBlock(c, month, logs) {
   // The marks being made stay until saved; otherwise they follow the saved declaration, live.
   if (!st.dec || st.dec.month !== month || !st.dec.dirty) st.dec = { month, days: L.declaredDays(rec), notice: rec?.notice || '', dirty: false };
   const dec = st.dec;
-  const m = L.unworkableMonth({ project: c.project, docs: c.documents, weather: logs, declaration: L.declarationFields(dec), month });
+  const m = L.unworkableMonth({ project: c.project, docs: c.documents, declaration: L.declarationFields(dec), month });
   const name = P.monthName(month);
   const f2 = v => (v == null ? '-' : `${(Math.round(v * 100) / 100).toFixed(2)}%`);
-  const sumRow = (label, r, flag) => `<tr${flag && r.days ? ' class="ud-flag"' : ''}><th>${label}</th><td class="num">${r.days}</td><td class="num">${f2(r.pct)}</td><td class="num">${f2(r.time)}</td></tr>`;
+  const sumRow = (label, r) => `<tr><th>${label}</th><td class="num">${r.days}</td><td class="num">${f2(r.pct)}</td><td class="num">${f2(r.time)}</td></tr>`;
   const days = Array.from({ length: L.daysInMonth(month) }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
   const logOf = d => logs.find(w => (w.date || '').trim() === d);
-  const bad = new Set(m.log.dates), on = new Set(m.declared.dates), rain = new Set(m.rain.dates), why = d => dec.days.find(x => x.date === d)?.reason;
+  const on = new Set(m.declared.dates), why = d => dec.days.find(x => x.date === d)?.reason;
   const cells = f => days.map(f).join('');
   const weekday = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
   const planned = d => { const p = L.plannedWorkOn(c.project, c.documents, d); return p ? (Math.round(p.total * 100) / 100).toFixed(2).replace(/^0(?=\.)/, '') : ''; };
   const short = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const mark = d => (why(d) === 'HEAT' ? 'HI' : why(d) ? '✓' : '');
-  const note = m.note || `The weather log shows no unworkable days for ${name}, and the contractor declared none.`;
   return `<div class="ud card-in">
     <div class="section-head">${icon('event_busy')}<h2>Unworkable days, ${esc(name)}</h2></div>
-    <p class="alert ${m.flag || (!dec.days.length && m.log.days) ? 'warning' : 'stale'}" id="ud-note">${esc(note)}</p>
+    <p class="alert stale" id="ud-note">${esc(m.note)}</p>
     <div class="ud-pair">
       <div class="scroll"><table class="grid-table ud-sum">
         <thead><tr><th></th><th class="num">Days</th><th class="num">Of planned work</th><th class="num">Of contract time</th></tr></thead>
-        <tbody>${sumRow('Weather log: unworkable', m.log)}${sumRow('Declared by contractor', m.declared)}${m.heat.days ? `${sumRow('&nbsp;&nbsp;for rain', m.rain)}${sumRow('&nbsp;&nbsp;for heat index', m.heat)}` : ''}${sumRow('Unworkable, not declared', m.notDeclared, true)}${sumRow('Declared for rain, log says workable', m.disputed, true)}</tbody>
+        <tbody>${sumRow('Declared by contractor', m.declared)}${sumRow('&nbsp;&nbsp;for rain', m.rain)}${sumRow('&nbsp;&nbsp;for heat index', m.heat)}
+          <tr><th>Workable days</th><td class="num">${m.workable}</td><td></td><td></td></tr></tbody>
       </table></div>
       ${m.items.length ? `<div class="scroll"><table class="grid-table ud-sum">
-        <thead><tr><th>Planned work on the days not declared, by item</th><th class="num">Of the project</th></tr></thead>
-        <tbody>${m.items.map(i => `<tr><th>${esc(i.name)}</th><td class="num">${f2(i.pct)}</td></tr>`).join('')}<tr class="tot"><th>Total</th><td class="num">${f2(m.notDeclared.pct)}</td></tr></tbody>
+        <thead><tr><th>Planned work on the declared days, by item</th><th class="num">Of the project</th></tr></thead>
+        <tbody>${m.items.map(i => `<tr><th>${esc(i.name)}</th><td class="num">${f2(i.pct)}</td></tr>`).join('')}<tr class="tot"><th>Total</th><td class="num">${f2(m.declared.pct)}</td></tr></tbody>
       </table></div>` : ''}
     </div>
-    <p class="muted small">A day is unworkable in the weather log when more than 4 of its 8 AM–4 PM hours were Rainy or Stormy, as on the monthly report.
-      ${m.log.pct == null ? 'No approved bar chart covers this month, so planned work is not shown.' : 'Its planned work is what the approved bar chart in force that day spreads over it: each item\'s amount over its bar\'s days.'}
+    <p class="muted small">A day is unworkable only when the contractor declares it.
+      ${m.declared.days && m.declared.pct == null ? 'No approved bar chart covers this month, so planned work is not shown.' : 'Its planned work is what the approved bar chart in force that day spreads over it: each item\'s amount over its bar\'s days.'}
       ${m.duration ? `Contract time: ${m.duration} c.d.` : ''}</p>
     ${editable ? `<div class="ud-tools">
       <label class="field">How the contractor told you<input id="ud-notice" value="${esc(dec.notice)}" placeholder="e.g. Letter dated ${esc(short(`${month}-${String(L.daysInMonth(month)).padStart(2, '0')}`))}, or a text to the PE" autocomplete="off"></label>
@@ -3298,16 +3298,14 @@ function unworkableBlock(c, month, logs) {
     <div class="scroll"><table class="grid-table ud-days">
       <thead><tr><th></th>${cells(d => `<th>${Number(d.slice(8))}<br><span class="muted">${weekday(d)}</span></th>`)}</tr></thead>
       <tbody>
-        <tr><th>Weather (8 AM–4 PM)</th>${cells(d => `<td${bad.has(d) ? ' class="bad"' : ''}>${logOf(d) ? P.dayCode(logOf(d)) : ''}</td>`)}</tr>
-        <tr><th>Unworkable (log)</th>${cells(d => `<td>${bad.has(d) ? '✕' : ''}</td>`)}</tr>
+        <tr><th>Weather (8 AM–4 PM)</th>${cells(d => `<td>${logOf(d) ? P.dayCode(logOf(d)) : ''}</td>`)}</tr>
         <tr class="dec"><th>Declared by contractor</th>${cells(d => (editable
           ? `<td><button type="button" data-ud-day="${d}" aria-pressed="${on.has(d)}" aria-label="${esc(short(d))}: ${on.has(d) ? `declared for ${esc(L.UNWORKABLE_REASONS[why(d)].toLowerCase())}` : 'not declared'}">${mark(d)}</button></td>`
           : `<td>${mark(d)}</td>`))}</tr>
-        <tr><th>Check</th>${cells(d => (bad.has(d) && !on.has(d) ? '<td class="nd" title="Unworkable, not declared">!</td>' : rain.has(d) && !bad.has(d) ? '<td class="dis" title="Declared for rain, log says workable">?</td>' : on.has(d) ? `<td>${mark(d)}</td>` : '<td></td>'))}</tr>
-        ${m.log.pct == null && m.declared.pct == null && !L.plannedWorkOn(c.project, c.documents, days[0]) ? '' : `<tr class="pct"><th>Planned work %</th>${cells(d => `<td>${planned(d)}</td>`)}</tr>`}
+        ${L.plannedWorkOn(c.project, c.documents, days.at(-1)) ? `<tr class="pct"><th>Planned work %</th>${cells(d => `<td>${planned(d)}</td>`)}</tr>` : ''}
       </tbody>
     </table></div>
-    <p class="ud-key muted small"><span><b>F</b> Fair · <b>C</b> Cloudy · <b>RS</b> Rain showers · <b>R</b> Rainy · <b>S</b> Stormy</span><span>✓ Declared for rain · <b>HI</b> declared for heat index</span><span><i class="k-nd"></i>! Unworkable, not declared</span><span><i class="k-dis"></i>? Declared for rain, log says workable</span></p>
+    <p class="ud-key muted small"><span><b>F</b> Fair · <b>C</b> Cloudy · <b>RS</b> Rain showers · <b>R</b> Rainy · <b>S</b> Stormy</span><span>✓ Declared for rain · <b>HI</b> declared for heat index</span></p>
   </div>`;
 }
 
@@ -5298,8 +5296,6 @@ async function drawMonthlyPrint(c) {
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = P.monthlyReportHtml({
     project, month: page.sub, weeks: L.monthReports(weekly, month), payments, issues: of('project_issues'), docs: documents,
-    // shortcut: weather comes only from the logs synced with weekly reports; the phone also counts days not in a report.
-    weather: weekly.flatMap(r => (Array.isArray(r._weather) ? r._weather : [])),
     saved, declarations: of('unworkable_declarations'),
     signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png',
   });

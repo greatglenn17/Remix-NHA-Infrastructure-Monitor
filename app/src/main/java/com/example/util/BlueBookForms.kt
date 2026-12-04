@@ -264,8 +264,8 @@ object BlueBookForms {
     /**
      * The monthly form for [month] ("July 2026"), as the Monthly tab shows it: progress from the
      * month's last weekly report, payments up to month end, issues dated in the month, and
-     * workable days counted from the weather logs, with the days the contractor declared ([declarations]) and the bar
-     * chart's planned work on the unworkable ones. [saved] supplies recommendations and sign-offs.
+     * the unworkable days the contractor declared ([declarations]) with the bar chart's planned work on them, and the
+     * month's other contract days as workable. [saved] supplies recommendations and sign-offs.
      */
     fun monthlyReport(
         project: Project,
@@ -276,7 +276,6 @@ object BlueBookForms {
         issues: List<ProjectIssue>,
         logs: ContractLogs,
         documents: List<PendingDocument>,
-        weather: List<DailyHourlyWeather>,
         saved: MonthlyReport?,
         signatories: Signatories,
         banner: String = "",
@@ -323,22 +322,20 @@ object BlueBookForms {
         }
         b.append("</table>")
 
-        b.append("<table><tr><th colspan='6' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>DECLARED BY CONTRACTOR</th><th>% OF PLANNED WORK</th></tr>")
-        // Only months with weather logged, numbered by contract month when the start date is known.
-        val logged = workableDays(weather).filterKeys { it <= month }.toSortedMap()
+        b.append("<table><tr><th colspan='5' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>% OF PLANNED WORK</th></tr>")
+        // Every contract month to this one (this one alone without a start date), numbered by contract month. A day is
+        // unworkable only when the contractor declared it; the workable days are the month's other contract days.
         val first = start?.let { YearMonth.from(it) }
-        // Each month's days the contractor declared and the bar chart's planned work on its unworkable days; the remark is this month's note.
-        val ud = (logged.keys + month).associateWith { UnworkableDays.month(project, documents, weather, UnworkableDays.declarationOf(declarations, it), it) }
-        if (logged.isEmpty()) b.append("<tr><td colspan='6' class='empty'>No weather logged yet.</td></tr>")
-        logged.entries.forEachIndexed { i, (m, days) ->
+        val months = if (first != null && first <= month) generateSequence(first) { it.plusMonths(1) }.takeWhile { it <= month }.toList() else listOf(month)
+        val ud = months.map { UnworkableDays.month(project, documents, UnworkableDays.declarationOf(declarations, it), it) }
+        months.forEachIndexed { i, m ->
             val no = first?.let { (ChronoUnit.MONTHS.between(it, m) + 1).toInt() } ?: (i + 1)
-            val u = ud.getValue(m)
-            b.append("<tr><td class='c'>$no</td><td>${esc(m.format(MONTH))}</td><td class='n'>${days.first}</td><td class='n'>${days.second}</td><td class='n'>${u.declared.days}</td><td class='n'>${u.log.pct?.let(::pct).orEmpty()}</td></tr>")
+            val u = ud[i]
+            b.append("<tr><td class='c'>$no</td><td>${esc(m.format(MONTH))}</td><td class='n'>${u.workable}</td><td class='n'>${u.declared.days}</td><td class='n'>${u.declared.pct?.let(::pct).orEmpty()}</td></tr>")
         }
-        val pcts = logged.keys.mapNotNull { ud.getValue(it).log.pct }
-        b.append("<tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${logged.values.sumOf { it.first }}</td><td class='n'>${logged.values.sumOf { it.second }}</td><td class='n'>${logged.keys.sumOf { ud.getValue(it).declared.days }}</td><td class='n'>${if (pcts.isEmpty()) "" else pct(pcts.sum())}</td></tr>")
-        ud.getValue(month).note?.let { b.append("<tr><td colspan='6' class='remark'>Remark: ${esc(it)}</td></tr>") }
-        b.append("</table>")
+        val pcts = ud.mapNotNull { it.declared.pct }
+        b.append("<tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${ud.sumOf { it.workable }}</td><td class='n'>${ud.sumOf { it.declared.days }}</td><td class='n'>${if (pcts.isEmpty()) "" else pct(pcts.sum())}</td></tr>")
+        b.append("<tr><td colspan='5' class='remark'>Remark: ${esc(ud.last().note)}</td></tr></table>")
 
         b.append("<table><tr><th colspan='3' class='sec'>VI. STATUS OF SUBMISSION OF DOCUMENTARY REQUIREMENTS</th></tr><tr><th>DOCUMENT</th><th>STATUS</th><th>REMARKS</th></tr>")
         numbered(maxOf(5, documents.size)) { i -> documents.getOrNull(i).let { listOf(it?.documentName, it?.status, it?.remarks) } }.let(b::append)
@@ -392,8 +389,8 @@ object BlueBookForms {
         return DAY_CODES[top.ordinal]
     }
 
-    /** [workableDays]'s rule for one day: more than 4 of its 8 AM–4 PM hours Rainy or Stormy. */
-    internal fun unworkable(log: DailyHourlyWeather): Boolean {
+    /** The inspection report's NO WORK rule for one day: more than 4 of its 8 AM–4 PM hours Rainy or Stormy. */
+    private fun unworkable(log: DailyHourlyWeather): Boolean {
         val hours = log.hourlyConditionsCsv.split(",")
         return (8..16).count { h -> runCatching { !WeatherCondition.valueOf(hours[h].trim()).isWorkable }.getOrDefault(false) } > 4
     }
@@ -920,22 +917,6 @@ object BlueBookForms {
         val arr = org.json.JSONArray(scopeJson)
         (0 until arr.length()).joinToString("<br>") { esc(arr.getJSONObject(it).getString("name")) }
     }.getOrElse { esc(scopeJson) }
-
-    /**
-     * Workable and unworkable logged days per month. A day is unworkable when most of its
-     * 8 AM–5 PM working hours were Rainy or Stormy; days with no log are not counted.
-     */
-    internal fun workableDays(weather: List<DailyHourlyWeather>): Map<YearMonth, Pair<Int, Int>> =
-        weather.mapNotNull { log -> parseDate(log.date)?.let { it to log } }
-            .distinctBy { it.first }
-            .groupBy({ YearMonth.from(it.first) }, { it.second })
-            .mapValues { (_, logs) ->
-                val bad = logs.count { log ->
-                    val hours = log.hourlyConditionsCsv.split(",")
-                    (8..16).count { h -> runCatching { !WeatherCondition.valueOf(hours[h].trim()).isWorkable }.getOrDefault(false) } > 4
-                }
-                (logs.size - bad) to bad
-            }
 
     fun parseMonth(month: String): YearMonth? = runCatching { YearMonth.parse(month.trim(), MONTH) }.getOrNull()
 

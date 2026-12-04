@@ -2067,7 +2067,6 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
             repository.getProjectIssues(project.id).first(),
             contractLogs(project),
             repository.getPendingDocuments(project.id).first(),
-            repository.getDailyWeather(project.id).first(),
             repository.getMonthlyReports(project.id).first().firstOrNull { it.reportingMonth.trim().equals(month.trim(), ignoreCase = true) },
             signatories,
             blueBookBanner,

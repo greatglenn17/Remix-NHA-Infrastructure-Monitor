@@ -1,5 +1,5 @@
 // The Blue Book forms as the phone prints them: BlueBookForms.projectProfile, the weekly and monthly Project Engineer's
-// Reports (.weeklyReport, .monthlyReport), the Abstract of Physical Accomplishment in the billing format (.billingAbstract), the pay items of an uploaded abstract for the Actual Accomplishment tab (abstractItemsHtml) and the pieces they use (ContractLogs, weekDocuments, weatherClock, workableDays). Change both
+// Reports (.weeklyReport, .monthlyReport), the Abstract of Physical Accomplishment in the billing format (.billingAbstract), the pay items of an uploaded abstract for the Actual Accomplishment tab (abstractItemsHtml) and the pieces they use (ContractLogs, weekDocuments, weatherClock). Change both
 // together. Pure: no Firebase.
 import * as L from './logic.js';
 
@@ -424,6 +424,8 @@ export function monthKey(month) {
 /** "2026-09" as "September 2026". */
 export const monthName = key => `${MONTH_NAMES[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}`;
 const monthOf = s => (iso(s) ? s.trim().slice(0, 7) : null);
+/** The month after "yyyy-MM". */
+const nextMonth = m => (m.slice(5) === '12' ? `${Number(m.slice(0, 4)) + 1}-01` : `${m.slice(0, 5)}${String(Number(m.slice(5)) + 1).padStart(2, '0')}`);
 
 /** ProjectViewModel.signatoriesFor(weekly = false): Prepared by as on the weekly form; District and Regional Manager after it. */
 export function monthlySignatories(project, user) {
@@ -482,29 +484,11 @@ export function ordersOf(docs) {
 }
 
 /**
- * BlueBookForms.workableDays: [month, workable, unworkable] per month of logged days, oldest first. A day is
- * unworkable when more than 4 of its 8 AM–4 PM hours were Rainy or Stormy.
- */
-export function workableDays(weather) {
-  const byDay = new Map();
-  for (const w of weather) if (iso(w.date) && !byDay.has(w.date.trim())) byDay.set(w.date.trim(), w);
-  const months = new Map();
-  for (const [day, w] of byDay) {
-    const hours = (w.hourlyConditionsCsv || '').split(',');
-    const bad = [8, 9, 10, 11, 12, 13, 14, 15, 16].filter(h => ['RAINY', 'STORMY'].includes((hours[h] || '').trim())).length > 4;
-    const m = months.get(day.slice(0, 7)) || [0, 0];
-    m[bad ? 1 : 0]++;
-    months.set(day.slice(0, 7), m);
-  }
-  return [...months].sort((a, b) => a[0].localeCompare(b[0])).map(([m, [ok, bad]]) => [m, ok, bad]);
-}
-
-/**
  * The monthly form's HTML for `month` ("2026-09"), for a `.bb` sheet. `weeks` are the month's weekly reports in week
- * order (the last one gives the progress); `weather` is every logged day; `saved` is the month's monthly report, if any;
- * `declarations` the project's unworkable_declarations records.
+ * order (the last one gives the progress); `saved` is the month's monthly report, if any; `declarations` the
+ * project's unworkable_declarations records, which give section V.
  */
-export function monthlyReportHtml({ project, month, weeks, payments, issues, docs, weather, saved, signatories, banner, declarations = [] }) {
+export function monthlyReportHtml({ project, month, weeks, payments, issues, docs, saved, signatories, banner, declarations = [] }) {
   const last = weeks[weeks.length - 1];
   const { suspensions, variations } = ordersOf(docs);
   const list = items => items.map(o => esc(`${o.label}: ${o.value}${o.reason ? ` (${o.reason})` : ''}${o.status ? ` ${o.status}` : ''}`)).join('<br>') || 'None';
@@ -542,19 +526,19 @@ export function monthlyReportHtml({ project, month, weeks, payments, issues, doc
       return `<tr><td class='c'>${esc(t ? t.no : i + 1)}</td><td class='n'>${t ? t.days : ''}</td><td class='n'>${counts ? `${duration} c.d.` : ''}</td><td></td><td>${esc(t?.reason ?? '')}</td><td>${esc(end)}</td><td>${esc(t?.status ?? '')}</td></tr>`;
     }).join('')}</table>`);
 
-  // Only months with weather logged, numbered by contract month when the start date is known.
-  const logged = workableDays(weather).filter(([m]) => m <= month);
+  // Every contract month to this one (this one alone without a start date), numbered by contract month. A day is
+  // unworkable only when the contractor declared it; the workable days are the month's other contract days.
   const first = monthOf(project.dateStarted);
+  const months = [];
+  if (first && first <= month) for (let m = first; m <= month; m = nextMonth(m)) months.push(m);
+  else months.push(month);
   const monthNo = (m, i) => (first ? (Number(m.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(m.slice(5)) - Number(first.slice(5)) + 1 : i + 1);
-  // Each month's days the contractor declared, and the bar chart's planned work on its unworkable days; the remark is this month's note.
-  const ud = new Map(logged.map(([m]) => [m, L.unworkableMonth({ project, docs, weather, declaration: L.declarationOf(declarations, m), month: m })]));
-  if (!ud.has(month)) ud.set(month, L.unworkableMonth({ project, docs, weather, declaration: L.declarationOf(declarations, month), month }));
-  const pcts = logged.map(([m]) => ud.get(m).log.pct).filter(v => v != null);
-  const remark = ud.get(month).note;
-  b.push(`<table><tr><th colspan='6' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>DECLARED BY CONTRACTOR</th><th>% OF PLANNED WORK</th></tr>
-    ${logged.map(([m, ok, bad], i) => `<tr><td class='c'>${monthNo(m, i)}</td><td>${esc(monthName(m))}</td><td class='n'>${ok}</td><td class='n'>${bad}</td><td class='n'>${ud.get(m).declared.days}</td><td class='n'>${ud.get(m).log.pct == null ? '' : pct(ud.get(m).log.pct)}</td></tr>`).join('')}
-    <tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${logged.reduce((t, x) => t + x[1], 0)}</td><td class='n'>${logged.reduce((t, x) => t + x[2], 0)}</td><td class='n'>${logged.reduce((t, [m]) => t + ud.get(m).declared.days, 0)}</td><td class='n'>${pcts.length ? pct(pcts.reduce((t, v) => t + v, 0)) : ''}</td></tr>
-    ${remark ? `<tr><td colspan='6' class='remark'>Remark: ${esc(remark)}</td></tr>` : ''}</table>`);
+  const ud = months.map(m => L.unworkableMonth({ project, docs, declaration: L.declarationOf(declarations, m), month: m }));
+  const pcts = ud.map(u => u.declared.pct).filter(v => v != null);
+  b.push(`<table><tr><th colspan='5' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>% OF PLANNED WORK</th></tr>
+    ${months.map((m, i) => `<tr><td class='c'>${monthNo(m, i)}</td><td>${esc(monthName(m))}</td><td class='n'>${ud[i].workable}</td><td class='n'>${ud[i].declared.days}</td><td class='n'>${ud[i].declared.pct == null ? '' : pct(ud[i].declared.pct)}</td></tr>`).join('')}
+    <tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${ud.reduce((t, u) => t + u.workable, 0)}</td><td class='n'>${ud.reduce((t, u) => t + u.declared.days, 0)}</td><td class='n'>${pcts.length ? pct(pcts.reduce((t, v) => t + v, 0)) : ''}</td></tr>
+    <tr><td colspan='5' class='remark'>Remark: ${esc(ud.at(-1).note)}</td></tr></table>`);
 
   b.push(`<table><tr><th colspan='3' class='sec'>VI. STATUS OF SUBMISSION OF DOCUMENTARY REQUIREMENTS</th></tr><tr><th>DOCUMENT</th><th>STATUS</th><th>REMARKS</th></tr>
     ${numbered(Math.max(5, docs.length), i => [docs[i]?.documentName, docs[i]?.status, docs[i]?.remarks])}</table>`);

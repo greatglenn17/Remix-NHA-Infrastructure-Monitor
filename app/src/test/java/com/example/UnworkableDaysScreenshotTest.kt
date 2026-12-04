@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.YearMonth
 
-/** The Weather tab's unworkable days card on a phone: a day not declared (amber), one disputed (red), one for heat index. */
+/** The Weather tab's unworkable days card on a phone: two days declared for rain, one for heat index. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h891dp")
