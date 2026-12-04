@@ -44,7 +44,12 @@ data class WeekDayInfo(
 @Composable
 fun WeatherChartTab(
     dailyWeatherLogs: List<DailyHourlyWeather>,
-    weeklyReports: List<WeeklyReport> = emptyList()
+    weeklyReports: List<WeeklyReport> = emptyList(),
+    // The month's unworkable days (UnworkableDaysCard); without a project the card is left out.
+    project: com.example.data.model.Project? = null,
+    documents: List<com.example.data.model.PendingDocument> = emptyList(),
+    declarations: List<com.example.data.model.UnworkableDeclaration> = emptyList(),
+    onSaveDeclaration: ((java.time.YearMonth, List<com.example.util.UnworkableDays.Day>, String) -> Unit)? = null
 ) {
     val weeklyReportIds = remember(weeklyReports) { weeklyReports.map { it.id }.toSet() }
     val submittedWeatherLogs = remember(dailyWeatherLogs, weeklyReportIds) {
@@ -445,6 +450,12 @@ fun WeatherChartTab(
             }
 
             if (submittedWeatherLogs.isNotEmpty()) Spacer(modifier = Modifier.height(16.dp))
+
+            val ym = remember(selectedMonth) { runCatching { java.time.YearMonth.parse(selectedMonth) }.getOrNull() }
+            if (project != null && ym != null) UnworkableDaysCard(
+                project, documents, submittedWeatherLogs, declarations, ym,
+                onSaveDeclaration?.let { save -> { days, notice -> save(ym, days, notice) } }
+            )
 
             if (submittedWeatherLogs.isNotEmpty()) {
             val daysInMonth = remember(selectedMonth) {

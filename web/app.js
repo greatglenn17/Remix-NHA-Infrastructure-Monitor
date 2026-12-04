@@ -1266,6 +1266,7 @@ function drawProject(page) {
   };
   if (main.querySelector('.mir')) bindInspection(c);
   main.querySelectorAll('[data-wx]').forEach(el => { el[el.tagName === 'SELECT' ? 'onchange' : 'onclick'] = () => { page.wx[el.dataset.wx] = el.value; drawProject(page); }; });
+  bindUnworkable(c);
   if (document.getElementById('site-photo')) showPhoto(project.latestUpdatePhotoUrl, document.getElementById('site-photo'));
   if (document.getElementById('lot-results')) bindLots(c);
   else if (page.lots) page.lots.refocus = false; // no plan drawn: a flag left by an unfinished one must not steal focus later
@@ -3207,13 +3208,13 @@ async function bindLots(c) {
 /* ---------- Weather (WeatherChartTab); writers edit a weekly report's 24-hour weather (AddWeeklyReportDialog) ---------- */
 
 /** WeatherChartTab: each logged day as a 24-hour clock, by weekly report (7 days) or by month. */
-function weatherView({ page, weekly }) {
+function weatherView({ page, weekly, ...c }) {
   // Only logs saved with a weekly report reach the cloud, which matches the phone's submittedWeatherLogs.
   const logs = weekly.flatMap(r => (Array.isArray(r._weather) ? r._weather : []));
   if (!logs.length && !weekly.length) return `<div class="card empty">${icon('sunny')}<p>No Weather Logs Recorded Yet</p><small>Field staff can submit daily 24h weather logs when submitting weekly reports.</small></div>`;
   const st = (page.wx ||= { mode: weekly.length ? 'week' : 'month', report: '', month: '' });
   // label is HTML built from the date only.
-  const clock = (log, day, label = '') => `<figure class="wx-day">${label ? `<figcaption>${label}</figcaption>` : ''}${P.weatherClock(log, day)}</figure>`;
+  const clock = (log, day, label = '', mark = false) => `<figure class="wx-day">${label ? `<figcaption>${label}</figcaption>` : ''}${P.weatherClock(log, day)}${mark ? `<span class="wx-dec">Declared, ${esc(L.UNWORKABLE_REASONS[mark].toLowerCase())}</span>` : ''}</figure>`;
   let body;
   if (st.mode === 'week') {
     const report = weekly.find(r => r.uuid === st.report) || weekly[0];
@@ -3232,9 +3233,10 @@ function weatherView({ page, weekly }) {
     const month = months.includes(st.month) ? st.month : months[0];
     body = !month ? emptyLine('No weather logs submitted with weekly reports yet.') : `
       <label class="field">Month<select data-wx="month">${months.map(m => `<option value="${m}"${m === month ? ' selected' : ''}>${esc(P.monthName(m))}</option>`).join('')}</select></label>
+      ${unworkableBlock({ page, ...c }, month, logs)}
       <div class="wx-grid month">${Array.from({ length: L.daysInMonth(month) }, (_, i) => {
         const d = `${month}-${String(i + 1).padStart(2, '0')}`;
-        return clock(logs.find(w => (w.date || '').trim() === d), i + 1);
+        return clock(logs.find(w => (w.date || '').trim() === d), i + 1, '', st.dec.days.find(x => x.date === d)?.reason);
       }).join('')}</div>`;
   }
   const mode = (key, label, ic) => `<button data-wx="mode" value="${key}" aria-pressed="${st.mode === key}">${icon(ic, 'sm')}${label}</button>`;
@@ -3244,6 +3246,102 @@ function weatherView({ page, weekly }) {
     <p class="wx-legend">${P.WEATHER.map(([, label, hex]) => `<span><i style="background:${hex}"></i>${esc(L.shownWord(label))}</span>`).join('')}</p>
     <p class="muted small">Inner ring 12 AM to 11 AM, outer ring 12 PM to 11 PM. A day with no log stays blank. Weather is logged in the weekly report's form (Weekly).</p>
   </section>`;
+}
+
+/**
+ * UnworkableDaysCard: the month's unworkable days in the weather log against the days the contractor's letter
+ * declares (in a letter or only by telling the engineer), for rain or for heat index, with the planned work of the
+ * approved bar chart on them. Writers mark the declared days and save them (an unworkable_declarations record, one a
+ * month); the figures follow the marks before they are saved.
+ */
+function unworkableBlock(c, month, logs) {
+  const st = c.page.wx, rec = L.declarationOf(c.of('unworkable_declarations'), month);
+  const editable = L.canEdit(c.project, s.user.uid, s.claims);
+  // The marks being made stay until saved; otherwise they follow the saved declaration, live.
+  if (!st.dec || st.dec.month !== month || !st.dec.dirty) st.dec = { month, days: L.declaredDays(rec), notice: rec?.notice || '', dirty: false };
+  const dec = st.dec;
+  const m = L.unworkableMonth({ project: c.project, docs: c.documents, weather: logs, declaration: L.declarationFields(dec), month });
+  const name = P.monthName(month);
+  const f2 = v => (v == null ? '-' : `${(Math.round(v * 100) / 100).toFixed(2)}%`);
+  const sumRow = (label, r, flag) => `<tr${flag && r.days ? ' class="ud-flag"' : ''}><th>${label}</th><td class="num">${r.days}</td><td class="num">${f2(r.pct)}</td><td class="num">${f2(r.time)}</td></tr>`;
+  const days = Array.from({ length: L.daysInMonth(month) }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
+  const logOf = d => logs.find(w => (w.date || '').trim() === d);
+  const bad = new Set(m.log.dates), on = new Set(m.declared.dates), rain = new Set(m.rain.dates), why = d => dec.days.find(x => x.date === d)?.reason;
+  const cells = f => days.map(f).join('');
+  const weekday = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+  const planned = d => { const p = L.plannedWorkOn(c.project, c.documents, d); return p ? (Math.round(p.total * 100) / 100).toFixed(2).replace(/^0(?=\.)/, '') : ''; };
+  const short = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const mark = d => (why(d) === 'HEAT' ? 'HI' : why(d) ? '✓' : '');
+  const note = m.note || `The weather log shows no unworkable days for ${name}, and the contractor declared none.`;
+  return `<div class="ud card-in">
+    <div class="section-head">${icon('event_busy')}<h2>Unworkable days, ${esc(name)}</h2></div>
+    <p class="alert ${m.flag || (!dec.days.length && m.log.days) ? 'warning' : 'stale'}" id="ud-note">${esc(note)}</p>
+    <div class="ud-pair">
+      <div class="scroll"><table class="grid-table ud-sum">
+        <thead><tr><th></th><th class="num">Days</th><th class="num">Of planned work</th><th class="num">Of contract time</th></tr></thead>
+        <tbody>${sumRow('Weather log: unworkable', m.log)}${sumRow('Declared by contractor', m.declared)}${m.heat.days ? `${sumRow('&nbsp;&nbsp;for rain', m.rain)}${sumRow('&nbsp;&nbsp;for heat index', m.heat)}` : ''}${sumRow('Unworkable, not declared', m.notDeclared, true)}${sumRow('Declared for rain, log says workable', m.disputed, true)}</tbody>
+      </table></div>
+      ${m.items.length ? `<div class="scroll"><table class="grid-table ud-sum">
+        <thead><tr><th>Planned work on the days not declared, by item</th><th class="num">Of the project</th></tr></thead>
+        <tbody>${m.items.map(i => `<tr><th>${esc(i.name)}</th><td class="num">${f2(i.pct)}</td></tr>`).join('')}<tr class="tot"><th>Total</th><td class="num">${f2(m.notDeclared.pct)}</td></tr></tbody>
+      </table></div>` : ''}
+    </div>
+    <p class="muted small">A day is unworkable in the weather log when more than 4 of its 8 AM–4 PM hours were Rainy or Stormy, as on the monthly report.
+      ${m.log.pct == null ? 'No approved bar chart covers this month, so planned work is not shown.' : 'Its planned work is what the approved bar chart in force that day spreads over it: each item\'s amount over its bar\'s days.'}
+      ${m.duration ? `Contract time: ${m.duration} c.d.` : ''}</p>
+    ${editable ? `<div class="ud-tools">
+      <label class="field">How the contractor told you<input id="ud-notice" value="${esc(dec.notice)}" placeholder="e.g. Letter dated ${esc(short(`${month}-${String(L.daysInMonth(month)).padStart(2, '0')}`))}, or a text to the PE" autocomplete="off"></label>
+      <button class="btn" id="ud-save"${dec.dirty ? '' : ' disabled'}>Save declaration</button>
+      <span class="muted small" id="ud-failed" role="alert"></span>
+    </div>` : dec.notice ? `<p class="small"><b>How the contractor told us:</b> ${esc(dec.notice)}</p>` : ''}
+    ${editable ? '<p class="muted small">Mark each day the contractor declared unworkable, by letter or by telling you: click once for rain (✓), again for heat index (HI), again to clear. Then save.</p>' : ''}
+    <div class="scroll"><table class="grid-table ud-days">
+      <thead><tr><th></th>${cells(d => `<th>${Number(d.slice(8))}<br><span class="muted">${weekday(d)}</span></th>`)}</tr></thead>
+      <tbody>
+        <tr><th>Weather (8 AM–4 PM)</th>${cells(d => `<td${bad.has(d) ? ' class="bad"' : ''}>${logOf(d) ? P.dayCode(logOf(d)) : ''}</td>`)}</tr>
+        <tr><th>Unworkable (log)</th>${cells(d => `<td>${bad.has(d) ? '✕' : ''}</td>`)}</tr>
+        <tr class="dec"><th>Declared by contractor</th>${cells(d => (editable
+          ? `<td><button type="button" data-ud-day="${d}" aria-pressed="${on.has(d)}" aria-label="${esc(short(d))}: ${on.has(d) ? `declared for ${esc(L.UNWORKABLE_REASONS[why(d)].toLowerCase())}` : 'not declared'}">${mark(d)}</button></td>`
+          : `<td>${mark(d)}</td>`))}</tr>
+        <tr><th>Check</th>${cells(d => (bad.has(d) && !on.has(d) ? '<td class="nd" title="Unworkable, not declared">!</td>' : rain.has(d) && !bad.has(d) ? '<td class="dis" title="Declared for rain, log says workable">?</td>' : on.has(d) ? `<td>${mark(d)}</td>` : '<td></td>'))}</tr>
+        ${m.log.pct == null && m.declared.pct == null && !L.plannedWorkOn(c.project, c.documents, days[0]) ? '' : `<tr class="pct"><th>Planned work %</th>${cells(d => `<td>${planned(d)}</td>`)}</tr>`}
+      </tbody>
+    </table></div>
+    <p class="ud-key muted small"><span><b>F</b> Fair · <b>C</b> Cloudy · <b>RS</b> Rain showers · <b>R</b> Rainy · <b>S</b> Stormy</span><span>✓ Declared for rain · <b>HI</b> declared for heat index</span><span><i class="k-nd"></i>! Unworkable, not declared</span><span><i class="k-dis"></i>? Declared for rain, log says workable</span></p>
+  </div>`;
+}
+
+/** The Weather tab's declaration: mark a day (rain, heat index, none), say how it was told, save it (a new record the first time, else an edit). */
+function bindUnworkable(c) {
+  const st = c.page.wx, dec = st.dec;
+  if (!dec || !document.getElementById('ud-note')) return;
+  main.querySelectorAll('[data-ud-day]').forEach(b => { b.onclick = () => {
+    const d = b.dataset.udDay;
+    const was = dec.days.find(x => x.date === d)?.reason, next = { undefined: 'RAIN', RAIN: 'HEAT', HEAT: null }[was];
+    dec.days = [...dec.days.filter(x => x.date !== d), ...(next ? [{ date: d, reason: next }] : [])].sort((a, b) => (a.date < b.date ? -1 : 1));
+    dec.dirty = true;
+    drawProject(c.page);
+    main.querySelector(`[data-ud-day="${d}"]`)?.focus();
+  }; });
+  const notice = document.getElementById('ud-notice'), save = document.getElementById('ud-save'), failed = document.getElementById('ud-failed');
+  if (!notice) return;
+  notice.oninput = () => { dec.notice = notice.value; dec.dirty = true; save.disabled = false; };
+  save.onclick = async () => {
+    if (!navigator.onLine) { failed.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
+    const rec = L.declarationOf(c.of('unworkable_declarations'), dec.month);
+    const f = { month: dec.month, days: dec.days, notice: dec.notice.trim() };
+    save.disabled = true; failed.textContent = '';
+    try {
+      if (rec) await saveEdit(c, rec, L.declarationFields(f), 'declaration', L.declarationAudit(f, rec));
+      else await addRecord(c, ids => L.newDeclarationRecord(ids, f), L.declarationAudit(f, null));
+      dec.dirty = false;
+      announce('Declaration saved');
+      if (c.page === s.page) drawProject(c.page);
+    } catch (x) {
+      failed.textContent = L.errorText(x, 'This account cannot change this project\'s weather records.', 'Could not save. Try again.');
+      save.disabled = false;
+    }
+  };
 }
 
 /* ---------- Audit log (AuditLogTab, AuditLogCard), read-only ---------- */
@@ -5202,7 +5300,7 @@ async function drawMonthlyPrint(c) {
     project, month: page.sub, weeks: L.monthReports(weekly, month), payments, issues: of('project_issues'), docs: documents,
     // shortcut: weather comes only from the logs synced with weekly reports; the phone also counts days not in a report.
     weather: weekly.flatMap(r => (Array.isArray(r._weather) ? r._weather : [])),
-    saved,
+    saved, declarations: of('unworkable_declarations'),
     signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png',
   });
   await Promise.all([...sheet.querySelectorAll('img')].map(img => img.decode().catch(() => {})));

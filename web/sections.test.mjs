@@ -308,6 +308,21 @@ test('print: the monthly form has every section and the month\'s figures', () =>
   assert.ok(html.includes("<tr class='tot'><td colspan='3'>GRAND TOTAL</td><td class='n'>Php 1,000.00</td><td class='n'>10.00%</td><td class='n'>Php 9,000.00 (90.00%)</td></tr>"), 'payment grand total');
 });
 
+test('print: section V has the days the contractor declared, the planned work on the unworkable days and the month\'s remark', () => {
+  const project = { dateStarted: '2026-11-01', contractDurationDays: 100,
+    barChartJson: JSON.stringify([{ effective: '2026-11-01', items: [{ name: 'A', amount: 600, bars: [[1, 30]] }, { name: 'B', amount: 400, bars: [[1, 10]] }] }]) };
+  const rain = date => ({ date, hourlyConditionsCsv: Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 14 ? 'RAINY' : 'FAIR')).join(',') });
+  const print = declarations => P.monthlyReportHtml({ project, month: '2026-11', weeks: [], docs: [], payments: [], issues: [], weather: [rain('2026-11-03'), rain('2026-11-12')],
+    saved: {}, banner: '', signatories: P.monthlySignatories(project, {}), declarations });
+  const none = print([]);
+  assert.ok(none.includes("<th>DECLARED BY CONTRACTOR</th><th>% OF PLANNED WORK</th>"));
+  assert.ok(none.includes("<td>November 2026</td><td class='n'>0</td><td class='n'>2</td><td class='n'>0</td><td class='n'>8.00%</td>"), none);
+  assert.ok(none.includes('Remark: The contractor declared no unworkable days for November 2026, although the weather log shows 2 (Nov 3, Nov 12), carrying 8.00% of planned work.'));
+  const one = print([{ month: '2026-11', updatedAt: 1, declaredDaysJson: '[{"date":"2026-11-12","reason":"RAIN"}]' }]);
+  assert.ok(one.includes("<td class='n'>2</td><td class='n'>1</td><td class='n'>8.00%</td>"));
+  assert.ok(one.includes('not declared: Nov 3, carrying 6.00% of planned work.'));
+});
+
 test('print: monthly balances follow the contract cost in date order, not the order the billings were entered', () => {
   const project = { name: 'Phase 1', contractCostOriginal: 10000000, scopeOfWork: 'Roads' };
   // November's billing was entered first, so October's saved balance also took it off.

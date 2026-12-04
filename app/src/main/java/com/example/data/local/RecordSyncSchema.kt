@@ -39,8 +39,11 @@ object RecordSyncSchema {
     /** The uploaded abstracts of the actual work, synced from database 41; also created with their sync columns. */
     val ABSTRACT_TABLES = listOf("project_abstracts")
 
+    /** The contractor's declared unworkable days, synced from database 46; also created with their sync columns. */
+    val UNWORKABLE_TABLES = listOf("unworkable_declarations")
+
     /** Tables synced as records, in the order a fresh device should apply them. */
-    val TABLES = REPORT_TABLES + SDP_TABLES + REQUEST_TABLES + LETTER_TABLES + AUDIT_TABLES + ABSTRACT_TABLES
+    val TABLES = REPORT_TABLES + SDP_TABLES + REQUEST_TABLES + LETTER_TABLES + AUDIT_TABLES + ABSTRACT_TABLES + UNWORKABLE_TABLES
 
     /**
      * Columns holding another synced row's local id: table -> (column -> the table it points at).

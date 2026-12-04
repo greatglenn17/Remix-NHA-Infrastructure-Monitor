@@ -501,9 +501,10 @@ export function workableDays(weather) {
 
 /**
  * The monthly form's HTML for `month` ("2026-09"), for a `.bb` sheet. `weeks` are the month's weekly reports in week
- * order (the last one gives the progress); `weather` is every logged day; `saved` is the month's monthly report, if any.
+ * order (the last one gives the progress); `weather` is every logged day; `saved` is the month's monthly report, if any;
+ * `declarations` the project's unworkable_declarations records.
  */
-export function monthlyReportHtml({ project, month, weeks, payments, issues, docs, weather, saved, signatories, banner }) {
+export function monthlyReportHtml({ project, month, weeks, payments, issues, docs, weather, saved, signatories, banner, declarations = [] }) {
   const last = weeks[weeks.length - 1];
   const { suspensions, variations } = ordersOf(docs);
   const list = items => items.map(o => esc(`${o.label}: ${o.value}${o.reason ? ` (${o.reason})` : ''}${o.status ? ` ${o.status}` : ''}`)).join('<br>') || 'None';
@@ -545,9 +546,15 @@ export function monthlyReportHtml({ project, month, weeks, payments, issues, doc
   const logged = workableDays(weather).filter(([m]) => m <= month);
   const first = monthOf(project.dateStarted);
   const monthNo = (m, i) => (first ? (Number(m.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(m.slice(5)) - Number(first.slice(5)) + 1 : i + 1);
-  b.push(`<table><tr><th colspan='4' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th></tr>
-    ${logged.map(([m, ok, bad], i) => `<tr><td class='c'>${monthNo(m, i)}</td><td>${esc(monthName(m))}</td><td class='n'>${ok}</td><td class='n'>${bad}</td></tr>`).join('')}
-    <tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${logged.reduce((t, x) => t + x[1], 0)}</td><td class='n'>${logged.reduce((t, x) => t + x[2], 0)}</td></tr></table>`);
+  // Each month's days the contractor declared, and the bar chart's planned work on its unworkable days; the remark is this month's note.
+  const ud = new Map(logged.map(([m]) => [m, L.unworkableMonth({ project, docs, weather, declaration: L.declarationOf(declarations, m), month: m })]));
+  if (!ud.has(month)) ud.set(month, L.unworkableMonth({ project, docs, weather, declaration: L.declarationOf(declarations, month), month }));
+  const pcts = logged.map(([m]) => ud.get(m).log.pct).filter(v => v != null);
+  const remark = ud.get(month).note;
+  b.push(`<table><tr><th colspan='6' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>DECLARED BY CONTRACTOR</th><th>% OF PLANNED WORK</th></tr>
+    ${logged.map(([m, ok, bad], i) => `<tr><td class='c'>${monthNo(m, i)}</td><td>${esc(monthName(m))}</td><td class='n'>${ok}</td><td class='n'>${bad}</td><td class='n'>${ud.get(m).declared.days}</td><td class='n'>${ud.get(m).log.pct == null ? '' : pct(ud.get(m).log.pct)}</td></tr>`).join('')}
+    <tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${logged.reduce((t, x) => t + x[1], 0)}</td><td class='n'>${logged.reduce((t, x) => t + x[2], 0)}</td><td class='n'>${logged.reduce((t, [m]) => t + ud.get(m).declared.days, 0)}</td><td class='n'>${pcts.length ? pct(pcts.reduce((t, v) => t + v, 0)) : ''}</td></tr>
+    ${remark ? `<tr><td colspan='6' class='remark'>Remark: ${esc(remark)}</td></tr>` : ''}</table>`);
 
   b.push(`<table><tr><th colspan='3' class='sec'>VI. STATUS OF SUBMISSION OF DOCUMENTARY REQUIREMENTS</th></tr><tr><th>DOCUMENT</th><th>STATUS</th><th>REMARKS</th></tr>
     ${numbered(Math.max(5, docs.length), i => [docs[i]?.documentName, docs[i]?.status, docs[i]?.remarks])}</table>`);

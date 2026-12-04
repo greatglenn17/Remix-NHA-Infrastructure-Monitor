@@ -811,6 +811,12 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         if (id == null) flowOf(emptyList()) else projectDao.getProjectAbstractsForProject(id)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** The contractor's declared unworkable days (Weather tab), one record a month. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val unworkableDeclarations: StateFlow<List<UnworkableDeclaration>> = _selectedProjectId.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else projectDao.getUnworkableDeclarationsForProject(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val pendingDocuments: StateFlow<List<PendingDocument>> = _selectedProjectId.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else repository.getPendingDocuments(id)
@@ -2064,7 +2070,8 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
             repository.getDailyWeather(project.id).first(),
             repository.getMonthlyReports(project.id).first().firstOrNull { it.reportingMonth.trim().equals(month.trim(), ignoreCase = true) },
             signatories,
-            blueBookBanner
+            blueBookBanner,
+            projectDao.getUnworkableDeclarationsForProject(project.id).first()
         )
     }
 
@@ -2650,6 +2657,18 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
                 oldValue = old?.let { com.example.util.ProjectAbstracts.pct(it.overallPct) }?.takeIf { it != overall }.orEmpty(),
                 newValue = overall
             )
+        }
+    }
+
+    /** Saves the days the contractor declared unworkable in [month] and how they said so: the month's record, edited once it exists. */
+    fun saveUnworkableDeclaration(projectId: Long, month: java.time.YearMonth, days: List<com.example.util.UnworkableDays.Day>, notice: String) {
+        viewModelScope.launch(missingProjectGuard) {
+            val old = com.example.util.UnworkableDays.declarationOf(projectDao.getUnworkableDeclarationsForProject(projectId).first(), month)
+            val json = com.example.util.UnworkableDays.daysJson(days)
+            if (old == null) projectDao.insertUnworkableDeclaration(UnworkableDeclaration(projectId = projectId, month = month.toString(), declaredDaysJson = json, notice = notice.trim()))
+            else projectDao.updateUnworkableDeclaration(old.copy(declaredDaysJson = json, notice = notice.trim(), updatedAt = System.currentTimeMillis()))
+            val (details, was, now) = com.example.util.UnworkableDays.audit(month, days, notice.trim(), old)
+            logAuditAction(projectId = projectId, actionType = "Unworkable Days", details = details, oldValue = was, newValue = now)
         }
     }
 
