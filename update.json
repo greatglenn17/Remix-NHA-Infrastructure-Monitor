@@ -1,8 +1,8 @@
 {
-  "versionCode": 347,
-  "versionName": "2.8.67",
-  "releaseNotes": "v2.8.67: Unworkable days. On the Weather tab's Monthly view, mark the days the contractor declared unworkable (for rain or heat index, by letter or just by telling you). The app compares them with the weather log, shows the bar chart's planned work on those days, and notes when the contractor declared none. The monthly report's section V now shows the days declared, the % of planned work, and that note.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.67/NHA_Monitor_v2.8.67_Build347.apk",
-  "apkSha256": "3f0f78b325a661f03dd898c4818bee538cefbd5a7df991ed2fe13e9f34476d2f",
+  "versionCode": 348,
+  "versionName": "2.8.68",
+  "releaseNotes": "v2.8.68: Unworkable days are now only the days the contractor declares (for rain or heat index); the weather log no longer decides them. The Weather tab's Monthly view shows the declared days, the planned work on them and the month's workable days. The monthly report's section V lists each contract month's workable and unworkable days and % of planned work, with a grand total and the month's remark.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.68/NHA_Monitor_v2.8.68_Build348.apk",
+  "apkSha256": "6accc1a30fe8f8f1634d4bec0f74f1f7827099e9fe84482f5279acffe56860e9",
   "isMandatory": false
 }
