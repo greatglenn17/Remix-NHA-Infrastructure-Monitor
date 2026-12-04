@@ -294,6 +294,39 @@ class WebEditSyncTest {
         assertEquals("nothing goes back up", 0L, long("SELECT COUNT(*) FROM sync_outbox WHERE state = 'PENDING'"))
     }
 
+    /** web/app.js bindUnworkable: a month's declared unworkable days saved on the website, then edited there. */
+    @Test
+    fun websiteUnworkableDeclaration_thenItsEdit_reachThePhone() = runBlocking {
+        val project = Project(
+            name = "P", location = "L", implementingOffice = "O", contractor = "C", scopeOfWork = "S",
+            contractCostOriginal = 1.0, contractCostRevised = 0.0, contractDurationDays = 100,
+            dateStarted = "2026-11-01", completionDateOriginal = "2027-02-08", completionDateRevised = "2027-02-08",
+            assignedUids = "[\"web\"]"
+        )
+        val projectId = db.projectDao().insertProject(project)
+        sql.execSQL("UPDATE sync_outbox SET state = 'SYNCED'")
+        // As web/logic.js newDeclarationRecord writes it.
+        fun declaration(revision: Long, days: String, notice: String) = mapOf(
+            "uuid" to "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "type" to "unworkable_declarations", "projectUuid" to project.projectUuid,
+            "assignedUids" to listOf("web"), "revision" to revision, "updatedAt" to 1_794_292_093_231L + revision, "updatedByUid" to "web", "isDeleted" to false,
+            "data" to JSONObject().put("month", "2026-11").put("declaredDaysJson", days).put("notice", notice).toString()
+        )
+
+        recordSync.applyRemote(listOf(declaration(1, """[{"date":"2026-11-03","reason":"RAIN"}]""", "")))
+        recordSync.applyRemote(listOf(declaration(2, """[{"date":"2026-11-03","reason":"RAIN"},{"date":"2026-11-09","reason":"HEAT"}]""", "Text to the PE, Nov 9")))
+
+        val saved = db.projectDao().getUnworkableDeclarationsForProject(projectId).first().single()
+        assertEquals("2026-11", saved.month)
+        assertEquals("Text to the PE, Nov 9", saved.notice)
+        assertEquals(2L, saved.revision)
+        assertEquals(
+            listOf(com.example.util.UnworkableDays.Day(java.time.LocalDate.of(2026, 11, 3), com.example.util.UnworkableDays.Reason.RAIN),
+                com.example.util.UnworkableDays.Day(java.time.LocalDate.of(2026, 11, 9), com.example.util.UnworkableDays.Reason.HEAT)),
+            com.example.util.UnworkableDays.days(saved.declaredDaysJson)
+        )
+        assertEquals("nothing goes back up", 0L, long("SELECT COUNT(*) FROM sync_outbox WHERE state = 'PENDING'"))
+    }
+
     /** web/app.js editOrder: an order approved on the website (revision up by one), then deleted there. */
     @Test
     fun websiteOrderApproval_thenDelete_reachThePhone() = runBlocking {

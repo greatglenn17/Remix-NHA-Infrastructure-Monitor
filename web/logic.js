@@ -224,7 +224,9 @@ export function planOn(project, docs, today) {
   const plannedPct = total <= 0 ? 0 : (v.items || []).reduce((t, i) => t + (Number(i.amount) || 0) * plannedShare(i, dayOf(i.name)), 0) / total * 100;
   // Plan.itemTargets: each item's planned accomplishment (% of the item, 2 decimals).
   const itemTargets = Object.fromEntries((v.items || []).map(i => [i.name, Math.round(plannedShare(i, dayOf(i.name)) * 10000) / 100]));
-  return { version: v, versions, day: dayOf(undefined), plannedPct, itemTargets };
+  // Plan.itemPcts: each item's planned work so far as % of the whole project, unrounded (plannedPct is their sum).
+  const itemPcts = Object.fromEntries((v.items || []).map(i => [i.name, total <= 0 ? 0 : (Number(i.amount) || 0) * plannedShare(i, dayOf(i.name)) / total * 100]));
+  return { version: v, versions, day: dayOf(undefined), plannedPct, itemTargets, itemPcts };
 }
 
 /** BarChart.targetOn: the planned accomplishment (%) on `today`, or null without a chart. */
@@ -1263,6 +1265,101 @@ export const weatherMonths = logs => [...new Set(logs.map(w => (w.date || '').tr
 /** WeatherChartTab.daysInMonth for "yyyy-MM". */
 export const daysInMonth = month => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
 
+/* ---------- Unworkable days: the weather log against the contractor's declaration (UnworkableDays) ---------- */
+
+/** BlueBookForms.isUnworkable: a logged day is unworkable when more than 4 of its 8 AM–4 PM hours were Rainy or Stormy. */
+export function isUnworkable(w) {
+  const h = String(w?.hourlyConditionsCsv || '').split(',');
+  return [8, 9, 10, 11, 12, 13, 14, 15, 16].filter(x => ['RAINY', 'STORMY'].includes((h[x] || '').trim())).length > 4;
+}
+
+/** UnworkableDays.monthLabel: "November 2026" for "2026-11". */
+const monthLabel = month => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1)).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+/** UnworkableDays.dayList: "Nov 6, Nov 7, Nov 18" for those dates. */
+const dayList = dates => dates.map(d => new Date(isoDay(d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })).join(', ');
+const pct2 = v => `${(Math.round(v * 100) / 100).toFixed(2)}%`;
+
+/** UnworkableDays.declarationOf: the month's ("yyyy-MM") unworkable_declarations record, the last saved; null with none. */
+export const declarationOf = (records, month) => records.filter(r => r.month === month && !r.isDeleted).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+
+/** UnworkableDays.REASONS: why the contractor declared a day unworkable. Only rain can be checked against the weather log. */
+export const UNWORKABLE_REASONS = { RAIN: 'Rain', HEAT: 'Heat index' };
+
+/** UnworkableDays.declaredDays: a declaration's days as { date (yyyy-MM-dd), reason }, sorted, each date once; none when unreadable. */
+export function declaredDays(rec) {
+  let v;
+  try { v = JSON.parse(rec?.declaredDaysJson || '[]'); } catch { return []; }
+  if (!Array.isArray(v)) return [];
+  const by = new Map();
+  for (const d of v) if (typeof d?.date === 'string' && isoDay(d.date) != null && UNWORKABLE_REASONS[d.reason] && !by.has(d.date)) by.set(d.date, { date: d.date, reason: d.reason });
+  return [...by.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/**
+ * UnworkableDays.plannedOn: the work (% of the project) the approved bar chart plans for `date`, by item: each item's
+ * planned work to the end of that day less the day before, as planOn counts it (suspensions stop it). Null without a
+ * chart or start date.
+ */
+export function plannedWorkOn(project, docs, date) {
+  const today = planOn(project, docs, date), t = isoDay(date);
+  if (!today || t == null) return null;
+  const before = planOn(project, docs, new Date(t - DAY).toISOString().slice(0, 10));
+  // shortcut: on the day a revised chart takes effect an item's work is its jump between the two versions, never below 0.
+  const items = Object.fromEntries(Object.entries(today.itemPcts).map(([n, p]) => [n, Math.max(0, p - (before?.itemPcts[n] ?? 0))]));
+  return { total: Object.values(items).reduce((a, b) => a + b, 0), items };
+}
+
+/**
+ * UnworkableDays.month: `month`'s ("yyyy-MM") logged weather (each date's first log) against the contractor's
+ * `declaration` (an unworkable_declarations record or null). Each of log (unworkable in the weather log), declared,
+ * notDeclared (unworkable, not declared) and disputed (declared, not unworkable in the log or not logged) is
+ * { dates, days, pct: their planned work (% of the project, null without a bar chart), time: % of the contract time
+ * (the duration plus approved extensions, null without one) }. `items` is the not-declared planned work by item;
+ * `note` says what to notice (null when nothing was unworkable or declared) and `flag` whether it needs attention.
+ */
+export function unworkableMonth({ project, docs, weather, declaration, month }) {
+  const byDay = new Map();
+  for (const w of weather) { const d = String(w.date || '').trim(); if (d.startsWith(`${month}-`) && isoDay(d) != null && !byDay.has(d)) byDay.set(d, w); }
+  const log = [...byDay].filter(([, w]) => isUnworkable(w)).map(([d]) => d).sort();
+  const days = declaredDays(declaration).filter(d => d.date.startsWith(`${month}-`));
+  const declared = days.map(d => d.date), rain = days.filter(d => d.reason === 'RAIN').map(d => d.date), heat = days.filter(d => d.reason === 'HEAT').map(d => d.date);
+  // A heat index day is not in the weather log, so only a rain day the log calls workable is disputed.
+  const notDeclared = log.filter(d => !declared.includes(d)), disputed = rain.filter(d => !log.includes(d));
+  const planned = new Map([...log, ...declared].map(d => [d, plannedWorkOn(project, docs, d)]));
+  const chart = [...planned.values()].every(Boolean) && planOn(project, docs, `${month}-01`) != null;
+  const duration = (Number(project.contractDurationDays) || 0) + addedDays(docs);
+  const row = dates => ({ dates, days: dates.length, pct: chart ? dates.reduce((t, d) => t + planned.get(d).total, 0) : null, time: duration > 0 ? dates.length / duration * 100 : null });
+  const items = chart ? Object.entries(notDeclared.reduce((by, d) => { for (const [n, p] of Object.entries(planned.get(d).items)) by[n] = (by[n] ?? 0) + p; return by; }, {}))
+    .map(([name, pct]) => ({ name, pct })).filter(i => i.pct > 0) : [];
+  const r = { logged: byDay.size, log: row(log), declared: row(declared), rain: row(rain), heat: row(heat), notDeclared: row(notDeclared), disputed: row(disputed), items, duration };
+  const carrying = x => (x.pct == null ? '' : `, carrying ${pct2(x.pct)} of planned work`);
+  const name = monthLabel(month);
+  let note = null;
+  if (!declared.length && log.length) note = `The contractor declared no unworkable days for ${name}, although the weather log shows ${log.length} (${dayList(log)})${carrying(r.log)}.`;
+  else if (declared.length) {
+    const why = rain.length && heat.length ? ` (${rain.length} for rain, ${heat.length} for heat index)` : heat.length ? ' for heat index' : '';
+    note = `The contractor declared ${declared.length} unworkable day${declared.length === 1 ? '' : 's'} for ${name}${why}.`
+      + (notDeclared.length ? ` Unworkable in the weather log but not declared: ${dayList(notDeclared)}${carrying(r.notDeclared)}.` : '')
+      + (disputed.length ? ` Declared for rain but not unworkable in the weather log: ${dayList(disputed)}.` : '')
+      + (heat.length ? ` The weather log does not record the heat index, so ${dayList(heat)} cannot be checked against it.` : '')
+      + (notDeclared.length || disputed.length || !rain.length ? '' : ' The rain days match the weather log.');
+  }
+  return { ...r, note, flag: Boolean(notDeclared.length || disputed.length) };
+}
+
+/** A new unworkable_declarations record: the UnworkableDeclaration row. */
+export const newDeclarationRecord = (ids, f) => newRecord(ids, 'unworkable_declarations', declarationFields(f));
+/** The record's fields from the form (`days`: { date, reason }; `notice`: how the contractor said so, a letter or a text, may be blank). */
+export const declarationFields = f => ({ month: f.month, declaredDaysJson: JSON.stringify(f.days.map(d => ({ date: d.date, reason: d.reason }))), notice: f.notice });
+/** "Nov 3 (rain), Nov 9 (heat index)". */
+const declaredList = days => days.map(d => `${dayList([d.date])} (${UNWORKABLE_REASONS[d.reason].toLowerCase()})`).join(', ');
+
+/** UnworkableDays.audit, ProjectViewModel.saveUnworkableDeclaration's entry: the old days are blank when they did not change. */
+export function declarationAudit(f, old) {
+  const now = f.days.length ? declaredList(f.days) : 'none', was = old ? (declaredList(declaredDays(old)) || 'none') : '';
+  return { actionType: 'Unworkable Days', details: `Contractor's declared unworkable days for ${monthLabel(f.month)}: ${now}${f.notice ? `. Notice: ${f.notice}` : ''}`, oldValue: was === now ? '' : was, newValue: now };
+}
+
 /** UserRole.hasPermission(VIEW_AUDIT_LOGS): every role except the two viewer roles. */
 export const canViewAuditLogs = claims => ['SUPER_ADMIN', 'ENGINEER_ADMIN', 'FIELD_ENGINEER'].includes(claims.role);
 
@@ -1377,7 +1474,7 @@ export function editedRecord(stored, changes, { uid, now, assignedUids }) {
  */
 export const PAGE_TYPES = ['weekly_reports', 'monthly_reports', 'pending_documents', 'project_issues', 'project_payments',
   'sdp_plans', 'sdp_lots', 'sdp_roads', 'sdp_lot_progress', 'sdp_lot_inspections', 'developer_requests', 'contractor_letters',
-  'project_abstracts'];
+  'project_abstracts', 'unworkable_declarations'];
 
 /** A new audit_logs record (AuditLog synced by RecordSync), with "Website" as the device. */
 export function auditRecord({ uuid, projectUuid, assignedUids, uid, now, user, actionType, details, oldValue = '', newValue = '' }) {

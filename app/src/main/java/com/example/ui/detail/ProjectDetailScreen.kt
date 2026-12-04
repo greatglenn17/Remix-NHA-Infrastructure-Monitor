@@ -73,6 +73,7 @@ fun ProjectDetailScreen(
     val developerRequests by viewModel.developerRequests.collectAsState()
     val contractorLetters by viewModel.contractorLetters.collectAsState()
     val projectAbstracts by viewModel.projectAbstracts.collectAsState()
+    val unworkableDeclarations by viewModel.unworkableDeclarations.collectAsState()
     val weeklyReports by viewModel.weeklyReports.collectAsState()
     val monthlyReports by viewModel.monthlyReports.collectAsState()
     val projectIssues by viewModel.projectIssues.collectAsState()
@@ -422,7 +423,11 @@ fun ProjectDetailScreen(
                                 )
                                 "Weather" -> WeatherChartTab(
                                     dailyWeatherLogs = dailyWeatherLogs,
-                                    weeklyReports = weeklyReports
+                                    weeklyReports = weeklyReports,
+                                    project = project,
+                                    documents = pendingDocuments,
+                                    declarations = unworkableDeclarations,
+                                    onSaveDeclaration = if (currentUser.role.hasPermission(Permission.EDIT_REPORT)) { month, days, notice -> viewModel.saveUnworkableDeclaration(project.id, month, days, notice) } else null
                                 )
                                 "Issues" -> IssuesTab(
                                     issues = projectIssues,

@@ -264,7 +264,8 @@ object BlueBookForms {
     /**
      * The monthly form for [month] ("July 2026"), as the Monthly tab shows it: progress from the
      * month's last weekly report, payments up to month end, issues dated in the month, and
-     * workable days counted from the weather logs. [saved] supplies recommendations and sign-offs.
+     * workable days counted from the weather logs, with the days the contractor declared ([declarations]) and the bar
+     * chart's planned work on the unworkable ones. [saved] supplies recommendations and sign-offs.
      */
     fun monthlyReport(
         project: Project,
@@ -278,7 +279,8 @@ object BlueBookForms {
         weather: List<DailyHourlyWeather>,
         saved: MonthlyReport?,
         signatories: Signatories,
-        banner: String = ""
+        banner: String = "",
+        declarations: List<com.example.data.model.UnworkableDeclaration> = emptyList()
     ): String {
         val b = StringBuilder()
         b.append(header("For the Month of ${esc(month.format(MONTH))}"))
@@ -321,16 +323,22 @@ object BlueBookForms {
         }
         b.append("</table>")
 
-        b.append("<table><tr><th colspan='4' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th></tr>")
+        b.append("<table><tr><th colspan='6' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>DECLARED BY CONTRACTOR</th><th>% OF PLANNED WORK</th></tr>")
         // Only months with weather logged, numbered by contract month when the start date is known.
         val logged = workableDays(weather).filterKeys { it <= month }.toSortedMap()
         val first = start?.let { YearMonth.from(it) }
-        if (logged.isEmpty()) b.append("<tr><td colspan='4' class='empty'>No weather logged yet.</td></tr>")
+        // Each month's days the contractor declared and the bar chart's planned work on its unworkable days; the remark is this month's note.
+        val ud = (logged.keys + month).associateWith { UnworkableDays.month(project, documents, weather, UnworkableDays.declarationOf(declarations, it), it) }
+        if (logged.isEmpty()) b.append("<tr><td colspan='6' class='empty'>No weather logged yet.</td></tr>")
         logged.entries.forEachIndexed { i, (m, days) ->
             val no = first?.let { (ChronoUnit.MONTHS.between(it, m) + 1).toInt() } ?: (i + 1)
-            b.append("<tr><td class='c'>$no</td><td>${esc(m.format(MONTH))}</td><td class='n'>${days.first}</td><td class='n'>${days.second}</td></tr>")
+            val u = ud.getValue(m)
+            b.append("<tr><td class='c'>$no</td><td>${esc(m.format(MONTH))}</td><td class='n'>${days.first}</td><td class='n'>${days.second}</td><td class='n'>${u.declared.days}</td><td class='n'>${u.log.pct?.let(::pct).orEmpty()}</td></tr>")
         }
-        b.append("<tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${logged.values.sumOf { it.first }}</td><td class='n'>${logged.values.sumOf { it.second }}</td></tr></table>")
+        val pcts = logged.keys.mapNotNull { ud.getValue(it).log.pct }
+        b.append("<tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${logged.values.sumOf { it.first }}</td><td class='n'>${logged.values.sumOf { it.second }}</td><td class='n'>${logged.keys.sumOf { ud.getValue(it).declared.days }}</td><td class='n'>${if (pcts.isEmpty()) "" else pct(pcts.sum())}</td></tr>")
+        ud.getValue(month).note?.let { b.append("<tr><td colspan='6' class='remark'>Remark: ${esc(it)}</td></tr>") }
+        b.append("</table>")
 
         b.append("<table><tr><th colspan='3' class='sec'>VI. STATUS OF SUBMISSION OF DOCUMENTARY REQUIREMENTS</th></tr><tr><th>DOCUMENT</th><th>STATUS</th><th>REMARKS</th></tr>")
         numbered(maxOf(5, documents.size)) { i -> documents.getOrNull(i).let { listOf(it?.documentName, it?.status, it?.remarks) } }.let(b::append)
@@ -385,7 +393,7 @@ object BlueBookForms {
     }
 
     /** [workableDays]'s rule for one day: more than 4 of its 8 AM–4 PM hours Rainy or Stormy. */
-    private fun unworkable(log: DailyHourlyWeather): Boolean {
+    internal fun unworkable(log: DailyHourlyWeather): Boolean {
         val hours = log.hourlyConditionsCsv.split(",")
         return (8..16).count { h -> runCatching { !WeatherCondition.valueOf(hours[h].trim()).isWorkable }.getOrDefault(false) } > 4
     }
@@ -1037,6 +1045,7 @@ object BlueBookForms {
         td.day { font-weight: bold; width: 18%; }
         /* Room to write a few lines; typed recommendations make it taller. Short, so the sign-offs fit under section VII. */
         td.rec { height: 10mm; }
+        td.remark { font-style: italic; height: auto; }
         td.empty { text-align: center; color: #555; }
         tr.tot { break-before: avoid; }
         tr.tot td { font-weight: bold; }

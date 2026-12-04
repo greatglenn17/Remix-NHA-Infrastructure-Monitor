@@ -40,6 +40,7 @@ class ThemeGuardTest {
             "ui/detail/tabs/PaymentDialogs.kt",
             "ui/detail/tabs/PhotoGalleryTab.kt",
             "ui/detail/tabs/SubdivisionPlanTab.kt",
+            "ui/detail/tabs/UnworkableDaysCard.kt",
             "ui/detail/tabs/WeatherChartTab.kt",
             "ui/detail/tabs/WeeklyReportsTab.kt",
             "ui/dialogs/AddIssueDialog.kt",

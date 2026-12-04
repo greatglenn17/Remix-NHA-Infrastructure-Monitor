@@ -231,3 +231,33 @@ data class ProjectAbstract(
     val revision: Long = 1,
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+/**
+ * The unworkable days the contractor declared for one month, by letter or only by telling the engineer, each for rain
+ * or for heat index (see util/UnworkableDays). One per project and month; saving again edits it.
+ */
+@Entity(
+    tableName = "unworkable_declarations",
+    foreignKeys = [
+        ForeignKey(
+            entity = Project::class,
+            parentColumns = ["id"],
+            childColumns = ["projectId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["projectId"]), Index(value = ["uuid"])]
+)
+data class UnworkableDeclaration(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val month: String, // yyyy-MM
+    // [{"date":"yyyy-MM-dd","reason":"RAIN"|"HEAT"}], as UnworkableDays.daysJson writes them.
+    val declaredDaysJson: String = "[]",
+    // How the contractor told the engineer: a letter, a text; may be blank.
+    val notice: String = "",
+    // Cross-device sync identity and version; see RecordSyncSchema.
+    val uuid: String = UUID.randomUUID().toString(),
+    val revision: Long = 1,
+    val updatedAt: Long = System.currentTimeMillis()
+)

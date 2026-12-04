@@ -822,6 +822,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bb td.day { font-weight: bold; width: 18%; }
 /* Room to write a few lines; typed recommendations make it taller. Short, so the sign-offs fit under section VII. */
 .bb td.rec { height: 10mm; }
+.bb td.remark { font-style: italic; height: auto; }
 .bb td.empty { display: table-cell; text-align: center; color: #555; }
 .bb tr.tot { break-before: avoid; }
 .bb tr.tot td { font-weight: bold; }
@@ -1188,6 +1189,30 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .wx-day svg [stroke='#888'] { stroke: var(--outline); }
 .wx-day svg text { fill: var(--text-2); font-size: 10px; } /* viewBox units (0 0 100 100): 12px on screen at the narrowest clock's 120px drawing */
 .wx-day svg text[font-weight='bold'] { fill: var(--text); font-size: 12px; font-weight: 600; }
+.wx-dec { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; color: var(--link); }
+/* The month's unworkable days: the weather log against the contractor's declaration. */
+.ud { margin: 12px 0; padding: 0 12px 12px; border: 1px solid var(--outline); border-radius: 10px; }
+.ud .alert { margin: 0 0 12px; display: block; }
+.ud-pair { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; }
+.ud-pair > .scroll { flex: 1 1 380px; }
+.ud-sum tbody th { text-align: left; font-weight: 400; }
+.ud-sum tr.ud-flag th, .ud-sum tr.ud-flag td { color: var(--watch-text); background: var(--watch-c); font-weight: 600; }
+.ud-sum tr.tot th, .ud-sum tr.tot td { font-weight: 600; }
+.ud-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; margin: 12px 0 4px; }
+.ud-tools .field { flex: 0 1 360px; }
+.ud-days { font-size: 12px; white-space: nowrap; }
+.ud-days th, .ud-days td { padding: 4px 2px; text-align: center; min-width: 34px; }
+.ud-days tbody th { text-align: left; padding: 4px 8px; min-width: 150px; font-weight: 600; position: sticky; left: 0; background: var(--surface-solid); }
+.ud-days td.bad { font-weight: 600; }
+.ud-days td.nd { background: var(--watch-c); color: var(--watch-text); font-weight: 600; }
+.ud-days td.dis { background: var(--behind-c); color: var(--behind-text); font-weight: 600; }
+.ud-days tr.dec button { width: 28px; height: 28px; padding: 0; font: 600 11px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--outline); border-radius: 6px; cursor: pointer; }
+.ud-days tr.dec button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.ud-days tr.pct td { font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+.ud-key { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.ud-key span { display: inline-flex; align-items: center; gap: 6px; }
+.ud-key i { width: 12px; height: 12px; border-radius: 3px; }
+.ud-key .k-nd { background: var(--watch); } .ud-key .k-dis { background: var(--behind); }
 .wx-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: center; margin: 8px 0; font-size: 12px; font-weight: 600; }
 .wx-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .wx-legend i { width: 12px; height: 12px; border-radius: 3px; }

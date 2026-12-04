@@ -135,6 +135,15 @@ interface ProjectDao {
     @Query("DELETE FROM project_abstracts WHERE id = :id")
     suspend fun deleteProjectAbstract(id: Long)
 
+    @Query("SELECT * FROM unworkable_declarations WHERE projectId = :projectId ORDER BY month DESC, updatedAt DESC")
+    fun getUnworkableDeclarationsForProject(projectId: Long): Flow<List<UnworkableDeclaration>>
+
+    @Insert
+    suspend fun insertUnworkableDeclaration(record: UnworkableDeclaration)
+
+    @Update
+    suspend fun updateUnworkableDeclaration(record: UnworkableDeclaration)
+
     // By billing date, as the website lists them and as netBillings works out balances, so the balances run down the list.
     // Same date: by uuid, which an edit never changes, so an edited billing keeps its place.
     // A community facility's advance payment is not work billed: it is left out here and read with getAdvancePayments.

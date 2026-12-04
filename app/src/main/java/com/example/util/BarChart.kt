@@ -282,6 +282,9 @@ object BarChart {
         /** Each item's planned accomplishment (% of the item, 2 decimals). */
         val itemTargets: Map<String, Double>
             get() = version.items.zip(itemDays).associate { (item, d) -> item.name to Math.round(item.plannedShare(d) * 10000) / 100.0 }
+        /** Each item's planned work so far as % of the whole project, unrounded ([plannedPct] is their sum). */
+        val itemPcts: Map<String, Double>
+            get() = version.items.zip(itemDays).associate { (item, d) -> item.name to if (version.total <= 0) 0.0 else item.amount * item.plannedShare(d) / version.total * 100 }
     }
 
     /** The plan on [date]; null without a chart or start date. */
