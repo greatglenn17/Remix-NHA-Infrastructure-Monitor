@@ -498,22 +498,22 @@ is read only.
 - **Delete request** and **Delete letter**, in those forms, ask first, then mark the record `isDeleted` (one revision up)
   as a phone's delete is uploaded, with the app's audit entry for that deletion.
 - **Weather is in the weekly report form** (`weatherPad`), as on the phone, and saved with the report's `_weather`
-  rows in the one Save; the Weather tab shows it, and takes only the contractor's declared unworkable days (below). A new report saves all 7 days, Fair unless painted. An edit
+  rows in the one Save; the Weather tab shows it, and takes only the contractor's declared unworkable days (below), which do not depend on it. A new report saves all 7 days, Fair unless painted. An edit
   rewrites only the days painted, with the app's "Modified report and weather" audit entry; the other stored days
   stay exactly as they were. A day with no log shows as Fair in the form, so painting it (a preset, Whole day or an
   hour, Fair included) counts as a change and saves it. Weather painted follows its date when the week is changed.
-- **Unworkable days** (Weather, Monthly view; `unworkableBlock`, the phone's UnworkableDaysCard): the month's days
-  the weather log calls unworkable (more than 4 of the 8 AM–4 PM hours Rainy or Stormy, `L.isUnworkable`) against
-  the days the contractor declared, by letter or only by telling the engineer, each for **rain** or **heat index**.
-  Each day's planned work is the approved bar chart's, as `planOn` counts it (`L.plannedWorkOn`): that day's
-  cumulative % less the day before's, by item. `L.unworkableMonth` gives the summary, the planned work on the days not
-  declared by item, and the note ("The contractor declared no unworkable days for …"). Only rain days are checked
-  against the log; heat index days are counted but never disputed, since the log has no heat index. Writers click a
-  day to cycle it rain (✓), heat index (HI), none, say how the contractor told them, and Save: one
+- **Unworkable days** (Weather, Monthly view; `unworkableBlock`, the phone's UnworkableDaysCard): a day is unworkable
+  only when the contractor declared it, by letter or only by telling the engineer, for **rain** or **heat index**;
+  the weather log is not used for it. Each declared day's planned work is the approved bar chart's, as `planOn`
+  counts it (`L.plannedWorkOn`): that day's cumulative % less the day before's, by item. `L.unworkableMonth` gives
+  the summary, the planned work by item, the month's contract days less the declared ones (workable) and the note
+  ("The contractor declared no unworkable days for …", or which days, carrying what % of planned work). Writers
+  click a day to cycle it rain (✓), heat index (HI), none, say how the contractor told them, and Save: one
   `unworkable_declarations` record a month (`L.newDeclarationRecord`): `month` (yyyy-MM), `declaredDaysJson`
   ([{ date, reason: RAIN | HEAT }]) and `notice`; saving again edits it (`saveEdits`). The audit entry is
-  "Unworkable Days" (`L.declarationAudit`). The monthly report's section V adds DECLARED BY CONTRACTOR and % OF
-  PLANNED WORK (on the log's unworkable days) and the month's note as a remark.
+  "Unworkable Days" (`L.declarationAudit`). The monthly report's section V lists every contract month to the
+  report's: workable days (its contract days not declared), unworkable days (declared), % OF PLANNED WORK on them,
+  and the month's note as a remark.
 - **Sidebar** (`drawSide`, drawn by `route` and again when the open project's name loads): from 768px wide the
   window has a sidebar under the header with **All projects**, the open project's six sections under its name, its
   **Audit log** (for those who may read it; the address is still `#/p/<id>/documents/audit-log`, and the Documents chip

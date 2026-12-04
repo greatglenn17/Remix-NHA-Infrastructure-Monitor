@@ -228,8 +228,8 @@ await record(rid(20), 'developer_requests', A, [engineer], { requestType: 'Time 
   dateReceived: '2026-11-02', datePackaged: '', requestFileUrl: requestScan });
 await record(rid(21), 'developer_requests', A, [engineer], { requestType: 'Variation Order', details: '', dateRequested: '2026-07-01',
   dateReceived: '2026-07-03', datePackaged: '2026-07-20', requestFileUrl: '' });
-// November's unworkable days as the contractor declared them: Nov 3 for rain (the log agrees), Nov 5 for heat index (not
-// in the log). October has none, so its Weather view says the contractor declared none although the log shows Oct 27.
+// November's unworkable days as the contractor declared them: Nov 3 for rain, Nov 5 for heat index. October has none,
+// so its Weather view and monthly report say the contractor declared none.
 await record(rid(22), 'unworkable_declarations', A, [engineer], { month: '2026-11', notice: 'Text to the PE, Nov 5',
   declaredDaysJson: JSON.stringify([{ date: '2026-11-03', reason: 'RAIN' }, { date: '2026-11-05', reason: 'HEAT' }]) });
 // Actual Accomplishment: one uploaded abstract (made-up figures) in the week of the latest report. Its overall is the

@@ -1,6 +1,5 @@
 package com.example
 
-import com.example.data.model.DailyHourlyWeather
 import com.example.data.model.Project
 import com.example.data.model.UnworkableDeclaration
 import com.example.util.BarChart
@@ -21,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** The same project, logs and figures as web/logic.test.mjs's unworkable days tests, so both say the same. */
+/** The same project and figures as web/logic.test.mjs's unworkable days tests, so both say the same. */
 @RunWith(RobolectricTestRunner::class)
 class UnworkableDaysTest {
 
@@ -35,23 +34,9 @@ class UnworkableDaysTest {
     )
     private val november = YearMonth.of(2026, 11)
 
-    /** A day's 24 hours, [bad] of its 8 AM–4 PM hours as [kind], the rest Fair. */
-    private fun log(date: String, bad: Int, kind: String = "RAINY") =
-        DailyHourlyWeather(projectId = 1, date = date, dayOfWeek = "", hourlyConditionsCsv = (0 until 24).joinToString(",") { if (it >= 8 && it < 8 + bad) kind else "FAIR" })
-
-    // A second Nov 3 log and an October day do not count.
-    private val weather = listOf(log("2026-11-03", 6), log("2026-11-05", 4, "RAIN_SHOWERS"), log("2026-11-12", 5, "STORMY"), log("2026-11-20", 4), log("2026-11-03", 0), log("2026-10-30", 9))
-
     private fun declared(vararg days: Day) = UnworkableDeclaration(projectId = 1, month = "2026-11", declaredDaysJson = UnworkableDays.daysJson(days.toList()))
     private fun rain(d: String) = Day(LocalDate.parse(d), Reason.RAIN)
     private fun near(expected: Double, actual: Double?) = assertEquals(expected, actual!!, 1e-9)
-
-    @Test
-    fun unworkable_isMoreThanFourRainyOrStormyWorkHours() {
-        assertTrue(BlueBookForms.unworkable(log("2026-11-03", 5)))
-        assertFalse(BlueBookForms.unworkable(log("2026-11-03", 4)))
-        assertFalse(BlueBookForms.unworkable(log("2026-11-03", 9, "RAIN_SHOWERS")))
-    }
 
     @Test
     fun plannedOn_isTheChartsWorkForThatDay_byItem() {
@@ -64,28 +49,30 @@ class UnworkableDaysTest {
     }
 
     @Test
-    fun month_setsTheWeatherLogAgainstTheDeclaration_inTheWebsitesWords() {
-        val m = UnworkableDays.month(project, emptyList(), weather, declared(rain("2026-11-12"), rain("2026-11-05"), rain("2026-12-01")), november)
-        assertEquals(4, m.logged)
-        assertEquals(listOf("2026-11-03", "2026-11-12"), m.log.dates.map { it.toString() })
-        assertEquals(listOf("2026-11-05", "2026-11-12"), m.declared.dates.map { it.toString() })
-        assertEquals(listOf("2026-11-03"), m.notDeclared.dates.map { it.toString() })
-        assertEquals(listOf("2026-11-05"), m.disputed.dates.map { it.toString() })
-        near(8.0, m.log.pct); near(6.0, m.notDeclared.pct); near(8.0, m.declared.pct); near(2.0, m.log.time)
-        assertEquals(listOf("A", "B"), m.items.map { it.first }); near(2.0, m.items[0].second); near(4.0, m.items[1].second)
-        assertTrue(m.flag)
-        assertEquals("The contractor declared 2 unworkable days for November 2026. Unworkable in the weather log but not declared: Nov 3, carrying 6.00% of planned work. Declared for rain but not unworkable in the weather log: Nov 5.", m.note)
+    fun month_countsOnlyTheDeclaredDays_inTheWebsitesWords() {
+        val m = UnworkableDays.month(project, emptyList(), declared(rain("2026-11-12"), rain("2026-11-03"), Day(LocalDate.of(2026, 11, 20), Reason.HEAT), rain("2026-12-01")), november)
+        assertEquals(listOf("2026-11-03", "2026-11-12", "2026-11-20"), m.declared.dates.map { it.toString() }) // December's date is another month's
+        assertEquals(2, m.rain.days); assertEquals(1, m.heat.days)
+        near(10.0, m.declared.pct); near(8.0, m.rain.pct); near(2.0, m.heat.pct); near(3.0, m.declared.time)
+        assertEquals(listOf("A", "B"), m.items.map { it.first }); near(6.0, m.items[0].second); near(4.0, m.items[1].second)
+        assertEquals(30, m.contractDays); assertEquals(27, m.workable)
+        assertEquals("The contractor declared 3 unworkable days for November 2026: Nov 3 (rain), Nov 12 (rain), Nov 20 (heat index), carrying 10.00% of planned work.", m.note)
 
-        val hot = UnworkableDays.month(project, emptyList(), weather, declared(rain("2026-11-03"), rain("2026-11-12"), Day(LocalDate.of(2026, 11, 20), Reason.HEAT)), november)
-        assertEquals(emptyList<LocalDate>(), hot.disputed.dates); assertEquals(3, hot.declared.days); assertFalse(hot.flag)
-        assertEquals("The contractor declared 3 unworkable days for November 2026 (2 for rain, 1 for heat index). The weather log does not record the heat index, so Nov 20 cannot be checked against it. The rain days match the weather log.", hot.note)
+        val none = UnworkableDays.month(project, emptyList(), null, november)
+        assertEquals("The contractor declared no unworkable days for November 2026.", none.note)
+        assertEquals(30, none.workable)
+        val plain = UnworkableDays.month(project.copy(barChartJson = ""), emptyList(), declared(rain("2026-11-03")), november)
+        assertNull(plain.declared.pct)
+        assertEquals("The contractor declared 1 unworkable day for November 2026: Nov 3 (rain).", plain.note)
 
-        assertEquals("The contractor declared no unworkable days for November 2026, although the weather log shows 2 (Nov 3, Nov 12), carrying 8.00% of planned work.",
-            UnworkableDays.month(project, emptyList(), weather, null, november).note)
-        val plain = UnworkableDays.month(project.copy(barChartJson = ""), emptyList(), weather, null, november)
-        assertNull(plain.log.pct)
-        assertEquals("The contractor declared no unworkable days for November 2026, although the weather log shows 2 (Nov 3, Nov 12).", plain.note)
-        assertNull(UnworkableDays.month(project, emptyList(), emptyList(), null, november).note)
+        val late = project.copy(dateStarted = "2026-11-21")
+        assertEquals(10, UnworkableDays.month(late, emptyList(), null, november).contractDays)
+        assertEquals(0, UnworkableDays.month(late, emptyList(), null, YearMonth.of(2026, 10)).contractDays)
+        assertEquals(28, UnworkableDays.month(late, emptyList(), null, YearMonth.of(2027, 2)).contractDays)
+        assertEquals(0, UnworkableDays.month(late, emptyList(), null, YearMonth.of(2027, 3)).contractDays) // the 100th day is Feb 28, 2027
+        val extended = listOf(com.example.data.model.PendingDocument(projectId = 1, documentName = "Time Extension No. 1 - 30 Days", status = "Approved"))
+        assertEquals(30, UnworkableDays.month(late, extended, null, YearMonth.of(2027, 3)).contractDays)
+        assertEquals(30, UnworkableDays.month(project.copy(dateStarted = ""), emptyList(), null, november).contractDays)
     }
 
     @Test
@@ -108,14 +95,20 @@ class UnworkableDaysTest {
     }
 
     @Test
-    fun monthlyReport_sectionV_hasTheDeclaredDays_thePlannedWork_andTheRemark() {
-        val html = BlueBookForms.monthlyReport(
-            project, november, null, emptyList(), emptyList(), emptyList(), com.example.util.ContractLogs.from(project, emptyList()), emptyList(),
-            listOf(log("2026-11-03", 6), log("2026-11-12", 6)), null, com.example.util.Signatories("", "", "", "", "", ""), "",
-            listOf(declared(rain("2026-11-12")))
+    fun monthlyReport_sectionV_countsTheDeclaredDays_eachContractMonth_withTheRemark() {
+        fun print(month: YearMonth) = BlueBookForms.monthlyReport(
+            project, month, null, emptyList(), emptyList(), emptyList(), com.example.util.ContractLogs.from(project, emptyList()), emptyList(),
+            null, com.example.util.Signatories("", "", "", "", "", ""), "",
+            listOf(declared(rain("2026-11-03"), rain("2026-11-12"), Day(LocalDate.of(2026, 11, 20), Reason.HEAT)))
         )
-        assertTrue(html, html.contains("<th>DECLARED BY CONTRACTOR</th><th>% OF PLANNED WORK</th>"))
-        assertTrue(html, html.contains("<td>November 2026</td><td class='n'>0</td><td class='n'>2</td><td class='n'>1</td><td class='n'>8.00%</td>"))
-        assertTrue(html, html.contains("Remark: The contractor declared 1 unworkable day for November 2026. Unworkable in the weather log but not declared: Nov 3, carrying 6.00% of planned work."))
+        val nov = print(november)
+        assertTrue(nov, nov.contains("<th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>% OF PLANNED WORK</th></tr>"))
+        assertFalse(nov.contains("DECLARED BY CONTRACTOR"))
+        assertTrue(nov, nov.contains("<td class='c'>1</td><td>November 2026</td><td class='n'>27</td><td class='n'>3</td><td class='n'>10.00%</td>"))
+        assertTrue(nov.contains("Remark: The contractor declared 3 unworkable days for November 2026: Nov 3 (rain), Nov 12 (rain), Nov 20 (heat index), carrying 10.00% of planned work."))
+        val dec = print(YearMonth.of(2026, 12))
+        assertTrue(dec, dec.contains("<td class='c'>2</td><td>December 2026</td><td class='n'>31</td><td class='n'>0</td><td class='n'>0.00%</td>"))
+        assertTrue(dec.contains("<td colspan='2'>GRAND TOTAL</td><td class='n'>58</td><td class='n'>3</td><td class='n'>10.00%</td>"))
+        assertTrue(dec.contains("Remark: The contractor declared no unworkable days for December 2026."))
     }
 }

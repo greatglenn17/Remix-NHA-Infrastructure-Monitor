@@ -107,15 +107,6 @@ class BlueBookFormsTest {
     }
 
     @Test
-    fun aDayIsUnworkable_whenMostWorkingHoursAreRainy() {
-        val counts = BlueBookForms.workableDays(
-            listOf(day("2026-07-01", hours(5)), day("2026-07-02", hours(4)), day("2026-08-01", hours(9)))
-        )
-        assertEquals(1 to 1, counts[YearMonth.of(2026, 7)])
-        assertEquals(0 to 1, counts[YearMonth.of(2026, 8)])
-    }
-
-    @Test
     fun profile_isA4AndEscapesText() {
         val html = BlueBookForms.projectProfile(project, ContractLogs.from(project, docs), Preparer("Glenn C. Aprovechado", "Principal Engineer C", "Bulacan District Office"), LocalDate.of(2026, 5, 31))
         assertTrue(html.contains("size: A4; margin: 12mm"))
@@ -172,15 +163,15 @@ class BlueBookFormsTest {
             project, YearMonth.of(2019, 3), null, emptyList(), listOf(billing),
             listOf(issue("Office", "Implementing Office"), issue("Contractor", "Contractor/Developer"), issue("Old", "")),
             ContractLogs.from(project, docs), emptyList(),
-            listOf(day("2019-01-05", hours(5)), day("2019-03-01", hours(0)), day("2019-03-02", hours(9)), day("2019-04-01", hours(9))),
             null, Signatories("", "", "", "", "", "")
         )
-        // October 2018 start: January is contract month 4, March month 6; February and April are left out.
-        assertTrue(html.contains("<tr><td class='c'>4</td><td>January 2019</td><td class='n'>0</td><td class='n'>1</td><td class='n'>0</td><td class='n'></td></tr>"))
-        assertTrue(html.contains("<tr><td class='c'>6</td><td>March 2019</td><td class='n'>1</td><td class='n'>1</td><td class='n'>0</td><td class='n'></td></tr>"))
-        assertFalse(html.contains("February 2019"))
+        // October 2018 start: every contract month to March (month 6), each a full month of contract days, none declared unworkable.
+        assertTrue(html.contains("<tr><td class='c'>1</td><td>October 2018</td><td class='n'>31</td><td class='n'>0</td><td class='n'></td></tr>"))
+        assertTrue(html.contains("<tr><td class='c'>5</td><td>February 2019</td><td class='n'>28</td><td class='n'>0</td><td class='n'></td></tr>"))
+        assertTrue(html.contains("<tr><td class='c'>6</td><td>March 2019</td><td class='n'>31</td><td class='n'>0</td><td class='n'></td></tr>"))
         assertFalse(html.contains("April 2019"))
-        assertTrue(html.contains("<tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>1</td><td class='n'>2</td><td class='n'>0</td><td class='n'></td></tr>"))
+        assertTrue(html.contains("<tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>182</td><td class='n'>0</td><td class='n'></td></tr>"))
+        assertTrue(html.contains("Remark: The contractor declared no unworkable days for March 2019."))
         assertTrue(html.contains("1. Office</td><td>March 10, 2019</td><td>Act on Office</td><td></td>"))
         assertTrue(html.contains("2. Contractor</td><td>March 10, 2019</td><td></td><td>Act on Contractor</td>"))
         assertTrue(html.contains("3. Old</td><td>March 10, 2019</td><td>Act on Old</td><td></td>"))

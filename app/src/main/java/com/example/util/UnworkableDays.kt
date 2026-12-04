@@ -1,6 +1,5 @@
 package com.example.util
 
-import com.example.data.model.DailyHourlyWeather
 import com.example.data.model.PendingDocument
 import com.example.data.model.Project
 import com.example.data.model.UnworkableDeclaration
@@ -12,13 +11,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * A month's unworkable days: the weather log (more than 4 of the 8 AM–4 PM hours Rainy or Stormy) against the days the
- * contractor declared, by letter or only by telling the engineer, for rain or heat index, with the approved bar
- * chart's planned work on them. The website's unworkableMonth (web/logic.js) gives the same figures and words.
+ * A month's unworkable days: only the days the contractor declared, by letter or only by telling the engineer, for
+ * rain or heat index, with the approved bar chart's planned work on them; the weather log is not used for it. The
+ * website's unworkableMonth (web/logic.js) gives the same figures and words.
  */
 object UnworkableDays {
 
-    /** Why a day was declared. Only rain can be checked against the weather log, which has no heat index. */
+    /** Why a day was declared. */
     enum class Reason(val label: String) { RAIN("Rain"), HEAT("Heat index") }
 
     data class Day(val date: LocalDate, val reason: Reason)
@@ -32,10 +31,12 @@ object UnworkableDays {
     data class Planned(val total: Double, val items: Map<String, Double>)
 
     data class Month(
-        val logged: Int, val log: Row, val declared: Row, val rain: Row, val heat: Row, val notDeclared: Row, val disputed: Row,
-        /** The planned work on the days not declared, by item, only those above 0. */
+        val declared: Row, val rain: Row, val heat: Row,
+        /** The planned work on the declared days, by item, only those above 0. */
         val items: List<Pair<String, Double>>,
-        val duration: Int, val note: String?, val flag: Boolean
+        /** The contract duration plus approved extensions; the month's days within it (the whole month without a start date); those not declared. */
+        val duration: Int, val contractDays: Int, val workable: Int,
+        val note: String
     )
 
     private val MONTH_LABEL = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
@@ -71,47 +72,30 @@ object UnworkableDays {
         return Planned(items.values.sum(), items)
     }
 
-    fun month(project: Project, documents: List<PendingDocument>, weather: List<DailyHourlyWeather>, declaration: UnworkableDeclaration?, month: YearMonth): Month {
-        val byDay = LinkedHashMap<LocalDate, DailyHourlyWeather>()
-        for (w in weather) {
-            val d = runCatching { LocalDate.parse(w.date.trim()) }.getOrNull() ?: continue
-            if (YearMonth.from(d) == month) byDay.putIfAbsent(d, w)
-        }
-        val log = byDay.filterValues { BlueBookForms.unworkable(it) }.keys.sorted()
+    fun month(project: Project, documents: List<PendingDocument>, declaration: UnworkableDeclaration?, month: YearMonth): Month {
         val days = days(declaration?.declaredDaysJson ?: "[]").filter { YearMonth.from(it.date) == month }
         val declared = days.map { it.date }
         val rain = days.filter { it.reason == Reason.RAIN }.map { it.date }
         val heat = days.filter { it.reason == Reason.HEAT }.map { it.date }
-        // A heat index day is not in the weather log, so only a rain day the log calls workable is disputed.
-        val notDeclared = log.filter { it !in declared }
-        val disputed = rain.filter { it !in log }
-        val planned = (log + declared).associateWith { plannedOn(project, documents, it) }
-        val chart = planned.values.all { it != null } && BarChart.planOn(project, documents, month.atDay(1)) != null
+        val planned = declared.associateWith { plannedOn(project, documents, it) }
+        val chart = planned.values.all { it != null } && BarChart.planOn(project, documents, month.atEndOfMonth()) != null
         val duration = project.contractDurationDays + ProjectSchedule.addedDays(documents)
         fun row(dates: List<LocalDate>) = Row(
             dates, if (chart) dates.sumOf { planned.getValue(it)!!.total } else null,
             if (duration > 0) dates.size.toDouble() / duration * 100 else null
         )
         val items = LinkedHashMap<String, Double>()
-        if (chart) for (d in notDeclared) for ((name, p) in planned.getValue(d)!!.items) items[name] = (items[name] ?: 0.0) + p
-        val r = Month(byDay.size, row(log), row(declared), row(rain), row(heat), row(notDeclared), row(disputed),
-            items.filter { it.value > 0 }.toList(), duration, null, notDeclared.isNotEmpty() || disputed.isNotEmpty())
-        fun carrying(x: Row) = x.pct?.let { ", carrying ${pct2(it)} of planned work" }.orEmpty()
+        if (chart) for (d in declared) for ((name, p) in planned.getValue(d)!!.items) items[name] = (items[name] ?: 0.0) + p
+        val start = runCatching { LocalDate.parse(project.dateStarted.trim()) }.getOrNull()
+        val from = maxOf(month.atDay(1), start ?: month.atDay(1))
+        val to = minOf(month.atEndOfMonth(), if (start != null && duration > 0) ProjectSchedule.lastDay(start, duration) else month.atEndOfMonth())
+        val contractDays = if (to < from) 0 else (java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1).toInt()
+        val all = row(declared)
         val name = monthLabel(month)
-        val note = when {
-            declared.isEmpty() && log.isNotEmpty() ->
-                "The contractor declared no unworkable days for $name, although the weather log shows ${log.size} (${dayList(log)})${carrying(r.log)}."
-            declared.isNotEmpty() -> {
-                val why = if (rain.isNotEmpty() && heat.isNotEmpty()) " (${rain.size} for rain, ${heat.size} for heat index)" else if (heat.isNotEmpty()) " for heat index" else ""
-                "The contractor declared ${declared.size} unworkable day${if (declared.size == 1) "" else "s"} for $name$why." +
-                    (if (notDeclared.isNotEmpty()) " Unworkable in the weather log but not declared: ${dayList(notDeclared)}${carrying(r.notDeclared)}." else "") +
-                    (if (disputed.isNotEmpty()) " Declared for rain but not unworkable in the weather log: ${dayList(disputed)}." else "") +
-                    (if (heat.isNotEmpty()) " The weather log does not record the heat index, so ${dayList(heat)} cannot be checked against it." else "") +
-                    (if (notDeclared.isEmpty() && disputed.isEmpty() && rain.isNotEmpty()) " The rain days match the weather log." else "")
-            }
-            else -> null
-        }
-        return r.copy(note = note)
+        val note = if (declared.isEmpty()) "The contractor declared no unworkable days for $name."
+        else "The contractor declared ${declared.size} unworkable day${if (declared.size == 1) "" else "s"} for $name: ${declaredList(days)}" +
+            all.pct?.let { ", carrying ${pct2(it)} of planned work" }.orEmpty() + "."
+        return Month(all, row(rain), row(heat), items.filter { it.value > 0 }.toList(), duration, contractDays, maxOf(0, contractDays - declared.size), note)
     }
 
     /** "Nov 3 (rain), Nov 9 (heat index)". */
