@@ -1502,6 +1502,19 @@ const chartTabName = (st, i) => st.drafts[i].label.trim() || `Chart ${i + 1}`;
 const dayColor = (f, colors) => (f == null ? '' : f === 'work' ? WORK_GREEN : colors[f].color);
 const swatch = color => `<i class="bc-sw" style="background:${color}"></i>`;
 const colorName = x => x.name.trim() || 'New colour';
+/**
+ * A row's days as one strip, as BarChartCard draws them on the phone: a run of days alike is one stop of a gradient
+ * (the cell lines are drawn over it, style.css), so a long chart is a few dozen cells, not one a day.
+ */
+function dayStrip(fills, colors) {
+  const at = x => `${(x / fills.length * 100).toFixed(4)}%`, stops = [];
+  for (let a = 0, b; a < fills.length; a = b) {
+    for (b = a + 1; b < fills.length && fills[b] === fills[a];) b++;
+    stops.push(`${fills[a] == null ? 'transparent' : dayColor(fills[a], colors)} ${at(a)} ${at(b)}`);
+  }
+  return `linear-gradient(to right,${stops.join(',') || 'transparent 0 0'})`;
+}
+const dayCells = (fills, colors) => `<td class="bc-days" colspan="${fills.length}" style="--fill:${esc(dayStrip(fills, colors))}"></td>`;
 const chartAmount = n => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** The page's drafts (page.chart): the saved charts, or what this browser kept of an unsaved edit of them; null without a start date. */
@@ -1617,7 +1630,7 @@ function chartSheet(c, st, can) {
     ${many ? `<button type="button" class="icon-btn" data-drop-bar aria-label="Remove this bar">${icon('close', 'sm')}</button>` : ''}</div>`;
   // A suspension of every item is drawn on this row; it shows the days of no work that an item has.
   const whole = can ? `<tr data-all><th scope="row" class="bc-name">Whole project<small>Every item: suspend or add a column here</small></th><td></td><td></td><td></td>
-      ${L.suspendedFills(made, v.colors, cells).map((f, k) => `<td class="bc-cell${edge(k)}" data-cell="${k}"${f == null ? '' : ` style="background:${dayColor(f, v.colors)}"`}></td>`).join('')}</tr>` : '';
+      ${dayCells(L.suspendedFills(made, v.colors, cells), v.colors)}</tr>` : '';
   const row = (item, i) => {
     const days = made.items[i].bars.reduce((n, [a, b]) => n + b - a + 1, 0), name = made.items[i].name || 'New item';
     return `<tr data-item="${i}"><th scope="row" class="bc-name">${can && revised ? `<span class="bc-edit"><input data-bc="name:${i}" data-name placeholder="Item name" aria-label="Item name" value="${esc(item.name)}">
@@ -1625,11 +1638,11 @@ function chartSheet(c, st, can) {
       <td class="num">${can && revised ? `<input data-bc="amount:${i}" data-amount inputmode="decimal" placeholder="0.00" aria-label="Cost of ${esc(name)}" value="${item.amount || ''}">` : esc(L.formatPhp(item.amount))}</td>
       <td class="num" data-pct>${(total > 0 ? item.amount / total * 100 : 0).toFixed(3)}</td>
       <td class="num">${can ? `<button type="button" class="text-btn" data-bc="days:${i}" data-days aria-expanded="${Boolean(st.open[i])}" title="Type the bars to the day" aria-label="${days} days of ${esc(name)}: type the bars to the day">${days}</button>` : days}</td>
-      ${L.dayFills(made.items[i], v.colors, cells).map((f, k) => `<td class="bc-cell${edge(k)}" data-cell="${k}"${f == null ? '' : ` style="background:${dayColor(f, v.colors)}"`}></td>`).join('')}</tr>
+      ${dayCells(L.dayFills(made.items[i], v.colors, cells), v.colors)}</tr>
       ${can && st.open[i] ? `<tr class="bc-exact" data-item="${i}"><td colspan="${4 + cells}"><div class="bc-exact-in"><b>${esc(name)}</b>${item.bars.map((b, j) => barRow(b, i, j, item.bars.length > 1)).join('')}
         <button type="button" class="text-btn" data-bc="add-bar:${i}" data-add-bar>${icon('add_circle', 'sm')}Another bar</button></div></td></tr>` : ''}`;
   };
-  return `<table class="grid-table bc-grid${can ? ' can' : ''}" data-months="${months}">
+  return `<table class="grid-table bc-grid${can ? ' can' : ''}" data-months="${months}" style="--months:${months}">
     <thead><tr><th rowspan="2" class="bc-name">Description</th><th rowspan="2" class="num">Cost (₱)</th><th rowspan="2" class="num">%</th><th rowspan="2" class="num">Days</th>
       ${Array.from({ length: months }, (_, m) => `<th class="m" colspan="${MONTH_CELLS}">Month ${m + 1}${dated ? ` · ${short(m * MONTH_CELLS + 1)} – ${L.displayDate(date((m + 1) * MONTH_CELLS))}` : ''}</th>`).join('')}</tr>
       <tr>${Array.from({ length: cells / 5 }, (_, k) => `<th class="bc-day${edge(k * 5)}" colspan="5">${dated ? short((k + 1) * 5) : (k % 6 + 1) * 5}</th>`).join('')}</tr></thead>
@@ -1674,14 +1687,14 @@ function bindChart(c) {
       const drawn = `${fills.join()}|${hues}`;
       if (tr.dataset.drawn === drawn) return;
       tr.dataset.drawn = drawn;
-      fills.forEach((f, k) => { tr.children[4 + k].style.background = dayColor(f, v.colors); });
+      tr.children[4].style.setProperty('--fill', dayStrip(fills, v.colors));
     };
     table.querySelectorAll('tbody tr[data-item]:not(.bc-exact)').forEach((tr, i) => {
       if (!bars) {
         put(tr.querySelector('[data-pct]'), (total > 0 ? v.items[i].amount / total * 100 : 0).toFixed(3));
         put(tr.querySelector('[data-days]'), made.items[i].bars.reduce((n, [a, b]) => n + b - a + 1, 0));
       }
-      // A row whose days did not change is left alone: a chart of two years is 720 cells a row.
+      // A row whose days did not change is left alone.
       days(tr, L.dayFills(made.items[i], v.colors, months * MONTH_CELLS));
     });
     const whole = table.querySelector('tr[data-all]');
@@ -1731,21 +1744,31 @@ function bindChart(c) {
   zoomTo(st.zoom);
   document.fonts.ready.then(() => { if (el.isConnected) scrollbar(); }); // the sheet widens a little when its font arrives
 
-  // Pointing at a day shows where the project is planned to be by the end of it: the cumulative %, to the day.
-  // `at` is read before a drag paints, so a move lays the sheet out once, not twice.
-  const tipAt = (e, at = e.target.closest?.('.bc-cell')?.getBoundingClientRect()) => {
-    const td = e.target.closest?.('.bc-cell'), v = open();
-    let tip = el.querySelector('.bc-tip');
-    if (!td || !v) { if (tip) tip.hidden = true; return; }
-    if (!tip) { tip = el.appendChild(document.createElement('div')); tip.className = 'bc-tip'; }
-    const day = Number(td.dataset.cell) + 1, date = L.chartDayDate(project.dateStarted, day);
+  // The day pointed at, read from where the pointer is on its row's strip: the row (`i`, an item or 'all'), the day
+  // (`k`, from 0) and its box on the screen (`at`). It is read before a drag paints, so a move lays the sheet out once.
+  const dayAt = e => {
+    const td = e.target.closest?.('.bc-days');
+    if (!td) return null;
+    const r = td.getBoundingClientRect(), w = r.width / td.colSpan, k = Math.min(td.colSpan - 1, Math.max(0, Math.floor((e.clientX - r.left) / w)));
+    return { td, i: td.parentElement.dataset.item ?? 'all', k, at: { left: r.left + k * w, top: r.top, width: w, height: r.height } };
+  };
+  // Each move of the pointer: the day pointed at when it is another one than before (null off the days), else undefined.
+  let pointed = null;
+  const moved = e => { const hit = dayAt(e), key = hit && `${hit.i}:${hit.k}`; if (key === pointed) return undefined; pointed = key; return hit; };
+  // Pointing at a day shows where the project is planned to be by the end of it: the cumulative %, to the day; where
+  // the chart can be painted, the day is outlined too.
+  const tipAt = hit => {
+    const v = open(), made = (cls, show) => { let x = el.querySelector(`.${cls}`); if (!x && show) { x = el.appendChild(document.createElement('div')); x.className = cls; } if (x) x.hidden = !show; return x; };
+    const tip = made('bc-tip', Boolean(hit && v)), mark = made('bc-at', Boolean(hit && v && can));
+    if (!hit || !v) return;
+    const day = hit.k + 1, date = L.chartDayDate(project.dateStarted, day), { at } = hit;
     tip.textContent = `${date ? `${L.displayDate(date)} · ` : ''}Month ${Math.ceil(day / MONTH_CELLS)}, day ${(day - 1) % MONTH_CELLS + 1} · Project at ${L.chartPctOn(L.draftVersion(v), day).toFixed(2)}%`;
-    tip.hidden = false;
     tip.style.left = `${at.left + at.width / 2}px`;
     tip.style.top = `${at.top}px`;
+    if (mark) Object.assign(mark.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
   };
-  const untip = () => { const tip = el.querySelector('.bc-tip'); if (tip) tip.hidden = true; };
-  el.onmouseover = tipAt;
+  const untip = () => { pointed = null; tipAt(null); };
+  el.onmousemove = e => { const hit = moved(e); if (hit !== undefined) tipAt(hit); };
   el.onmouseleave = untip;
 
   el.onclick = async e => {
@@ -1800,10 +1823,10 @@ function bindChart(c) {
   // paints again from the items as they were when the button went down, so dragging back gives the days back.
   // mousedown, not click: a touch sends it only for a tap, so scrolling the sheet with a finger paints nothing.
   let paint = null;
-  const paintAt = e => {
-    const td = e.target.closest?.('.bc-cell'), i = td && (td.parentElement.dataset.item ?? 'all'), v = open();
-    if (!td || (paint && paint.i !== i)) return;
-    const day = Number(td.dataset.cell) + 1;
+  const paintAt = hit => {
+    const v = open();
+    if (!hit || (paint && paint.i !== hit.i)) return;
+    const { i } = hit, day = hit.k + 1;
     if (!paint) {
       const made = L.draftVersion(v), had = (i === 'all' ? L.suspendedFills(made, v.colors, day) : L.dayFills(made.items[i], v.colors, day))[day - 1];
       const idle = k => v.colors[k]?.work === false, erase = st.tool === 'erase' || had === st.tool;
@@ -1821,9 +1844,9 @@ function bindChart(c) {
   // day later), or taken out where nothing works on it. On the Whole project row that is every item; on an item's row, that
   // item only. One at a time, so the columns are counted by hand.
   const undoable = items => { st.undo = [...st.undo.slice(-49), { items, months: st.months }]; el.querySelector('[data-undo]').disabled = false; };
-  const columnAt = td => {
-    const v = open(), day = Number(td.dataset.cell) + 1, was = v.items, at = `month ${Math.ceil(day / MONTH_CELLS)} day ${(day - 1) % MONTH_CELLS + 1}`;
-    const i = td.parentElement.dataset.item, who = i == null ? 'every item' : was[i].name || 'this item';
+  const columnAt = hit => {
+    const v = open(), day = hit.k + 1, was = v.items, at = `month ${Math.ceil(day / MONTH_CELLS)} day ${(day - 1) % MONTH_CELLS + 1}`;
+    const i = hit.td.parentElement.dataset.item, who = i == null ? 'every item' : was[i].name || 'this item';
     const mine = (_, j) => i == null || j === Number(i), each = tool => was.map((x, j) => (mine(x, j) ? L.suspendDays([x], day, day, tool)[0] : x));
     if (st.tool === 'column') {
       v.items = each(null);
@@ -1836,12 +1859,12 @@ function bindChart(c) {
   };
   el.onmousedown = e => {
     paint = null;
-    const td = e.button === 0 && e.target.closest('.bc-cell');
-    if (!td) return;
+    const hit = e.button === 0 && dayAt(e);
+    if (!hit) return;
     e.preventDefault();
-    if (st.tool === 'column' || st.tool === 'uncolumn') columnAt(td); else { paintAt(e); if (paint) undoable(paint.items); }
+    if (st.tool === 'column' || st.tool === 'uncolumn') columnAt(hit); else { paintAt(hit); if (paint) undoable(paint.items); }
   };
-  el.onmouseover = e => { const at = e.target.closest?.('.bc-cell')?.getBoundingClientRect(); if (paint && e.buttons === 1) paintAt(e); tipAt(e, at); };
+  el.onmousemove = e => { const hit = moved(e); if (hit === undefined) return; if (paint && e.buttons === 1) paintAt(hit); tipAt(hit); };
   el.onmouseup = () => { if (paint) numbers(); paint = null; };
   el.onmouseleave = () => { if (paint) numbers(); paint = null; untip(); };
 
