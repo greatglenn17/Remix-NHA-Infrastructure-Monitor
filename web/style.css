@@ -1123,9 +1123,15 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bc-grid .f { box-shadow: inset 1px 0 0 var(--outline); } /* and every five days */
 .bc-grid tr[data-all] > *, .bc-grid tbody tr[data-all] .bc-name { background: var(--field); } /* the Whole project row, where a suspension of every item is drawn */
 .bc-grid .bc-name small { display: block; font-size: 11px; color: var(--text-2); }
-.bc-grid .bc-day { padding: 2px 2px 2px 0; text-align: right; font-size: 10px; font-weight: 400; letter-spacing: 0; }
-.bc-grid .bc-cell { min-width: 9px; height: 30px; padding: 0; border-right-color: color-mix(in srgb, var(--outline) 30%, transparent); } /* a day */
-.bc-grid.can .bc-cell { cursor: cell; }
+.bc-grid .bc-day { min-width: 45px; padding: 2px 2px 2px 0; text-align: right; font-size: 10px; font-weight: 400; letter-spacing: 0; } /* five days of 9px */
+/* A row's days (bindChart's dayStrip): its colours as --fill, under a line where each month and every five days start and after each day. */
+.bc-grid td.bc-days { min-width: calc(var(--months) * 270px); height: 30px; padding: 0;
+  background: linear-gradient(to right, var(--text-2) 1px, transparent 1px) 0 0 / calc(100% / var(--months)) 100% repeat-x border-box,
+    linear-gradient(to right, var(--outline) 1px, transparent 1px) 0 0 / calc(100% / var(--months) / 6) 100% repeat-x border-box,
+    linear-gradient(to right, transparent 8px, color-mix(in srgb, var(--outline) 30%, transparent) 8px) 0 0 / calc(100% / var(--months) / 30) 100% repeat-x border-box,
+    var(--fill, none) border-box; }
+.bc-grid tr[data-all] > td.bc-days { background-color: var(--field); }
+.bc-grid.can .bc-days { cursor: cell; }
 /* bindChart's scroll bar between the items and the figures, in place of the box's own under the last row: the box's width less the sheet's left border (so it never widens the sheet), at 100% whatever the zoom */
 #bc-page [data-sheet] { container-type: inline-size; scrollbar-width: none; }
 .bc-grid .bc-scroll td { padding: 0; border-right-width: 0; }
@@ -1135,7 +1141,8 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bc-tip { position: fixed; z-index: 5; transform: translate(-50%, calc(-100% - 6px)); padding: 4px 8px; border: 1px solid var(--outline); border-radius: 6px;
   background: var(--surface-solid); color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
 @media print { .bc-tip { display: none; } }
-.bc-grid.can .bc-cell:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+.bc-at { position: fixed; z-index: 4; outline: 2px solid var(--accent); outline-offset: -2px; pointer-events: none; } /* the day pointed at, where the chart can be painted */
+@media print { .bc-at { display: none; } }
 .bc-sw { display: inline-block; flex: none; width: 14px; height: 14px; margin-right: 5px; border: 1px solid var(--outline); border-radius: 3px; vertical-align: -2px; }
 .bc-palette { display: grid; gap: 8px; }
 .bc-palette .chips { margin: 0; }
