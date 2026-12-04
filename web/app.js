@@ -7,7 +7,7 @@ import {
   createUserWithEmailAndPassword,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
-  getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, onSnapshot, runTransaction, writeBatch,
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, terminate, clearIndexedDbPersistence, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, onSnapshot, runTransaction, writeBatch,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { getStorage, connectStorageEmulator, ref, getDownloadURL, getBytes, uploadBytes } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js';
 import { firebaseConfig, driveClientId } from './firebase-config.js';
@@ -26,7 +26,8 @@ const app = initializeApp(emulator
 // getAuth() without its popup/redirect helper: email and password only, so no Google sign-in iframe or
 // script loads and the Content-Security-Policy in firebase.json can block frames and other script hosts.
 const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
-const db = getFirestore(app);
+// Records kept in the browser, as Room keeps them on the phone: a page shows them at once, and the server sends only what changed.
+const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 const storage = getStorage(app);
 if (emulator) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
@@ -291,7 +292,13 @@ onAuthStateChanged(auth, async user => {
     ${s.claims.role === 'SUPER_ADMIN' ? `<a class="text-btn who-users" href="#/users">${icon('manage_accounts', 'sm')}<span class="lbl">Users</span></a>` : ''}
     <button id="profile" class="text-btn">${icon('person', 'sm')}<span class="lbl">Profile</span></button>
     <button id="out" class="text-btn">${icon('logout', 'sm')}<span class="lbl">Sign out</span></button>`;
-  document.getElementById('out').onclick = () => signOut(auth);
+  document.getElementById('out').onclick = async () => {
+    await signOut(auth);
+    // A shared office computer: the next person must not see this account's kept records and plans.
+    // shortcut: with this site open in another tab the records stay until the last tab signs out; fine for one tab a desk.
+    await Promise.allSettled([terminate(db).then(() => clearIndexedDbPersistence(db)), globalThis.caches?.delete(PLAN_CACHE)]);
+    location.reload();
+  };
   document.getElementById('profile').onclick = editProfile;
   s.unsub.push(onSnapshot(scoped('projects'), snap => {
     s.projectsError = null;
@@ -3311,7 +3318,7 @@ function unworkableBlock(c, month, logs) {
 
 /** The Weather tab's declaration: mark a day (rain, heat index, none), say how it was told, save it (a new record the first time, else an edit). */
 function bindUnworkable(c) {
-  const st = c.page.wx, dec = st.dec;
+  const st = c.page.wx, dec = st?.dec; // no wx until the Weather tab is drawn: every other screen comes through here too
   if (!dec || !document.getElementById('ud-note')) return;
   main.querySelectorAll('[data-ud-day]').forEach(b => { b.onclick = () => {
     const d = b.dataset.udDay;
@@ -5420,10 +5427,27 @@ async function planBytes(refText) {
   }
 }
 
+const PLAN_CACHE = 'plan-pdfs';
+/**
+ * The plan PDF's bytes, downloaded once and kept in the browser (Attachments.ensureLocal on the phone): an uploaded
+ * file is never replaced under its name, so a kept copy stays right. Without Cache Storage (not https) it downloads each time.
+ * shortcut: every plan opened is kept until Sign out; prune old ones if browsers start to complain about space.
+ */
+async function planPdfBytes(refText) {
+  const key = `/plan-pdf/${L.storagePathOf(refText)}`;
+  const box = await globalThis.caches?.open(PLAN_CACHE).catch(() => null);
+  const kept = await box?.match(key);
+  if (kept) return kept.arrayBuffer();
+  const data = await planBytes(refText);
+  // A copy: pdf.js hands `data` to its worker, which empties it.
+  box?.put(key, new Response(data.slice(0))).catch(() => {});
+  return data;
+}
+
 let pdfjs;
 /** The plan PDF opened with pdf.js; the caller destroys it. */
 async function openPlan(refText) {
-  const data = await planBytes(refText);
+  const data = await planPdfBytes(refText);
   pdfjs ||= await import('./vendor/pdfjs/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.mjs';
   // shortcut: no CJK cmaps are bundled; a plan with CJK text in non-embedded fonts would draw that text wrong.
