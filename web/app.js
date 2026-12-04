@@ -3311,7 +3311,7 @@ function unworkableBlock(c, month, logs) {
 
 /** The Weather tab's declaration: mark a day (rain, heat index, none), say how it was told, save it (a new record the first time, else an edit). */
 function bindUnworkable(c) {
-  const st = c.page.wx, dec = st.dec;
+  const st = c.page.wx, dec = st?.dec; // no wx until the Weather tab is drawn: every other screen comes through here too
   if (!dec || !document.getElementById('ud-note')) return;
   main.querySelectorAll('[data-ud-day]').forEach(b => { b.onclick = () => {
     const d = b.dataset.udDay;
