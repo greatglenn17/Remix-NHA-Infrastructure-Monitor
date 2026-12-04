@@ -1,8 +1,8 @@
 {
-  "versionCode": 346,
-  "versionName": "2.8.66",
-  "releaseNotes": "v2.8.66: In abstracts, the title rows (parts like LAND DEVELOPMENT and groups like ROADWORKS) are now light blue and the Subtotal and GRAND TOTAL rows grey, so the pay items stand out. On the screen only; the printed abstract is unchanged. The website also has a light theme (Light theme button at the top right).",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.66/NHA_Monitor_v2.8.66_Build346.apk",
-  "apkSha256": "6274751958b25ab3bf35c355fd7bf35519524ad50714f98ce29033e616674082",
+  "versionCode": 347,
+  "versionName": "2.8.67",
+  "releaseNotes": "v2.8.67: Unworkable days. On the Weather tab's Monthly view, mark the days the contractor declared unworkable (for rain or heat index, by letter or just by telling you). The app compares them with the weather log, shows the bar chart's planned work on those days, and notes when the contractor declared none. The monthly report's section V now shows the days declared, the % of planned work, and that note.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.67/NHA_Monitor_v2.8.67_Build347.apk",
+  "apkSha256": "3f0f78b325a661f03dd898c4818bee538cefbd5a7df991ed2fe13e9f34476d2f",
   "isMandatory": false
 }
