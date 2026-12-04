@@ -76,6 +76,20 @@ class UnworkableDaysTest {
     }
 
     @Test
+    fun inspectionReport_marksNoWorkOnlyOnTheDeclaredDays() {
+        // Nov 3 and 4 rained all day; only Nov 3 was declared.
+        val rainy = (3..4).map { com.example.data.model.DailyHourlyWeather(projectId = 1, date = "2026-11-0$it", dayOfWeek = "", hourlyConditionsCsv = List(24) { "RAINY" }.joinToString(",")) }
+        val html = BlueBookForms.monthlyInspection(
+            project, november, emptyList(), null, rainy, emptyList(), emptyList(), com.example.util.ContractLogs.from(project, emptyList()),
+            com.example.data.model.MonthlyInspection(emptyList(), "", ""), emptyList(), com.example.util.Signatories("", "", "", "", "", ""), "",
+            emptyList(), listOf(declared(rain("2026-11-03")))
+        )
+        assertTrue(html, html.contains("<td class='c'>0</td><td class='c'>0</td><td class='c'>0</td><td class='c'>2</td><td class='c'>0</td><td class='c'>29</td><td class='c'>1</td>"))
+        assertTrue(html, html.contains("<th>NO WORK</th><td></td><td></td><td>&#10005;</td><td></td>"))
+        assertTrue(html.contains("&#10005; under NO WORK for the days the contractor declared unworkable"))
+    }
+
+    @Test
     fun declarations_readAndWriteTheWebsitesJson_andTheAudit() {
         // The website writes this JSON (web/logic.js declarationFields); the phone writes it the same.
         val json = """[{"date":"2026-11-03","reason":"RAIN"},{"date":"2026-11-09","reason":"HEAT"}]"""

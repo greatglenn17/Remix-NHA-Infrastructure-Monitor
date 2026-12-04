@@ -2107,7 +2107,9 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
             inspection,
             photos,
             signatories,
-            blueBookBanner
+            blueBookBanner,
+            repository.getPendingDocuments(project.id).first(),
+            projectDao.getUnworkableDeclarationsForProject(project.id).first()
         )
     }
 

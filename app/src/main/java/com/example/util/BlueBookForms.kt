@@ -389,12 +389,6 @@ object BlueBookForms {
         return DAY_CODES[top.ordinal]
     }
 
-    /** The inspection report's NO WORK rule for one day: more than 4 of its 8 AM–4 PM hours Rainy or Stormy. */
-    private fun unworkable(log: DailyHourlyWeather): Boolean {
-        val hours = log.hourlyConditionsCsv.split(",")
-        return (8..16).count { h -> runCatching { !WeatherCondition.valueOf(hours[h].trim()).isWorkable }.getOrDefault(false) } > 4
-    }
-
     /** A count to one decimal, none when whole: "4", "2.5". */
     private fun count(v: Double) = java.text.DecimalFormat("#,##0.#", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = java.math.RoundingMode.HALF_UP }.format(v)
 
@@ -404,7 +398,8 @@ object BlueBookForms {
     /**
      * The Monthly Inspection Report for [month], filled from the records: the contract figures as of month end, the
      * month's weather day by day, progress from its last weekly report against the last one before it, manpower
-     * averaged over its weekly reports (man-days: each week's count times its days in the month not marked no work),
+     * averaged over its weekly reports (man-days: each week's count times its days in the month not marked no work, the
+     * days the contractor declared unworkable in [declarations]),
      * equipment from its last weekly report that lists any, the weeks' activities, the issues and letters to the
      * contractor dated in the month, and the [photos] chosen on the Monthly tab. [inspection] gives what the records do not hold.
      * web/print.js monthlyInspectionHtml prints the same page.
@@ -421,7 +416,9 @@ object BlueBookForms {
         inspection: com.example.data.model.MonthlyInspection,
         photos: List<InspectionPhoto>,
         signatories: Signatories,
-        banner: String = ""
+        banner: String = "",
+        documents: List<PendingDocument> = emptyList(),
+        declarations: List<com.example.data.model.UnworkableDeclaration> = emptyList()
     ): String {
         val b = StringBuilder()
         val first = month.atDay(1)
@@ -458,14 +455,16 @@ object BlueBookForms {
         val days = weather.mapNotNull { log -> parseDate(log.date)?.takeIf { YearMonth.from(it) == month }?.let { it to log } }
             .distinctBy { it.first }.toMap()
         val codes = days.mapValues { dayCode(it.value) }
-        val noWork = days.filterValues(::unworkable).keys
+        // No work only on the days the contractor declared unworkable; the workable days are the month's other contract days.
+        val ud = UnworkableDays.month(project, documents, UnworkableDays.declarationOf(declarations, month), month)
+        val noWork = ud.declared.dates.toSet()
         b.append("<table><tr><th colspan='7' class='sec'>II. WEATHER SUMMARY FOR THE MONTH (NO. OF DAYS)</th></tr><tr>")
         DAY_LABELS.forEach { b.append("<th>${esc(it)}</th>") }
         b.append("<th>WORKABLE DAYS</th><th>UNWORKABLE DAYS</th></tr><tr>")
         DAY_CODES.forEach { code -> b.append("<td class='c'>${codes.values.count { it == code }}</td>") }
-        b.append("<td class='c'>${days.size - noWork.size}</td><td class='c'>${noWork.size}</td></tr></table>")
+        b.append("<td class='c'>${ud.workable}</td><td class='c'>${noWork.size}</td></tr></table>")
         val n = month.lengthOfMonth()
-        b.append("<table class='days'><tr><th colspan='${n + 1}' class='sec'>DAILY WEATHER LOG (F-Fair, C-Cloudy, RS-Rain Shower, R-Rainy, S-Stormy; &#10005; under NO WORK for unworkable days)</th></tr>")
+        b.append("<table class='days'><tr><th colspan='${n + 1}' class='sec'>DAILY WEATHER LOG (F-Fair, C-Cloudy, RS-Rain Shower, R-Rainy, S-Stormy; &#10005; under NO WORK for the days the contractor declared unworkable)</th></tr>")
         b.append("<tr><th>DAY</th>${(1..n).joinToString("") { "<th>$it</th>" }}</tr>")
         b.append("<tr><th>WEATHER</th>${(1..n).joinToString("") { "<td>${codes[month.atDay(it)].orEmpty()}</td>" }}</tr>")
         b.append("<tr><th>NO WORK</th>${(1..n).joinToString("") { "<td>${if (month.atDay(it) in noWork) "&#10005;" else ""}</td>" }}</tr></table>")

@@ -574,7 +574,6 @@ export function dayCode(w) {
   const top = Math.max(...counts);
   return top ? DAY_CODES[counts.lastIndexOf(top)] : '';
 }
-const unworkable = w => { const h = hoursOf(w); return WORK_HOURS.filter(x => ['RAINY', 'STORMY'].includes((h[x] || '').trim())).length > 4; };
 const count1 = v => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
 const signedPct = v => { const r = Math.round(v * 100) / 100 + 0; return r > 0 ? `+${pct(r)}` : pct(r); };
 
@@ -591,7 +590,7 @@ export function inspectionWeeks(all, month) {
  * `previous` are inspectionWeeks'; `weather` every logged day; `letters` merged; `inspection` is L.inspectionOf the
  * month's record; `photos` {src, title, takenAt}, the ones chosen on the Monthly tab.
  */
-export function monthlyInspectionHtml({ project, month, weeks, previous, weather, issues, letters, docs, inspection, photos, signatories: s, banner }) {
+export function monthlyInspectionHtml({ project, month, weeks, previous, weather, issues, letters, docs, inspection, photos, signatories: s, banner, declarations = [] }) {
   const DAY = 86400000;
   const first = `${month}-01`, n = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
   const last = `${month}-${String(n).padStart(2, '0')}`;
@@ -624,11 +623,13 @@ export function monthlyInspectionHtml({ project, month, weeks, previous, weather
   // The month's logged days, one log a day.
   const days = new Map();
   for (const w of weather) if (iso(w.date) && w.date.trim().startsWith(month) && !days.has(w.date.trim())) days.set(w.date.trim(), w);
-  const codes = [...days.values()].map(dayCode), noWork = new Set([...days].filter(([, w]) => unworkable(w)).map(([d]) => d));
+  // No work only on the days the contractor declared unworkable; the workable days are the month's other contract days.
+  const ud = L.unworkableMonth({ project, docs, declaration: L.declarationOf(declarations, month), month });
+  const codes = [...days.values()].map(dayCode), noWork = new Set(ud.declared.dates);
   b.push(`<table><tr><th colspan='7' class='sec'>II. WEATHER SUMMARY FOR THE MONTH (NO. OF DAYS)</th></tr><tr>${DAY_LABELS.map(x => `<th>${x}</th>`).join('')}<th>WORKABLE DAYS</th><th>UNWORKABLE DAYS</th></tr>
-    <tr>${DAY_CODES.map(c => `<td class='c'>${codes.filter(x => x === c).length}</td>`).join('')}<td class='c'>${days.size - noWork.size}</td><td class='c'>${noWork.size}</td></tr></table>`);
+    <tr>${DAY_CODES.map(c => `<td class='c'>${codes.filter(x => x === c).length}</td>`).join('')}<td class='c'>${ud.workable}</td><td class='c'>${noWork.size}</td></tr></table>`);
   const dates = Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
-  b.push(`<table class='days'><tr><th colspan='${n + 1}' class='sec'>DAILY WEATHER LOG (F-Fair, C-Cloudy, RS-Rain Shower, R-Rainy, S-Stormy; &#10005; under NO WORK for unworkable days)</th></tr>
+  b.push(`<table class='days'><tr><th colspan='${n + 1}' class='sec'>DAILY WEATHER LOG (F-Fair, C-Cloudy, RS-Rain Shower, R-Rainy, S-Stormy; &#10005; under NO WORK for the days the contractor declared unworkable)</th></tr>
     <tr><th>DAY</th>${dates.map((_, i) => `<th>${i + 1}</th>`).join('')}</tr>
     <tr><th>WEATHER</th>${dates.map(d => `<td>${days.has(d) ? dayCode(days.get(d)) : ''}</td>`).join('')}</tr>
     <tr><th>NO WORK</th>${dates.map(d => `<td>${noWork.has(d) ? '&#10005;' : ''}</td>`).join('')}</tr></table>`);
