@@ -5336,7 +5336,7 @@ async function drawInspectionPrint(c) {
     letters: L.mergedLetters(of('contractor_letters'), documents), inspection, photos,
     // shortcut: weather comes only from the logs synced with weekly reports, as on the monthly form.
     weather: weekly.flatMap(r => (Array.isArray(r._weather) ? r._weather : [])),
-    signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png',
+    signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png', declarations: of('unworkable_declarations'),
   });
   await Promise.all([...sheet.querySelectorAll('img')].map(img => img.decode().catch(() => {})));
   if (page.printToken !== token) return;

@@ -562,8 +562,8 @@ is read only.
   Project Engineer's Report laid out as the phone prints it (`BlueBookPrint.kt`,
   `BlueBookForms.kt`). Choose "Save as PDF" in the print window to keep it.
 - **Monthly Inspection Report** print (Print inspection report on the Monthly view): MIR No. (the contract month), the
-  contract figures as of month end, the month's weather by day (each day's most common 8 AM–4 PM condition; NO WORK by
-  the unworkable-day rule), planned and actual against the last weekly report before the month, manpower averaged over
+  contract figures as of month end, the month's weather by day (each day's most common 8 AM–4 PM condition; NO WORK on
+  the days the contractor declared unworkable; workable days are the month's other contract days), planned and actual against the last weekly report before the month, manpower averaged over
   the month's weekly reports (man-days: each week's count times its days in the month not marked no work), equipment
   from the last one that lists any, their activities, the month's issues and letters to the contractor (reference
   numbers left to write), the photos ticked on the Monthly view, and Prepared by / Noted by from the monthly signatories.

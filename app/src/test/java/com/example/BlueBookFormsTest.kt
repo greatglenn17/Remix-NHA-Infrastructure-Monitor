@@ -315,13 +315,14 @@ class BlueBookFormsTest {
         )
         listOf(
             "<td class='lab'>MIR NO.</td><td>3</td>", "September 1, 2026 to September 30, 2026", "92 calendar days", "92.00%", "8 calendar days",
-            "<td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>1</td>",
-            "<th>WEATHER</th><td>C</td><td>R</td><td></td>", "<th>NO WORK</th><td></td><td>&#10005;</td>",
+            // Sep 2 rained, but nothing was declared: all 30 contract days are workable (the declared days: UnworkableDaysTest).
+            "<td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>30</td><td class='c'>0</td>",
+            "<th>WEATHER</th><td>C</td><td>R</td><td></td>", "<th>NO WORK</th><td></td><td></td><td></td>",
             "<td class='lab'>PLANNED</td><td class='n'>10.00%</td><td class='n'>10.00%</td><td class='n'>20.00%</td>",
             "<td class='lab'>ACTUAL</td><td class='n'>9.00%</td><td class='n'>12.00%</td><td class='n'>21.00%</td>",
             "<td class='n'>-1.00%</td><td class='n'>+2.00%</td><td class='n'>+1.00%</td>", "&#9746; Ahead of Schedule",
-            "<td>Mason</td><td class='n'>3</td><td class='n'>22</td><td>Backhoe</td><td class='n'>1</td><td class='c'></td><td class='c'>&#10003;</td>",
-            "<td>Labor</td><td class='n'>2.5</td><td class='n'>25</td>", "<td>TOTAL</td><td class='n'>5.5</td><td class='n'>47</td>",
+            "<td>Mason</td><td class='n'>3</td><td class='n'>26</td><td>Backhoe</td><td class='n'>1</td><td class='c'></td><td class='c'>&#10003;</td>",
+            "<td>Labor</td><td class='n'>2.5</td><td class='n'>25</td>", "<td>TOTAL</td><td class='n'>5.5</td><td class='n'>51</td>",
             "1. Formworks</td><td>Blk 1; Blk 2</td>", "1. Pour Blk 3</td><td>Oct 15</td>", "1. Flooding</td><td>Pumped; Done</td>",
             "this month: <b>0</b>", "Lost-time incidents: ________", "<td>September 10, 2026</td><td>Site Instruction No. 3</td><td>Received September 11, 2026</td>",
             "Photo 1: Road</div><div>Date taken: Sep 3, 2026", "Photo 10: P10", "Prepared by:", "Noted by:", "JUAN", "BEN"

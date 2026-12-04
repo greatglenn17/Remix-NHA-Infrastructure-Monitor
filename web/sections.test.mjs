@@ -772,12 +772,13 @@ test('print: the monthly inspection report fills itself from the month\'s record
     letters: [{ dateSent: '2026-09-10', subject: 'Site Instruction No. 3', dateReceived: '2026-09-11' }],
     inspection: L.inspectionOf('{"planned":[{"description":"Pour Blk 3","target":"Oct 15"},{"description":" ","target":""}],"accidents":"0","lostTime":""}'),
     photos: [{ src: 'a.jpg', title: 'Road', takenAt: 'Sep 3, 2026' }], banner: '',
+    declarations: [{ month: '2026-09', declaredDaysJson: '[{"date":"2026-09-02","reason":"RAIN"}]', updatedAt: 1 }],
     signatories: P.monthlySignatories(project, { name: 'Juan' }),
   };
   const html = P.monthlyInspectionHtml(args);
   for (const x of ["<td class='lab'>MIR NO.</td><td>3</td>", 'September 1, 2026 to September 30, 2026', '92 calendar days', '92.00%', '8 calendar days',
-    // Sep 1 cloudy, Sep 2 rainy and no work; August's log is left out.
-    "<td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>1</td>",
+    // Sep 1 cloudy, Sep 2 rainy and declared unworkable (29 of the month's 30 contract days left); August's log is left out.
+    "<td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>29</td><td class='c'>1</td>",
     '<th>WEATHER</th><td>C</td><td>R</td><td></td>', '<th>NO WORK</th><td></td><td>&#10005;</td>',
     "<td class='lab'>PLANNED</td><td class='n'>10.00%</td><td class='n'>10.00%</td><td class='n'>20.00%</td>",
     "<td class='lab'>ACTUAL</td><td class='n'>9.00%</td><td class='n'>12.00%</td><td class='n'>21.00%</td>",
@@ -791,6 +792,9 @@ test('print: the monthly inspection report fills itself from the month\'s record
     assert.ok(html.includes(x), x);
   }
   assert.ok(!html.includes('Checked by'), 'only Prepared and Noted by');
+  // The weather log alone marks nothing: Sep 2 rained, but undeclared it is a workable day.
+  const undeclared = P.monthlyInspectionHtml({ ...args, declarations: [] });
+  assert.ok(undeclared.includes("<td class='c'>30</td><td class='c'>0</td></tr>") && undeclared.includes('<th>NO WORK</th><td></td><td></td>'), 'nothing declared');
   // Two a week for five weeks: all ten print, two to a row.
   const ten = P.monthlyInspectionHtml({ ...args, photos: Array.from({ length: 10 }, (_, i) => ({ src: `${i}.jpg`, title: `P${i + 1}`, takenAt: '' })) });
   assert.ok(ten.includes('Photo 10: P10'), 'all ten photos');
