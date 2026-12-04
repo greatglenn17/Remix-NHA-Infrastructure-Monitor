@@ -1763,11 +1763,13 @@ function bindChart(c) {
     if (!hit || !v) return;
     const day = hit.k + 1, date = L.chartDayDate(project.dateStarted, day), { at } = hit;
     tip.textContent = `${date ? `${L.displayDate(date)} · ` : ''}Month ${Math.ceil(day / MONTH_CELLS)}, day ${(day - 1) % MONTH_CELLS + 1} · Project at ${L.chartPctOn(L.draftVersion(v), day).toFixed(2)}%`;
-    // Over the day, but kept inside the window at the chart's two ends (it is centred on `left`).
-    const half = tip.offsetWidth / 2, room = document.documentElement.clientWidth;
-    tip.style.left = `${Math.max(half + 4, Math.min(room - half - 4, at.left + at.width / 2))}px`;
-    tip.style.top = `${at.top}px`;
-    if (mark) Object.assign(mark.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
+    // Over the day, but kept inside the window at the chart's two ends (it is centred on `left`). Boxes are read in
+    // screen pixels, and a zoomed page (big screens, .zoomable) multiplies what is set, so it is set divided by the zoom.
+    const z = el.currentCSSZoom || 1, px = n => `${n / z}px`;
+    const half = tip.getBoundingClientRect().width / 2, room = document.documentElement.clientWidth;
+    tip.style.left = px(Math.max(half + 4, Math.min(room - half - 4, at.left + at.width / 2)));
+    tip.style.top = px(at.top);
+    if (mark) Object.assign(mark.style, { left: px(at.left), top: px(at.top), width: px(at.width), height: px(at.height) });
   };
   const untip = () => { pointed = last = null; tipAt(null); };
   // A scroll or zoom moves the days under a pointer that stays still, and no mousemove says so: the outline and tip
