@@ -14,6 +14,7 @@ import { firebaseConfig, driveClientId } from './firebase-config.js';
 import { DRIVE_SCOPE, driveFiles, copyToDrive } from './drive.js';
 import * as L from './logic.js';
 import * as P from './print.js';
+import * as M from './memo.js';
 import { readChartWorkbook } from './chart-excel.js';
 import { readAbstractWorkbook } from './apa-excel.js';
 import './shared/export.js'; // sets globalThis.SheetExport: the Excel and Word downloads of the print pages
@@ -1326,6 +1327,7 @@ function drawProject(page) {
   if (relatedAdd) relatedAdd.onclick = () => relatedFile(c, null);
   main.querySelectorAll('[data-edit-related]').forEach(b => { b.onclick = () => { const f = documents.find(x => x.uuid === b.dataset.editRelated); if (f) relatedFile(c, f); }; });
   main.querySelectorAll('[data-add-order]').forEach(b => { b.onclick = () => addOrder(c, b.dataset.addOrder); });
+  main.querySelectorAll('[data-memo]').forEach(b => { b.onclick = () => { const o = documents.find(x => x.uuid === b.dataset.memo); if (o) memoForm(c, o); }; });
   main.querySelectorAll('[data-edit-order]').forEach(b => { b.onclick = () => { const o = documents.find(x => x.uuid === b.dataset.editOrder); if (o) editOrder(c, o); }; });
   main.querySelectorAll('[data-edit-photos]').forEach(b => { b.onclick = () => { const r = c.weekly.find(x => x.uuid === b.dataset.editPhotos); if (r) editPhotos(c, r); }; });
   main.querySelectorAll('[data-edit-letter]').forEach(b => { b.onclick = () => { const l = c.of('contractor_letters').find(x => x.uuid === b.dataset.editLetter); if (l) editLetter(c, l); }; });
@@ -3863,6 +3865,75 @@ function editRequest(c, r) {
 }
 
 /**
+ * The memo recommending `order` (a WSO, CWSO or WRO) for approval, as a Word file on the district's letterhead
+ * (memo.js). Everything is filled in from the records; the engineer checks the justification and the signatories,
+ * which MC 2020-053 picks by the contract cost and the days suspended. The names are kept for the next memo in the
+ * signed-in user's own users/{uid}/memo/signatories, not in the code (the repository is public).
+ */
+async function memoForm(c, order) {
+  const requestType = /work resumption/i.test(order.documentName) ? L.REQUEST_TYPES[2] : /continuance/i.test(L.orderLabel(order.documentName)) ? L.REQUEST_TYPES[1] : L.REQUEST_TYPES[0];
+  const letter = c.of('developer_requests').filter(r => r.requestType === requestType && r.dateRequested)
+    .sort((a, b) => (b.dateReceived || '').localeCompare(a.dateReceived || ''))[0]?.dateRequested || '';
+  const saved = doc(db, 'users', s.user.uid, 'memo', 'signatories');
+  const names = await getDoc(saved).then(d => d.data() || {}).catch(() => ({}));
+  const draft = letterDate => M.suspensionMemo({ project: c.project, docs: c.documents, order, letterDate });
+  let m = draft(letter);
+  const roles = [['prepared', 'Prepared by', s.profile.title, s.profile.office], ...m.roles.map((r, i) => {
+    const [, label, position, office] = M.MEMO_ROLES.find(x => x[0] === r);
+    return [r, `${['Checked and reviewed by', 'Recommending approval', 'Approved by'][i]} (${label})`, position, office];
+  })];
+  const person = ([key, legend, position, office]) => {
+    const v = names[key] || (key === 'prepared' ? { name: s.profile.name } : {});
+    return `<fieldset class="memo-sig" data-role="${key}"><legend>${esc(legend)}</legend>
+      <label class="field">Name<input name="name" value="${esc(v.name || '')}" autocomplete="off"></label>
+      <label class="field">Position<input name="position" value="${esc(v.position || position || '')}" autocomplete="off"></label>
+      <label class="field">Office<input name="office" value="${esc(v.office || office || c.project.implementingOffice || '')}" autocomplete="off"></label></fieldset>`;
+  };
+  const d = document.createElement('dialog');
+  d.className = 'help edit-form';
+  d.innerHTML = `<form novalidate>
+    <h2>Memo: ${esc(m.long)}</h2>
+    <p class="muted">Contract cost ${esc(P.peso(m.cost))}, ${m.totalDays} days suspended with this order: MC 2020-053 has it approved by the ${esc(M.MEMO_ROLES.find(x => x[0] === m.roles[2])[1])}.</p>
+    <label class="field">Date of the memo<input type="date" name="date" value="${today()}" required></label>
+    <label class="field">Date of the contractor's letter<input type="date" name="letter" value="${esc(letter)}"></label>
+    <label class="field">Justification (drafted from the records: check and complete it; a blank line starts a new paragraph)<textarea name="justification" rows="9">${esc(m.justification)}</textarea></label>
+    ${m.affected ? `<label class="field">Number of affected housing units<textarea name="affected" rows="2">${esc(m.affected)}</textarea></label>` : ''}
+    <label class="field">Recommendation<textarea name="recommendation" rows="4">${esc(m.recommendation)}</textarea></label>
+    ${roles.map(person).join('')}
+    <div class="form-foot"><div class="error" role="alert"></div>
+    <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn">Download Word file</button></div></div>
+  </form>`;
+  const form = d.querySelector('form'), err = d.querySelector('.error'), go = d.querySelector('.btn');
+  // A new letter date redrafts the justification, unless it was already edited.
+  form.letter.onchange = () => { const next = draft(form.letter.value); if (form.justification.value === m.justification) form.justification.value = next.justification; m = next; };
+  const done = () => { d.close(); d.remove(); };
+  d.querySelector('[data-cancel]').onclick = done;
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date.value)) { err.textContent = 'Pick the date of the memo.'; return; }
+    const sig = Object.fromEntries([...form.querySelectorAll('[data-role]')].map(f => [f.dataset.role,
+      { name: f.elements.name.value.trim(), position: f.elements.position.value.trim(), office: f.elements.office.value.trim() }]));
+    go.disabled = true; err.textContent = '';
+    try {
+      const memo = { ...m, justification: form.justification.value, affected: form.affected?.value ?? '', recommendation: form.recommendation.value };
+      const template = await fetch('shared/memo-template.docx').then(r => { if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); });
+      const blob = new Blob([await M.memoDocx(template, memo, form.date.value, sig)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${m.fileName}.docx` });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+      setDoc(saved, sig, { merge: true }).catch(() => {}); // kept for the next memo; the file is made either way
+      done();
+    } catch (x) {
+      console.error(x);
+      err.textContent = 'The Word file could not be made. Check your connection and try again.';
+      go.disabled = false;
+    }
+  };
+  document.body.append(named(d));
+  d.showModal();
+}
+
+/**
  * ContractorLetterDialog: a new letter (`l` null) or an edit, with its date and subject, when the contractor received
  * it and NHA's receiving copy, what the contractor did, and when the contractor replied and the reply letter.
  */
@@ -4913,7 +4984,9 @@ function paymentsBody({ project, payments, advances, cost, billed, of }) {
 const entry = (title, lines, extra = '', cls = '', tag = '') => `<div class="entry ${cls}"><b>${esc(title)}${tag}</b>${lines.filter(x => x && x.trim()).map(x => `<span>${esc(x)}</span>`).join('')}${extra}</div>`;
 /** An order's attached copy and, when `editable`, the button that opens its status. */
 const orderExtra = (d, editable) => (d.fileUrl ? fileLink(d.fileUrl, 'Attached copy') : '')
-  + (editable ? `<button class="text-btn entry-edit" data-edit-order="${esc(d.uuid)}">${icon('edit', 'sm')}Update status</button>` : '');
+  + (editable ? `<button class="text-btn entry-edit" data-edit-order="${esc(d.uuid)}">${icon('edit', 'sm')}Update status</button>` : '')
+  // The memo recommending a suspension or resumption order: the Super Admin's alone (user, 2026-12-08).
+  + (s.claims.role === 'SUPER_ADMIN' && /work (suspension|resumption)/i.test(d.documentName || '') ? `<button class="text-btn entry-edit" data-memo="${esc(d.uuid)}">${icon('description', 'sm')}Memo</button>` : '');
 /** An order's status as a badge: green once Approved, amber while it waits. */
 const orderBadge = d => `<span class="badge ${/^approved$/i.test((d.status || '').trim()) ? 'lv-ok' : 'lv-watch'}">${esc(d.status || 'No status')}</span>`;
 /** `docs`, the project's orders, lets a suspension its resumption order cut short show the days it ran (L.inEffect). */

@@ -236,11 +236,11 @@ export function chartSheets(files) {
 }
 
 /**
- * The workbook's XML parts as text; a file that is not a zip, or larger than MAX_BYTES unpacked, is refused.
+ * The workbook's XML parts as text (`raw`: every part, as bytes); a file that is not a zip, or larger than MAX_BYTES unpacked, is refused.
  * shortcut: no Zip64 and no CRC check (an .xlsx of a bar chart never needs the first); the size limit trusts the zip's
  * own figures, and it is the user's own file read in their own tab.
  */
-export async function unzip(buffer) {
+export async function unzip(buffer, raw = false) {
   try {
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), utf8 = new TextDecoder();
@@ -255,11 +255,12 @@ export async function unzip(buffer) {
       const nameLength = view.getUint16(at + 28, true), local = view.getUint32(at + 42, true);
       const name = utf8.decode(bytes.subarray(at + 46, at + 46 + nameLength));
       at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-      if (!/\.(xml|rels)$/.test(name)) continue;
+      if (!raw && !/\.(xml|rels)$/.test(name)) continue;
       if ((total += size) > MAX_BYTES) throw new NotAnExcelFile();
       const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true), data = bytes.subarray(start, start + packed);
-      if (method === 0) files[name] = utf8.decode(data);
-      else if (method === 8) files[name] = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+      const inflated = () => new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')));
+      if (method === 0) files[name] = raw ? data.slice() : utf8.decode(data);
+      else if (method === 8) files[name] = raw ? new Uint8Array(await inflated().arrayBuffer()) : await inflated().text();
       else throw new NotAnExcelFile();
     }
     if (!Object.keys(files).length) throw new NotAnExcelFile();

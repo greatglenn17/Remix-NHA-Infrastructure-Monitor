@@ -109,6 +109,17 @@ is read only.
   updates one that is not yet approved. A changed status gets the app's "Updated document status" audit entry; a
   remarks-only edit and a delete get none, as on the phone. A suspension's form also has **Add continuance of work
   suspension**. The phone has no scan on an order, so none is attached here.
+- **Memo** on a work suspension, continuance or resumption order (Documents → Suspension / Resumption; website only,
+  Super Admin only) makes the memorandum recommending it for approval as an editable Word file (`memo.js`), on the
+  district's letterhead (`shared/memo-template.docx`, the district's own WRO memo with its body taken out: `{{BODY}}`
+  is where the memo goes, `{{RUNNING}}` the later pages' header). The contractual data and every order before it come
+  from the records, in date order, then the variation orders, time extensions and revised cost, duration and
+  completion, the order itself last "(This WRO)". MC 2020-053 picks the signatories from the contract cost and the days
+  suspended with this order (`M.suspensionChain`; a resumption goes to whoever approved the suspension it ends), and
+  FOR adds THRU when the General Manager approves. The justification is drafted from the records (the contractor's
+  letter is the latest request of that type), with the affected housing units for a housing project, for the engineer
+  to check; the names, positions and offices typed are kept in the user's own `users/{uid}/memo/signatories`, not
+  in the code.
 - **Add file** on Documents → Related Files is the app's Add Related Project Document form: one of its document types
   or a title typed in, a reference, the status, remarks and the scanned copy, with the app's "Uploaded project
   document" audit entry. **Attach copy** / **Edit** on a file attaches, replaces or removes its scanned copy, with the
