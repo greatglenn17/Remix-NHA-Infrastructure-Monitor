@@ -10,7 +10,8 @@ test("only an app file can be sent as the letter", () => {
   assert.equal(storagePathOf("gs://other-bucket/x.pdf"), null);
   assert.deepEqual(inputErrors({ kind: "WRO", facts: "Project Title: X", letterRef: ref }), []);
   assert.equal(inputErrors({ kind: "WRO", facts: "x", letterRef: "nhafile:x.pdf" }).length, 1);
-  assert.equal(inputErrors({ kind: "VO", facts: "x" }).length, 1);
+  assert.equal(inputErrors({ kind: "VO", facts: "x" }).length, 0);
+  assert.equal(inputErrors({ kind: "BILLING", facts: "x" }).length, 1);
   assert.equal(inputErrors({ kind: "WSO", facts: "x".repeat(20001) }).length, 1);
   assert.equal(inputErrors(null).length, 2);
 });

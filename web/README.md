@@ -120,6 +120,15 @@ is read only.
   letter is the latest request of that type), with the affected housing units for a housing project, for the engineer
   to check; the names, positions and offices typed are kept in the user's own `users/{uid}/memo/signatories`, not
   in the code.
+- **Memo** on a time extension or a variation order (Documents → Time Extensions / Variation Orders) makes the
+  MC 2021-028 memo for it (Annex E-2 / F-2; E-1 / F-1 above PhP 50M, with THRU): the same contractual data, then a
+  Revision of Contract table of every approved CTE (days, revised duration and completion) or VO (amount, revised
+  cost, items), the current one marked "(This CTE)" / "(This V.O.)". A CTE for a suspension names the suspension
+  orders its days cover (those earlier CTEs did not). A VO gives its amount and the revised cost in words, its percent
+  of the original cost, the additive VOs' total against the 10% limit (on the form), and for an additive VO the
+  Certified Budget Allocation block (FMD, FSG) and the funds line. Signatories by cost alone (`M.costChain`).
+  **Download letter** makes the letter granting the CTE or approving the VO, from the approver, with the contractor's
+  receipt and conforme; the addressee is kept per project in `users/{uid}/memo/contractor-{projectUuid}`.
 - **Draft with AI** in that form sends the contractor's scanned letter (the PDF or photo attached to the latest
   developer request of that type) and the memo's records (`M.factsText`) to the callable Cloud Function
   `draftMemoJustification` (`functions/memoDraft.js`), which has Claude write the justification in the memos' style
