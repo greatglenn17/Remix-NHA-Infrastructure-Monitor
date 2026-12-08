@@ -1168,8 +1168,29 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bc-exact-in .wk-row { padding: 0; border: 0; flex-wrap: nowrap; }
 .bc-exact-in .wk-row .field.n { flex: 0 0 84px; }
 .bc-exact-in input { width: 100%; }
-fieldset.memo-sig { margin: 0; padding: 4px 12px 12px; border: 1px solid var(--border); border-radius: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-@media (max-width: 640px) { fieldset.memo-sig { grid-template-columns: 1fr; } }
+/* The memo form: wider than the other forms, so the signatories' names fit on one line. */
+.edit-form.memo-form { width: min(880px, calc(100vw - 32px)); }
+.memo-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.memo-ai { display: grid; gap: 8px; padding: 12px; border-radius: 8px; background: var(--primary-container); }
+.memo-ai-row { display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+.memo-ai .field select { min-height: 40px; padding: 8px 10px; font-size: 14px; }
+.memo-ai small { font-size: 12px; }
+.memo-ai .field textarea { min-height: 0; padding: 8px 10px; font-size: 14px; }
+/* A signatory: who signs on a line of its own, then name, position and office side by side. */
+fieldset.memo-sig { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; }
+fieldset.memo-sig legend { float: left; grid-column: 1 / -1; padding: 0; margin-top: 4px; font: 600 13px var(--sans); color: var(--text); }
+fieldset.memo-sig .field { font-size: 12px; gap: 4px; }
+fieldset.memo-sig .field input, fieldset.memo-sig .field textarea { min-height: 40px; padding: 8px 10px; font-size: 14px; }
+fieldset.memo-sig .wide { grid-column: 1 / -1; }
+/* Side by side, Name, Position and Office head the first signatory's columns only. */
+@media (min-width: 641px) {
+  fieldset[data-role] ~ fieldset[data-role] .field > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+.btn.secondary { background: var(--primary-container); color: var(--on-primary-container); }
+@media (max-width: 640px) {
+  .memo-pair, .memo-ai-row, fieldset.memo-sig { grid-template-columns: 1fr; }
+  .memo-ai-row .btn { order: 1; } /* after the menus it uses */
+}
 .order-fields fieldset, fieldset.lot-billing { margin: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .order-fields legend, .lot-billing legend { padding: 0 4px; font-size: 13px; color: var(--text-2); }
 .field textarea, .field select { font: 15px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--outline); border-radius: 8px; padding: 11px 12px; width: 100%; min-height: 44px; resize: vertical; }

@@ -129,7 +129,7 @@ is read only.
   Certified Budget Allocation block (FMD, FSG) and the funds line. Signatories by cost alone (`M.costChain`).
   **Download letter** makes the letter granting the CTE or approving the VO, from the approver, with the contractor's
   receipt and conforme; the addressee is kept per project in `users/{uid}/memo/contractor-{projectUuid}`.
-- **Draft with AI** in that form sends the contractor's scanned letter (the PDF or photo attached to the latest
+- **Draft with AI** in that form sends the Project Engineer's Insight (optional: what the letter leaves out), the contractor's scanned letter (the PDF or photo attached to the latest
   developer request of that type) and the memo's records (`M.factsText`) to the callable Cloud Function
   `draftMemoJustification` (`functions/memoDraft.js`), which has Claude write the justification in the memos' style
   and list what it could not confirm. The function refuses anyone without the `SUPER_ADMIN` claim, makes at most 50
