@@ -3909,6 +3909,7 @@ async function memoForm(c, order) {
       <label class="field">Date of the contractor's letter<input type="date" name="letter" value="${esc(letter)}"></label>
     </div>
     <div class="memo-ai">
+      <label class="field">Your notes for the AI (optional): what the letter does not say, e.g. findings of the site inspection, the evaluation or the real cause<textarea name="notes" rows="3" maxlength="4000" placeholder="Example: Site inspection on Nov 20 found the access road still flooded; the slab cannot be poured until it is repaired."></textarea></label>
       <div class="memo-ai-row">
         <button type="button" class="btn" data-ai>${icon('edit', 'sm')}Draft with AI</button>
         <label class="field">Model<select name="model"><option value="claude-sonnet-5-5">Sonnet 5.5 · faster, cheaper</option><option value="claude-opus-5-5">Opus 5.5 · stronger, costs more</option></select></label>
@@ -3950,7 +3951,7 @@ async function memoForm(c, order) {
       const fns = F.getFunctions(app, 'asia-southeast1');
       if (emulator) F.connectFunctionsEmulator(fns, '127.0.0.1', 5001);
       const { data } = await F.httpsCallable(fns, 'draftMemoJustification', { timeout: 130_000 })({
-        kind: m.kind, facts: M.factsText(draft(form.letter.value), order), letterRef: letterRef || null, model: form.model.value, effort: form.effort.value,
+        kind: m.kind, facts: M.factsText(draft(form.letter.value), order), letterRef: letterRef || null, model: form.model.value, effort: form.effort.value, notes: form.notes.value.trim(),
       });
       form.justification.value = data.justification;
       note.textContent = data.unconfirmed.length ? `Check these before you sign: ${data.unconfirmed.join('; ')}` : 'Drafted by AI from the letter and the records. Check it before you sign.';

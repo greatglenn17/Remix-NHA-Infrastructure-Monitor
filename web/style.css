@@ -1175,6 +1175,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .memo-ai-row { display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-items: end; }
 .memo-ai .field select { min-height: 40px; padding: 8px 10px; font-size: 14px; }
 .memo-ai small { font-size: 12px; }
+.memo-ai .field textarea { min-height: 0; padding: 8px 10px; font-size: 14px; }
 /* A signatory: who signs on a line of its own, then name, position and office side by side. */
 fieldset.memo-sig { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; }
 fieldset.memo-sig legend { float: left; grid-column: 1 / -1; padding: 0; margin-top: 4px; font: 600 13px var(--sans); color: var(--text); }
@@ -1188,6 +1189,7 @@ fieldset.memo-sig .wide { grid-column: 1 / -1; }
 .btn.secondary { background: var(--primary-container); color: var(--on-primary-container); }
 @media (max-width: 640px) {
   .memo-pair, .memo-ai-row, fieldset.memo-sig { grid-template-columns: 1fr; }
+  .memo-ai-row .btn { order: 1; } /* after the menus it uses */
 }
 .order-fields fieldset, fieldset.lot-billing { margin: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .order-fields legend, .lot-billing legend { padding: 0 4px; font-size: 13px; color: var(--text-2); }
