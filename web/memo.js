@@ -346,17 +346,21 @@ const DATA = { tabs: '<w:tabs><w:tab w:val="left" w:pos="3600"/><w:tab w:val="le
 const grid = (widths, rows, lines = false) => `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(b => `<w:${b} w:val="${lines ? 'single' : 'none'}" w:sz="${lines ? 4 : 0}" w:space="0" w:color="auto"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="0000"/></w:tblPr>`
   + `<w:tblGrid>${widths.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`
   + rows.map(r => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((cell, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/></w:tcPr>${cell || p('')}</w:tc>`).join('')}</w:tr>`).join('') + '</w:tbl>';
-/** A signature: its caption, room to sign, then the name in capitals and bold, the position and the office. */
+/** A signature: its caption, room to sign, then the name in capitals and bold, the position and the office (if any). */
 const signature = (caption, s = {}, jc = 'left') => [caption ? text(caption, { jc, keep: true }) : '', blank(), blank(), blank(),
-  text((s.name || '').toUpperCase(), { jc, bold: true, keep: true }), text(s.position || '', { jc, keep: true }), text(s.office || '', { jc })].join('');
+  text((s.name || '').toUpperCase(), { jc, bold: true, keep: true }), text(s.position || '', { jc, keep: true }), s.office ? text(s.office, { jc }) : ''].join('');
+/** Every paragraph of `x` kept with the next, so Word moves the block to the next page whole rather than split it. */
+const together = x => x.replace(/<w:pStyle w:val="NoSpacing"\/>(?!<w:keepNext\/>)/g, '<w:pStyle w:val="NoSpacing"/><w:keepNext/>');
+/** The General Manager signs and is addressed by name and position only, without an office line (user, 2026-12-09). */
+const approverOf = (m, s = {}) => (m.roles[2] === 'gm' ? { ...s, office: '' } : s);
 
 /**
  * The memo's body XML. `m` is suspensionMemo's, with the engineer's edits; `date` the memo's date (yyyy-MM-dd); `sig`
  * the signatories by role, `prepared` included, each {name, position, office}.
  */
 export function memoBodyXml(m, date, sig) {
-  const [checked, recommending, approving] = m.roles.map(r => sig[r] || {});
-  const person = s => [text((s.name || '').toUpperCase(), { bold: true, jc: 'left' }), text(s.position || '', { jc: 'left' }), text(s.office || '', { jc: 'left' })].join('');
+  const [checked, recommending] = m.roles.map(r => sig[r] || {}), approving = approverOf(m, sig[m.roles[2]]);
+  const person = s => [text((s.name || '').toUpperCase(), { bold: true, jc: 'left' }), text(s.position || '', { jc: 'left' }), s.office ? text(s.office, { jc: 'left' }) : ''].join('');
   const head = [['FOR:', person(approving)], ...(m.roles[2] === 'gm' ? [['THRU:', person(recommending)]] : []), ['SUBJECT:', text(m.subject, { bold: true })]];
   const paras = t => t.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).flatMap(x => [text(x.replace(/\s*\n\s*/g, ' ')), blank()]).join('');
   const section = (title, body) => (body.trim() ? text(title, { bold: true, num: true }) + blank() + paras(body) : '');
@@ -380,12 +384,15 @@ export function memoBodyXml(m, date, sig) {
     revision,
     section('Recommendation', m.recommendation),
     m.funds ? text(m.funds) + blank() : '',
-    text('For consideration.'), blank(), blank(),
-    grid([4536, 4536], [[signature('Prepared By:', sig.prepared), signature('Checked and reviewed by:', checked)]]),
-    blank(), blank(), signature('Recommending Approval:', recommending, 'center'),
-    // A VO with cost: the budget certified by FMD and FSG before the approver signs (Annex F).
-    ...(m.budget?.length ? [blank(), blank(), text('Certified Budget Allocation: ___________', { jc: 'left', keep: true }), grid([4536, 4536], [[signature('', fmd), signature('', fsg)]])] : []),
-    blank(), blank(), signature('Approved By:', approving, 'center'),
+    // All the signatories on one page, with their room to sign (user, 2026-12-09).
+    together([
+      text('For consideration.'), blank(), blank(),
+      grid([4536, 4536], [[signature('Prepared By:', sig.prepared), signature('Checked and reviewed by:', checked)]]),
+      blank(), blank(), signature('Recommending Approval:', recommending, 'center'),
+      // A VO with cost: the budget certified by FMD and FSG before the approver signs (Annex F).
+      ...(m.budget?.length ? [blank(), blank(), text('Certified Budget Allocation: ___________', { jc: 'left' }), grid([4536, 4536], [[signature('', fmd), signature('', fsg)]])] : []),
+      blank(), blank(), signature('Approved By:', approving, 'center'), // the last keepNext has nothing after it to pull
+    ].join('')),
   ].join('');
 }
 
@@ -395,6 +402,7 @@ export function memoBodyXml(m, date, sig) {
  */
 export function letterBodyXml(m, date, to, signer, contractor) {
   const left = o => ({ jc: 'left', ...o });
+  signer = approverOf(m, signer);
   return [
     blank(), blank(), text(longDate(date), left()), blank(), blank(),
     text((to.name || '').toUpperCase(), left({ bold: true })),
@@ -402,7 +410,7 @@ export function letterBodyXml(m, date, to, signer, contractor) {
     text(to.salutation || 'Dear Sir/Madam:', left()), blank(),
     ...m.letter.flatMap(x => [text(x), blank()]),
     text('Very truly yours,', left({ keep: true })), blank(), blank(), blank(),
-    text((signer.name || '').toUpperCase(), left({ bold: true, keep: true })), text(signer.position || '', left({ keep: true })), text(signer.office || '', left()), blank(),
+    text((signer.name || '').toUpperCase(), left({ bold: true, keep: true })), text(signer.position || '', left({ keep: !!signer.office })), signer.office ? text(signer.office, left()) : '', blank(),
     text('RECEIPT ACKNOWLEDGED AND CONFORME:', left({ bold: true, keep: true })),
     ...['Signature over Printed Name', 'Official Designation', 'Date'].flatMap(x => [blank(), text('_______________________________', left({ keep: true })), text(x, left())]),
   ].join('');

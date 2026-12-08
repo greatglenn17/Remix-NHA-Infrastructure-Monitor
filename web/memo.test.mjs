@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import './shared/export.js';
 import { unzip } from './chart-excel.js';
-import { suspensionMemo, suspensionChain, costChain, shortLabel, inWords, pesoWords, memoKind, orderMemo, memoDocx, letterDocx } from './memo.js';
+import { suspensionMemo, suspensionChain, costChain, shortLabel, inWords, pesoWords, memoKind, orderMemo, memoDocx, letterDocx, memoBodyXml, letterBodyXml } from './memo.js';
 
 const project = {
   name: 'Construction of 3-Storey Office Building with Commercial Units for Bulacan District Office',
@@ -151,4 +151,22 @@ test('the Word files: the VO memo with its table and budget block, and the lette
   assert.ok(memo.indexOf('BUDGET ONE') < memo.lastIndexOf('APPROVER') && memo.includes('Funds for this purpose'));
   const letter = await body(await letterDocx(template, m, '2026-10-05', { name: 'Juan Dela Cruz', position: 'General Manager', address: 'Quezon City', salutation: 'Dear Sir:' }, sig.regional, project.contractor));
   assert.ok(letter.includes('JUAN DELA CRUZ') && letter.includes('LAK-K Builders Co.') && letter.includes('RECEIPT ACKNOWLEDGED AND CONFORME') && letter.includes('October 5, 2026'));
+});
+
+test('the General Manager has no office line, and the signatories stay on one page', () => {
+  const housing = { ...project, projectType: 'Housing Project', contractCostOriginal: 92877434 };
+  const m = suspensionMemo({ project: housing, docs, order: docs[9] });
+  const person = (name, office = 'Some Office') => ({ name, position: 'Position', office });
+  const sig = { prepared: person('Preparer'), district: person('Checker'), regional: person('Recommender', 'Region 3 Office'), gm: person('Boss', 'National Housing Authority') };
+  const body = memoBodyXml(m, '2026-11-23', sig);
+  assert.ok(body.includes('THRU:') && body.includes('Region 3 Office') && !body.includes('National Housing Authority'));
+  // From "For consideration." to the end, every paragraph keeps with the next: Word moves the signatures whole.
+  const block = body.slice(body.lastIndexOf('<w:p>', body.indexOf('For consideration.')));
+  assert.equal(block.split('<w:p>').length - 1, block.split('<w:keepNext/>').length - 1);
+  assert.ok(block.split('<w:p>').length > 20);
+  // Below the GM, the office stays.
+  const regional = memoBodyXml(orderMemo({ project, docs: [...docs, vo2], order: vo2 }), '2026-10-05', { ...sig, regional: person('Approver', 'Region 3 Office') });
+  assert.ok(regional.includes('Region 3 Office'));
+  const letter = letterBodyXml({ ...m, letter: ['Body.'] }, '2026-11-23', { name: 'X' }, sig.gm, 'Contractor');
+  assert.ok(letter.includes('BOSS') && !letter.includes('National Housing Authority'));
 });
