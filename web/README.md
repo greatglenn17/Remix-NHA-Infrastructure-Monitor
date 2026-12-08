@@ -129,6 +129,16 @@ is read only.
   Certified Budget Allocation block (FMD, FSG) and the funds line. Signatories by cost alone (`M.costChain`).
   **Download letter** makes the letter granting the CTE or approving the VO, from the approver, with the contractor's
   receipt and conforme; the addressee is kept per project in `users/{uid}/memo/contractor-{projectUuid}`.
+- **Memo** on a billing under Payments (Super Admin only) makes the memo recommending it for payment, worded as the
+  district's own (`M.billingMemo`): CBIA housing ("Claim for payment for the Nth Progress Billing", land 50/40/10% of
+  MC 2021-027, land development by developed lots, M1/M2 by housing units, the contract cost and the notarized MOA) or
+  a bid contract ("Claim for release of payment", its share of the current contract cost per the SWA, or the 15%
+  advance under R.A. 9184 or 12009). Over PhP 50M it goes FOR the General Manager THRU the Regional Manager, else FOR
+  the Regional Manager; the District signs it. Subject and body are editable (`**text**` prints in bold); the format,
+  notarized date and law are kept per project in the same `contractor-{projectUuid}` document.
+- In every memo and letter the signatures are table rows that cannot split (Prepared/Checked side by side, then
+  Recommending Approval and Approved centered), so the page turns only between rows and no page ends with a big
+  blank. The General Manager prints with no office line.
 - **Draft with AI** in that form sends the Project Engineer's Insight (optional: what the letter leaves out), the contractor's scanned letter (the PDF or photo attached to the latest
   developer request of that type) and the memo's records (`M.factsText`) to the callable Cloud Function
   `draftMemoJustification` (`functions/memoDraft.js`), which has Claude write the justification in the memos' style

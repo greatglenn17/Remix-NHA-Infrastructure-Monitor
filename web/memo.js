@@ -1,7 +1,8 @@
 // Memorandums recommending an order for approval (MC 2020-053, formats of MC 2021-028), as an editable Word file built
 // on the district's own memo (shared/memo-template.docx: its letterhead, styles and page set-up, with {{BODY}} where the
 // memo goes and {{RUNNING}} in the later pages' header). Covers the suspension orders (WSO, CWSO, WRO), contract time
-// extensions (CTE, Annex E-2) and variation orders (Annex F-2), and for a CTE or VO the letter to the contractor.
+// extensions (CTE, Annex E-2) and variation orders (Annex F-2), and for a CTE or VO the letter to the contractor; and the
+// memo recommending a billing for payment, worded as the district's own (CBIA housing on its MOA, or a bid contract).
 import * as L from './logic.js';
 import { peso, longDate } from './print.js';
 import { unzip } from './chart-excel.js';
@@ -12,11 +13,13 @@ export const MEMO_ROLES = [
   ['principal', 'Principal Engineer / Architect (Division Manager)', 'Principal Engineer A', ''],
   ['district', 'District Manager', 'District Manager', ''],
   ['regional', 'Regional Manager', 'Regional Manager', 'Region 3 Office'],
-  ['gm', 'General Manager', 'General Manager', 'National Housing Authority'],
+  ['gm', 'General Manager', 'General Manager', ''], // GLENN: the GM signs and is addressed with no office line
   // A VO's "Certified Budget Allocation" (Annex F, additive or with cost).
   ['fmd', 'Finance Management Department', 'Department Manager', 'FMD'],
   ['fsg', 'Financial Services Group', 'Group Manager', 'FSG'],
 ];
+/** Signatory `r`'s saved name, position and office; the General Manager's office line is left out. */
+export const signatoryOf = (sig, r) => (r === 'gm' ? { ...sig[r], office: '' } : sig[r] || {});
 const TITLE = { district: 'District Manager', regional: 'Regional Manager', gm: 'General Manager' };
 
 /**
@@ -54,10 +57,10 @@ export function inWords(n) {
     if (n >= size) return `${inWords(Math.floor(n / size))} ${name}${n % size ? ` ${inWords(n % size)}` : ''}`;
   }
 }
-/** 3519523.58 as "Three Million … Twenty-Three Pesos and 58/100", as the memos and letters write amounts. */
+/** 3519523.58 as "Three Million … Twenty-Three Pesos and 58/100", 11266000 as "Eleven Million … Thousand Pesos", as the memos and letters write amounts. */
 export function pesoWords(n) {
   const cents = Math.round(Math.abs(Number(n) || 0) * 100);
-  return `${inWords(Math.floor(cents / 100))} Pesos and ${String(cents % 100).padStart(2, '0')}/100`;
+  return `${inWords(Math.floor(cents / 100))} Pesos${cents % 100 ? ` and ${String(cents % 100).padStart(2, '0')}/100` : ''}`; // whole pesos: no "and 00/100", as the district writes it
 }
 const daysText = n => `${inWords(n)} (${n}) calendar days`;
 
@@ -319,6 +322,77 @@ export function variationMemo({ project, docs, order, letterDate = '' }) {
   };
 }
 
+/* ---------- Billing memos ---------- */
+
+const ORDINALS = ['', 'First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth', 'Eleventh', 'Twelfth',
+  'Thirteenth', 'Fourteenth', 'Fifteenth', 'Sixteenth', 'Seventeenth', 'Eighteenth', 'Nineteenth', 'Twentieth'];
+/** 1 as "1st", 22 as "22nd", 13 as "13th". */
+export const nth = n => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+/** "Second (2nd)", or "21st" past the twentieth, as the contract billings write it. */
+const nthWord = n => (ORDINALS[n] ? `${ORDINALS[n]} (${nth(n)})` : nth(n));
+const count = n => (Number.isInteger(n) ? `${inWords(n).toLowerCase()} (${n})` : String(n));
+const pesoFig = n => `Php${peso(n).replace(/^Php\s*/, '')}`;
+/** The procurement laws a bid contract's advance payment cites. */
+export const BILLING_LAWS = { 'R.A. 9184': 'Annex E of the 2016 Revised IRR of R.A. 9184', 'R.A. 12009': 'Section 71.2 of the IRR of R.A. 12009' };
+/** MC 2021-027's cost-of-land tranches: 50% at signing, 40% on the surety bond, 10% once the title is with NHA. */
+const LAND_TRANCHES = [50, 40, 10];
+
+/**
+ * The memo recommending `payment` (a saved billing) for payment, as the district writes it: `cbia` for housing under
+ * the CBIA, on its notarized MOA; otherwise a bid contract's, with its share of the contract cost (the SWA). Over PHP 50M
+ * it goes FOR the General Manager THRU the Regional Manager, else FOR the Regional Manager; the District signs it.
+ * `notarized` is the MOA's or the contract's date; `law` a BILLING_LAWS key, for an advance payment.
+ * Text between ** prints in bold.
+ */
+export function billingMemo({ project, docs, payment, payments, cbia, notarized = '', law = 'R.A. 9184' }) {
+  const cost = L.currentCost(project, docs), original = L.originalCost(project), gross = Number(payment.grossAmount) || 0;
+  const roles = cost > 50_000_000 ? ['district', 'regional', 'gm'] : ['district', 'regional'], approver = roles.at(-1);
+  const title = TITLE[approver], whose = approver === 'gm' ? 'his' : 'her'; // as the district's own billing memos
+  const name = project.name || '-', loc = project.location || '', contractor = project.contractor || '-';
+  const br = project.boardResolution || '__________', when = notarized ? longDate(notarized) : '__________';
+  const advance = L.isAdvance(payment), works = L.byBillingDate(payments).filter(p => !L.isAdvance(p));
+  const n = works.findIndex(p => p.uuid === payment.uuid) + 1 || works.length + 1;
+  const last = `Should the ${title} approve the above recommendation, attached are pertinent documents duly reviewed and found to be proper and in order for ${whose} signature.`;
+  let subject, body, short;
+  if (cbia) {
+    const type = payment.billingType || '', units = L.billedUnits(payment);
+    const tranche = LAND_TRANCHES[works.filter(p => p.billingType === type).findIndex(p => p.uuid === payment.uuid)] ?? '__';
+    const [what, tag] = type === 'Land acquisition' ? [`– ${tranche}% Cost of Land`, `${tranche}% COST OF LAND`]
+      : type === 'Land development' ? [`for Land Development covering ${count(units)} developed lots`, `${units} DEVELOPED LOTS`]
+      : /^M[12]/.test(type) ? (m => [`for Housing Construction – Milestone ${m} (${m === '1' ? 80 : 20}%) covering ${count(units)} housing units`, `MILESTONE ${m} – ${units} HOUSING UNITS`])(type[1])
+      : [payment.name ? `– ${payment.name}` : '', payment.name || ''];
+    short = `${nth(n)} Progress Billing`;
+    subject = `CLAIM FOR PAYMENT FOR THE ${nth(n)} PROGRESS BILLING${tag ? ` (${tag})` : ''} UNDER THE CONTRACT: ${name}${loc ? ` LOCATED AT ${loc}` : ''}`;
+    body = [
+      `May we recommend the approval of the claim for payment for the ${short} ${what} amounting to **${pesoWords(gross).toUpperCase()} (${pesoFig(gross)})**, under the contract: **${name.toUpperCase()}**${loc ? ` located at ${loc}` : ''}.`,
+      `We wish to inform the ${title} that the aforementioned project amounting to **${pesoWords(cost).toUpperCase()} (${pesoFig(cost)})**, was approved by the Board under Resolution No. ${br}, and duly covered by the notarized Memorandum of Agreement dated ${when}.`,
+      last,
+    ];
+  } else if (advance) {
+    const pct = original ? Math.round((gross / original) * 100) : 15;
+    short = `${pct}% Advance Payment`;
+    subject = `CLAIM FOR RELEASE OF ${inWords(pct)} PERCENT (${pct}%) ADVANCE PAYMENT FOR THE CONTRACT: ${name}${loc ? ` AT ${loc}` : ''}`;
+    body = [
+      `May we recommend approval of the request of **${contractor}** for the release of ${inWords(pct)} Percent (${pct}%) Advance payment under the contract: **${name}${loc ? ` at ${loc}` : ''}**, amounting to **${pesoWords(gross)} (${pesoFig(gross)})**.`,
+      `We wish to inform the ${title} that the Board approved the award of the said contract under ${br}, and that the contract was notarized on ${when}. The contractor requested the ${inWords(pct).toLowerCase()} percent (${pct}%) advance payment in accordance with ${BILLING_LAWS[law] || law}.`,
+      last,
+    ];
+  } else {
+    const share = cost ? ((gross / cost) * 100).toFixed(2) : '0.00';
+    short = `${nthWord(n)} Progress Billing`;
+    subject = `CLAIM FOR RELEASE OF PAYMENT FOR ${nthWord(n)} PROGRESS BILLING UNDER THE CONTRACT: ${name}${loc ? ` AT ${loc}` : ''}`;
+    body = [
+      `May we recommend approval of the request of **${contractor}** for the release of payment for the ${short} under the contract: **${name}${loc ? ` at ${loc}` : ''}**, amounting to **${pesoWords(gross)} (${pesoFig(gross)})** equivalent to **${share}%** (please refer to the attached Statement of Work Accomplishment) of the total ${cost !== original ? 'revised ' : ''}project cost.`,
+      `We wish to inform the ${title} that the Board approved the award of the said contract under ${br}, and that the contract was notarized on ${when}.`,
+      last,
+    ];
+  }
+  return {
+    kind: 'BILL', roles, cost, amount: gross, number: n, subject: subject.toUpperCase(), body: body.join('\n\n'),
+    running: `Claim for payment: ${short}, ${name}`, fileName: fileNameOf(`Billing memo - ${short}`, project),
+  };
+}
+
 /** What the AI draft is given besides the letter (functions/memoDraft.js): the order, the contractual data and the records draft. */
 export const factsText = (m, order) => [
   `Order: ${m.long}${['WSO', 'CWSO', 'WRO'].includes(m.kind) ? ` (${m.partial ? 'partial' : 'full'})` : ''}`, `Order record: ${order.documentName} | ${order.remarks || '-'}`,
@@ -341,23 +415,49 @@ function p(runs, { jc = 'both', keep = false, num = false, border = false, tabs 
 }
 const blank = () => p('');
 const text = (t, o = {}) => p(run(t, o.bold, o.size ?? 24), o);
+/** A paragraph with the parts between ** in bold. */
+const rich = (t, o = {}) => p(String(t).split('**').map((x, i) => (x ? run(x, i % 2 === 1) : '')).join(''), o);
 const DATA = { tabs: '<w:tabs><w:tab w:val="left" w:pos="3600"/><w:tab w:val="left" w:pos="3960"/></w:tabs>', ind: '<w:ind w:left="3960" w:hanging="3240"/>', size: 0 };
 /** A table, without borders unless `lines`: `widths` in twentieths of a point, `rows` of cells, each cell its paragraphs' XML. */
 const grid = (widths, rows, lines = false) => `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(b => `<w:${b} w:val="${lines ? 'single' : 'none'}" w:sz="${lines ? 4 : 0}" w:space="0" w:color="auto"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="0000"/></w:tblPr>`
   + `<w:tblGrid>${widths.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`
   + rows.map(r => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((cell, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/></w:tcPr>${cell || p('')}</w:tc>`).join('')}</w:tr>`).join('') + '</w:tbl>';
-/** A signature: its caption, room to sign, then the name in capitals and bold, the position and the office. */
-const signature = (caption, s = {}, jc = 'left') => [caption ? text(caption, { jc, keep: true }) : '', blank(), blank(), blank(),
-  text((s.name || '').toUpperCase(), { jc, bold: true, keep: true }), text(s.position || '', { jc, keep: true }), text(s.office || '', { jc })].join('');
+/** A signature as its paragraphs, the office line kept even when blank so the two columns of `signatures` line up. */
+const sign = (caption, s = {}, jc = 'left') => [caption ? text(caption, { jc }) : '', blank(), blank(), blank(), text((s.name || '').toUpperCase(), { jc, bold: true }),
+  text(s.position || '', { jc }), text(s.office || '', { jc })].filter(Boolean);
+/**
+ * The signatures, a table row each that cannot split: [left, right] paragraph lists side by side, or [one] across the
+ * page (centered by its own paragraphs). The page can turn between rows, never inside one, so no page ends with a big
+ * blank (GLENN, 2026-12-09).
+ */
+function signatures(...rows) {
+  const tr = cells => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells}</w:tr>`, tc = (w, paras, span = '') => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span}</w:tcPr>${paras.join('') || blank()}</w:tc>`;
+  // No cell margins, so the signatures line up with the text above them.
+  return grid([4536, 4536], []).replace('<w:tblLook', '<w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook').replace('</w:tbl>', `${rows.map(([a, b], i) => {
+    const gap = i < rows.length - 1 ? [blank(), blank()] : []; // two lines between signatures (GLENN, 2026-12-09)
+    if (!b) return tr(tc(9072, [...a, ...gap], '<w:gridSpan w:val="2"/>'));
+    const n = Math.max(a.length, b.length), pad = x => [...x, ...Array(n - x.length).fill(blank()), ...gap];
+    return tr(tc(4536, pad(a)) + tc(4536, pad(b)));
+  }).join('')}</w:tbl>`);
+}
+/** The memo's date, MEMORANDUM, FOR (`approving`), THRU when `thru` is given, SUBJECT, and the rule under them. */
+function heading(date, subject, approving, thru) {
+  const person = s => [text((s.name || '').toUpperCase(), { bold: true, jc: 'left' }), text(s.position || '', { jc: 'left' }), s.office ? text(s.office, { jc: 'left' }) : ''].join('');
+  const head = [['FOR:', person(approving)], ...(thru ? [['THRU:', person(thru)]] : []), ['SUBJECT:', text(subject, { bold: true })]];
+  return [
+    blank(), blank(), // below the letterhead, as in the template's own memo
+    text(longDate(date)), blank(), text('MEMORANDUM', { bold: true }), blank(),
+    grid([1980, 7092], head.flatMap(([label, cell], i) => [[text(label), cell], ...(i < head.length - 1 ? [[blank(), blank()]] : [])])),
+    p('', { border: true }), blank(),
+  ].join('');
+}
 
 /**
  * The memo's body XML. `m` is suspensionMemo's, with the engineer's edits; `date` the memo's date (yyyy-MM-dd); `sig`
  * the signatories by role, `prepared` included, each {name, position, office}.
  */
 export function memoBodyXml(m, date, sig) {
-  const [checked, recommending, approving] = m.roles.map(r => sig[r] || {});
-  const person = s => [text((s.name || '').toUpperCase(), { bold: true, jc: 'left' }), text(s.position || '', { jc: 'left' }), text(s.office || '', { jc: 'left' })].join('');
-  const head = [['FOR:', person(approving)], ...(m.roles[2] === 'gm' ? [['THRU:', person(recommending)]] : []), ['SUBJECT:', text(m.subject, { bold: true })]];
+  const [checked, recommending, approving] = m.roles.map(r => signatoryOf(sig, r));
   const paras = t => t.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).flatMap(x => [text(x.replace(/\s*\n\s*/g, ' ')), blank()]).join('');
   const section = (title, body) => (body.trim() ? text(title, { bold: true, num: true }) + blank() + paras(body) : '');
   // The Revision of Contract: a bordered table, its head in bold, in 10-point type.
@@ -367,10 +467,7 @@ export function memoBodyXml(m, date, sig) {
     + grid(t.widths, [t.head, ...t.rows].map((r, i) => r.map((x, j) => cell(x, i === 0, j === r.length - 1))), true) + blank() : '';
   const [fmd, fsg] = (m.budget || []).map(r => sig[r] || {});
   return [
-    blank(), blank(), // below the letterhead, as in the template's own memo
-    text(longDate(date)), blank(), text('MEMORANDUM', { bold: true }), blank(),
-    grid([1980, 7092], head.flatMap(([label, cell], i) => [[text(label), cell], ...(i < head.length - 1 ? [[blank(), blank()]] : [])])),
-    p('', { border: true }), blank(),
+    heading(date, m.subject, approving, m.roles[2] === 'gm' ? recommending : null),
     text(m.opening), blank(), text('Hereunder are pertinent data and information, to wit:'), blank(),
     text('Contractual Data:', { bold: true, num: true }), blank(),
     ...m.rows.map(([label, value, sub]) => p(`${run(label, false, 0)}${run(`\t:\t${value}`, false, 0)}`, { ...DATA, after: sub ? 0 : 240 })
@@ -380,12 +477,23 @@ export function memoBodyXml(m, date, sig) {
     revision,
     section('Recommendation', m.recommendation),
     m.funds ? text(m.funds) + blank() : '',
-    text('For consideration.'), blank(), blank(),
-    grid([4536, 4536], [[signature('Prepared By:', sig.prepared), signature('Checked and reviewed by:', checked)]]),
-    blank(), blank(), signature('Recommending Approval:', recommending, 'center'),
-    // A VO with cost: the budget certified by FMD and FSG before the approver signs (Annex F).
-    ...(m.budget?.length ? [blank(), blank(), text('Certified Budget Allocation: ___________', { jc: 'left', keep: true }), grid([4536, 4536], [[signature('', fmd), signature('', fsg)]])] : []),
-    blank(), blank(), signature('Approved By:', approving, 'center'),
+    // Two lines after "For consideration." and between signatures, three to sign on; the page turns only between rows.
+    signatures([[text('For consideration.'), blank(), blank(), ...sign('Prepared By:', sig.prepared)], [blank(), blank(), blank(), ...sign('Checked and reviewed by:', checked)]],
+      // A VO with cost: the budget certified by FMD and FSG before the approver signs (Annex F).
+      ...(m.budget?.length ? [[[text('Certified Budget Allocation: ___________', { jc: 'left' }), ...sign('', fmd)], [blank(), ...sign('', fsg)]]] : []),
+      [sign('Recommending Approval:', recommending, 'center')], [sign('Approved By:', approving, 'center')]),
+  ].join('');
+}
+
+/** A billing memo's body XML (billingMemo's `m`, with the engineer's edits): signed by the District, then whoever recommends and approves. */
+export function billingBodyXml(m, date, sig) {
+  const [signs, ...up] = m.roles.map(r => signatoryOf(sig, r)), approving = up.at(-1);
+  return [
+    heading(date, m.subject, approving, up.length > 1 ? up[0] : null),
+    ...m.body.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).flatMap(x => [rich(x.replace(/\s*\n\s*/g, ' ')), blank()]),
+    // GLENN's spacing (2026-12-09): two lines after "For consideration." and between signatures, three to sign on.
+    signatures([[text('For consideration.'), blank(), blank(), ...sign('Prepared By:', signs)]],
+      ...(up.length > 1 ? [[sign('Recommending Approval:', up[0], 'center')]] : []), [sign('Approved By:', approving, 'center')]),
   ].join('');
 }
 
@@ -401,17 +509,17 @@ export function letterBodyXml(m, date, to, signer, contractor) {
     ...[to.position, contractor, ...String(to.address || '').split('\n')].map(x => (x || '').trim()).filter(Boolean).map(x => text(x, left())), blank(),
     text(to.salutation || 'Dear Sir/Madam:', left()), blank(),
     ...m.letter.flatMap(x => [text(x), blank()]),
-    text('Very truly yours,', left({ keep: true })), blank(), blank(), blank(),
-    text((signer.name || '').toUpperCase(), left({ bold: true, keep: true })), text(signer.position || '', left({ keep: true })), text(signer.office || '', left()), blank(),
-    text('RECEIPT ACKNOWLEDGED AND CONFORME:', left({ bold: true, keep: true })),
-    ...['Signature over Printed Name', 'Official Designation', 'Date'].flatMap(x => [blank(), text('_______________________________', left({ keep: true })), text(x, left())]),
+    signatures([[text('Very truly yours,', left()), blank(), blank(), blank(),
+      text((signer.name || '').toUpperCase(), left({ bold: true })), text(signer.position || '', left()), ...(signer.office ? [text(signer.office, left())] : [])]],
+    [[text('RECEIPT ACKNOWLEDGED AND CONFORME:', left({ bold: true })),
+      ...['Signature over Printed Name', 'Official Designation', 'Date'].flatMap(x => [blank(), text('_______________________________', left()), text(x, left())])]]),
   ].join('');
 }
 
 /** The template's parts with `body` and the running header filled in, as a .docx. */
-async function fill(template, body, running) {
+async function fill(template, body, running, margins = null) {
   const files = await unzip(template, true), utf8 = new TextDecoder(), put = (name, f) => { files[name] = new TextEncoder().encode(f(utf8.decode(files[name]))); };
-  put('word/document.xml', x => x.replace('{{BODY}}', () => body));
+  put('word/document.xml', x => x.replace('{{BODY}}', () => body).replace(/<w:pgMar [^>]*\/>/, all => (margins ? Object.entries(margins).reduce((t, [k, v]) => t.replace(new RegExp(`w:${k}="\\d+"`), `w:${k}="${v}"`), all) : all)));
   if (files['word/header1.xml']) put('word/header1.xml', x => x.replace('{{RUNNING}}', () => xml(running)));
   return globalThis.SheetExport.zip(Object.entries(files));
 }
@@ -419,4 +527,6 @@ async function fill(template, body, running) {
 export const letterDocx = (template, m, date, to, signer, contractor) => fill(template, letterBodyXml(m, date, to, signer, contractor), '');
 
 /** The memo as a .docx: the template's parts with the body and the running header filled in. */
-export const memoDocx = (template, m, date, sig) => fill(template, memoBodyXml(m, date, sig), m.running);
+// A billing memo has the narrower bottom margin of the district's own billing memos, which fits them on one page.
+export const memoDocx = (template, m, date, sig) => (m.kind === 'BILL' ? fill(template, billingBodyXml(m, date, sig), m.running, { bottom: 576, footer: 415 })
+  : fill(template, memoBodyXml(m, date, sig), m.running));

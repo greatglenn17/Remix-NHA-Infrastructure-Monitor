@@ -1319,6 +1319,7 @@ function drawProject(page) {
   main.querySelectorAll('[data-bill-request]').forEach(b => { b.onclick = () => { const r = c.of('developer_requests').find(x => x.uuid === b.dataset.billRequest); if (r) billingForm(c, null, r); }; });
   // The saved billing, not the card's net one: an edit starts from what is stored.
   main.querySelectorAll('[data-edit-billing]').forEach(b => { b.onclick = () => { const p = allPayments.find(x => x.uuid === b.dataset.editBilling); if (p) billingForm(c, p); }; });
+  main.querySelectorAll('[data-bill-memo]').forEach(b => { b.onclick = () => { const p = allPayments.find(x => x.uuid === b.dataset.billMemo); if (p) billingMemoForm(c, p, allPayments); }; });
   const letterAdd = document.getElementById('letter-add');
   if (letterAdd) letterAdd.onclick = () => editLetter(c, null);
   const requestAdd = document.getElementById('request-add');
@@ -3864,6 +3865,97 @@ function editRequest(c, r) {
   d.showModal();
 }
 
+/** A memo signatory's name, position and office, as last saved (`names`) or the role's usual ones. */
+function memoSigner(c, names, [key, legend, position, office]) {
+  const v = names[key] || (key === 'prepared' ? { name: s.profile.name } : {});
+  return `<fieldset class="memo-sig" data-role="${key}"><legend>${esc(legend)}</legend>
+    <label class="field"><span>Name</span><input name="name" value="${esc(v.name || '')}" autocomplete="off"></label>
+    <label class="field"><span>Position</span><input name="position" value="${esc(v.position || position || '')}" autocomplete="off"></label>
+    <label class="field"><span>Office</span><input name="office" value="${esc(v.office || office || c.project.implementingOffice || '')}" autocomplete="off"></label></fieldset>`;
+}
+
+/** Saves `bytes` as a Word file named `name`.docx. */
+function saveDocx(bytes, name) {
+  const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${name}.docx` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+
+/**
+ * The memo recommending `payment` (a saved billing) for payment, as a Word file on the district's letterhead
+ * (memo.js billingMemo): CBIA housing on its notarized MOA, or a bid contract with its share of the cost. The
+ * format, the notarized date and the law are kept per project, the signatories per person, beside the order memos'.
+ */
+async function billingMemoForm(c, payment, payments) {
+  const saved = doc(db, 'users', s.user.uid, 'memo', 'signatories'), savedProject = doc(db, 'users', s.user.uid, 'memo', `contractor-${c.project.projectUuid}`);
+  const [names, kept] = await Promise.all([saved, savedProject].map(x => getDoc(x).then(d => d.data() || {}).catch(() => ({}))));
+  const advance = L.isAdvance(payment);
+  const start = { cbia: kept.billingCbia ?? (/housing/i.test(c.project.projectType || '') && !advance), notarized: kept.notarized || '', law: kept.billingLaw || 'R.A. 9184' };
+  const draft = f => M.billingMemo({ project: c.project, docs: c.documents, payment, payments, ...f });
+  let m = draft(start);
+  const roles = m.roles.map((r, i) => {
+    const [, label, position, office] = M.MEMO_ROLES.find(x => x[0] === r);
+    return [r, `${i === 0 ? 'Signed by' : i === m.roles.length - 1 ? 'Approved by' : 'Recommending approval'} (${label})`, position, office];
+  });
+  const d = document.createElement('dialog');
+  d.className = 'help edit-form memo-form';
+  d.innerHTML = `<form novalidate>
+    <h2>Billing memo: ${esc(payment.name || payment.billingType || 'Billing')}</h2>
+    <p class="muted">${esc(P.peso(m.amount))} of a ${esc(P.peso(m.cost))} contract: ${m.roles.length > 2 ? 'over PHP 50M, FOR the General Manager THRU the Regional Manager' : 'PHP 50M and below, FOR the Regional Manager'}.</p>
+    <div class="memo-pair">
+      <label class="field">Date of the memo<input type="date" name="date" value="${today()}" required></label>
+      <label class="field">Format<select name="cbia"><option value="1">CBIA housing (MOA)</option><option value="">Contract (public bidding)</option></select></label>
+      <label class="field" data-notarized>Date notarized<input type="date" name="notarized" value="${esc(start.notarized)}"></label>
+      ${advance ? `<label class="field">Advance payment under<select name="law">${Object.keys(M.BILLING_LAWS).map(k => `<option${k === start.law ? ' selected' : ''}>${esc(k)}</option>`).join('')}</select></label>` : ''}
+    </div>
+    <label class="field">Subject<textarea name="subject" rows="3">${esc(m.subject)}</textarea></label>
+    <label class="field">Body · a blank line starts a new paragraph; text between ** prints in bold<textarea name="body" rows="12">${esc(m.body)}</textarea></label>
+    <h3>Signatories</h3>
+    ${roles.map(r => memoSigner(c, names, r)).join('')}
+    <div class="form-foot"><div class="error" role="alert"></div>
+    <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn">Download memo</button></div></div>
+  </form>`;
+  const form = d.querySelector('form'), err = d.querySelector('.error'), done = () => { d.close(); d.remove(); };
+  form.cbia.value = start.cbia ? '1' : '';
+  const settings = () => ({ cbia: Boolean(form.cbia.value), notarized: form.notarized.value, law: form.law?.value || start.law });
+  // A new format, date or law redrafts the subject and body, unless they were edited.
+  const redraft = () => {
+    d.querySelector('[data-notarized]').firstChild.textContent = form.cbia.value ? 'Date of the notarized MOA' : 'Date the contract was notarized';
+    const next = draft(settings());
+    if (form.subject.value === m.subject) form.subject.value = next.subject;
+    if (form.body.value === m.body) form.body.value = next.body;
+    m = next;
+  };
+  form.cbia.onchange = form.notarized.onchange = redraft;
+  if (form.law) form.law.onchange = redraft;
+  redraft();
+  d.querySelector('[data-cancel]').onclick = done;
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date.value)) { err.textContent = 'Pick the date of the memo.'; return; }
+    const fields = f => Object.fromEntries([...f.elements].filter(x => x.name).map(x => [x.name, x.value.trim()]));
+    const sig = Object.fromEntries([...form.querySelectorAll('[data-role]')].map(f => [f.dataset.role, fields(f)]));
+    const button = d.querySelector('.actions .btn');
+    button.disabled = true; err.textContent = '';
+    try {
+      const template = await fetch('shared/memo-template.docx').then(r => { if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); });
+      saveDocx(await M.memoDocx(template, { ...m, subject: form.subject.value.trim(), body: form.body.value }, form.date.value, sig), m.fileName);
+      // Kept for the next memo; the file is made either way.
+      const f = settings();
+      setDoc(saved, sig, { merge: true }).catch(() => {});
+      setDoc(savedProject, { billingCbia: f.cbia, notarized: f.notarized, billingLaw: f.law }, { merge: true }).catch(() => {});
+      done();
+    } catch (x) {
+      console.error(x);
+      err.textContent = 'The Word file could not be made. Check your connection and try again.';
+      button.disabled = false;
+    }
+  };
+  document.body.append(named(d));
+  d.showModal();
+}
+
 /**
  * The memo recommending `order` (a WSO, CWSO or WRO) for approval, as a Word file on the district's letterhead
  * (memo.js). Everything is filled in from the records; the engineer checks the justification and the signatories,
@@ -3892,13 +3984,7 @@ async function memoForm(c, order) {
   const approver = M.MEMO_ROLES.find(x => x[0] === m.roles[2])[1];
   const why = kind === 'WSO' ? `${m.totalDays} days suspended with this order` : kind === 'CTE' ? `${m.totalDays} days asked` : `${P.peso(Math.abs(m.amount))}, ${m.percent.toFixed(2)}% of the original cost`;
   const cap = kind === 'VO' ? ` Additive VOs with this one: ${m.additivePercent.toFixed(2)}% of the original cost${m.additivePercent > 10 ? ', past the 10% limit: check before you send it.' : ' (limit 10%).'}` : '';
-  const person = ([key, legend, position, office]) => {
-    const v = names[key] || (key === 'prepared' ? { name: s.profile.name } : {});
-    return `<fieldset class="memo-sig" data-role="${key}"><legend>${esc(legend)}</legend>
-      <label class="field"><span>Name</span><input name="name" value="${esc(v.name || '')}" autocomplete="off"></label>
-      <label class="field"><span>Position</span><input name="position" value="${esc(v.position || position || '')}" autocomplete="off"></label>
-      <label class="field"><span>Office</span><input name="office" value="${esc(v.office || office || c.project.implementingOffice || '')}" autocomplete="off"></label></fieldset>`;
-  };
+  const person = role => memoSigner(c, names, role);
   const d = document.createElement('dialog');
   d.className = 'help edit-form memo-form';
   d.innerHTML = `<form novalidate>
@@ -3974,12 +4060,9 @@ async function memoForm(c, order) {
     try {
       const memo = { ...m, justification: form.justification.value, affected: form.affected?.value ?? '', recommendation: form.recommendation.value };
       const template = await fetch('shared/memo-template.docx').then(r => { if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); });
-      const bytes = asLetter ? await M.letterDocx(template, memo, form.date.value, addressee, sig[m.roles[2]], c.project.contractor)
+      const bytes = asLetter ? await M.letterDocx(template, memo, form.date.value, addressee, M.signatoryOf(sig, m.roles[2]), c.project.contractor)
         : await M.memoDocx(template, memo, form.date.value, sig);
-      const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${asLetter ? 'Letter - ' : ''}${m.fileName}.docx` });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+      saveDocx(bytes, `${asLetter ? 'Letter - ' : ''}${m.fileName}`);
       // Kept for the next memo; the file is made either way.
       setDoc(saved, sig, { merge: true }).catch(() => {});
       if (addressee) setDoc(savedTo, addressee, { merge: true }).catch(() => {});
@@ -5022,7 +5105,7 @@ function paymentsBody({ project, payments, advances, cost, billed, of }) {
   // Only the recoupment: VAT and withholding tax are hidden here (user, 2026-11-28); the DV and the edit form still have them.
   const cuts = L.FACILITY_DEDUCTIONS.filter(([k]) => k === 'recoupmentAmount' && rows.some(p => Number(p[k])));
   const cell = (main, sub = '') => `${esc(main)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
-  const acts = p => `<td class="act">${p.fileUrl ? fileLink(p.fileUrl, 'Scanned DV') : ''}${editable ? `<button class="text-btn" data-edit-billing="${esc(p.uuid)}">${icon('edit', 'sm')}Edit</button>` : ''}</td>`;
+  const acts = p => `<td class="act">${p.fileUrl ? fileLink(p.fileUrl, 'Scanned DV') : ''}${editable ? `<button class="text-btn" data-edit-billing="${esc(p.uuid)}">${icon('edit', 'sm')}Edit</button>` : ''}${s.claims.role === 'SUPER_ADMIN' ? `<button class="text-btn" data-bill-memo="${esc(p.uuid)}">${icon('description', 'sm')}Memo</button>` : ''}</td>`;
   const blanks = n => '<td></td>'.repeat(n);
   const advanceRows = advances.map(p => `<tr><td class="name">${cell(p.name || L.ADVANCE_PAYMENT, p.dvNo ? `DV ${p.dvNo}` : 'No DV number')}</td>
     <td>${cell(L.displayDate(p.date || '-'), '15% of the original contract')}</td>
