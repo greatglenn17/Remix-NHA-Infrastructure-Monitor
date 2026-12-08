@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,6 +54,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun money(value: Double) = "%,.2f".format(Locale.US, value)
+
+/** An abstract row's fill on the screen: titles (parts, groups) and totals (subtotals, GRAND TOTAL) apart from the pay items. Never on a printed sheet. */
+internal fun abstractRowColor(kind: String, scheme: ColorScheme): Color = when (kind) {
+    "part", "group" -> scheme.primaryContainer
+    "subtotal", "total" -> scheme.surfaceVariant
+    else -> scheme.surface
+}
 
 /** A row of the summary card's table, ruled as the website's: the name, then Target, Actual and +/-. */
 @Composable
@@ -128,7 +136,7 @@ private fun ItemsHeader(scroll: ScrollState) {
 
 /**
  * Row [index] of the abstract in the table, the sheet's columns up to TO DATE and an empty cell left blank; a group is its
- * number, then its name across the rest. Groups, subtotals and the grand total are bold.
+ * number, then its name across the rest. Groups, subtotals and the grand total are bold and tinted ([abstractRowColor]).
  */
 @Composable
 private fun ItemRow(row: AbstractExcel.Row, index: Int, scroll: ScrollState) {
@@ -136,7 +144,8 @@ private fun ItemRow(row: AbstractExcel.Row, index: Int, scroll: ScrollState) {
     val bold = row.kind == "group" || row.kind == "subtotal" || row.kind == "total"
     fun qty(v: Double?) = v?.let(ProjectAbstracts::quantityText).orEmpty()
     fun amount(v: Double?) = v?.let(::money).orEmpty()
-    TableRow(scroll, Modifier.background(MaterialTheme.colorScheme.surface).semantics(mergeDescendants = true) {}.testTag("abstract_row_$index")) {
+    // A part in the table is its own pay item (Land Acquisition): its title is the heading above.
+    TableRow(scroll, Modifier.background(abstractRowColor(if (row.kind == "part") "item" else row.kind, MaterialTheme.colorScheme)).semantics(mergeDescendants = true) {}.testTag("abstract_row_$index")) {
         ItemCell(row.no, w[0], TextAlign.Start, bold)
         if (row.kind == "group") ItemCell(row.name, w.drop(1).fold(0.dp) { sum, x -> sum + x }, TextAlign.Start, bold)
         else {
@@ -156,11 +165,13 @@ private fun ItemRow(row: AbstractExcel.Row, index: Int, scroll: ScrollState) {
 private fun BillingFiguresDialog(
     abstract: ProjectAbstract,
     onDismiss: () -> Unit,
+    // A community facility's sheet is the abstract's own rows: only the period is typed.
+    facility: Boolean = false,
     // Where billed to date would pass the actual (BillingAbstract.printWarnings): shown, but the sheet still prints.
     warnings: (BillingAbstract.Period) -> List<String> = { emptyList() },
     onPrint: (BillingAbstract.Period) -> Unit
 ) {
-    val amounts = remember(abstract.rowsJson) { ProjectAbstracts.lineAmounts(abstract) }
+    val amounts = remember(abstract.rowsJson, facility) { if (facility) listOf(0.0, 0.0, 0.0) else ProjectAbstracts.lineAmounts(abstract) }
     var covered by remember { mutableStateOf("") }
     var lots by remember { mutableStateOf("") }
     var development by remember { mutableStateOf("") }
@@ -188,7 +199,7 @@ private fun BillingFiguresDialog(
                     FigureBox("Milestone 2 (units)", m2, "billing_m2") { m2 = it }
                 }
                 Text(
-                    "Previous is what the billings saved up to ${ProjectSchedule.displayDate(abstract.asOf)} came to. Nothing typed here is saved.",
+                    (if (facility) "The sheet is the abstract as of ${ProjectSchedule.displayDate(abstract.asOf)}." else "Previous is what the billings saved up to ${ProjectSchedule.displayDate(abstract.asOf)} came to.") + " Nothing typed here is saved.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 warned.forEach {
@@ -284,8 +295,10 @@ private fun NewAbstractDialog(abstracts: List<ProjectAbstract>, madeBy: String, 
                                 Column(Modifier.fillMaxWidth()) {
                                     Text(name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
                                     Text(
-                                        "${ProjectAbstracts.quantityText(row.qty ?: 0.0)} ${row.unit} · Previous ${ProjectAbstracts.quantityText(computed[i].prev[0] ?: 0.0)}",
-                                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant
+                                        "${ProjectAbstracts.quantityText(row.qty ?: 0.0)} ${row.unit} · Previous ${ProjectAbstracts.quantityText(computed[i].prev[0] ?: 0.0)}" +
+                                            // A housing construction item's previous in houses too: "≈ 120 units".
+                                            if (i in houses) " (${ProjectAbstracts.unitsText(row, computed[i].prev[0] ?: 0.0, units)})" else "",
+                                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.testTag("next_previous_$i")
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedTextField(
@@ -305,7 +318,11 @@ private fun NewAbstractDialog(abstracts: List<ProjectAbstract>, madeBy: String, 
                                 }
                             }
                             row.kind == "part" || row.kind == "group" -> item(key = i) {
-                                Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                                Text(
+                                    name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = scheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(top = 4.dp).fillMaxWidth().background(abstractRowColor(row.kind, scheme), MaterialTheme.shapes.extraSmall)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp).testTag("next_title_$i")
+                                )
                             }
                         }
                     }
@@ -372,8 +389,8 @@ fun ActualAccomplishmentSection(
     var making by rememberSaveable { mutableStateOf(false) }
     billing?.let { record ->
         BillingFiguresDialog(
-            record, onDismiss = { billing = null },
-            warnings = { period -> BillingAbstract.printWarnings(record, BillingAbstract.of(project, documents, payments, record, period, units)) }
+            record, onDismiss = { billing = null }, facility = com.example.data.model.isCommunityFacility(project.projectType),
+            warnings = { period -> if (com.example.data.model.isCommunityFacility(project.projectType)) emptyList() else BillingAbstract.printWarnings(record, BillingAbstract.of(project, documents, payments, record, period, units)) }
         ) { period -> billing = null; onPrintBilling(record, period) }
     }
 
@@ -498,7 +515,8 @@ fun ActualAccomplishmentSection(
                     StandingRow(row.name, listOf(row.target?.let(ProjectAbstracts::pct) ?: "-", ProjectAbstracts.pct(row.actual), ProjectAbstracts.diffText(row.diff)))
                 }
                 val inUnits = remember(viewed, abstracts, payments, units) { BillingAbstract.inUnits(viewed, abstracts, payments, units) }
-                if (!inMonthly && inUnits.isNotEmpty()) Column(Modifier.padding(top = 8.dp).testTag("units_table")) {
+                // A Community Facility has no lots or units to bill by.
+                if (!inMonthly && inUnits.isNotEmpty() && !com.example.data.model.isCommunityFacility(project.projectType)) Column(Modifier.padding(top = 8.dp).testTag("units_table")) {
                     // The contract's lots or units go with the name: a fifth column cuts "Contract" in two on a 360dp phone.
                     StandingRow("In lots and units", listOf("Done to date", "Billed", "Can still bill"), header = true)
                     inUnits.forEach { row ->
@@ -540,7 +558,7 @@ fun ActualAccomplishmentSection(
             if (row.kind == "part") block("part$i") {
                 val open = index !in folded
                 Surface(
-                    color = scheme.surfaceVariant, shape = MaterialTheme.shapes.small,
+                    color = abstractRowColor("part", scheme), shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth().clickable { if (open) folded += index else folded -= index }.testTag("abstract_part_$index")
                 ) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -52,8 +52,36 @@ export function currentCost(project, documents) {
   }, 0);
 }
 
-/** ProjectPayment.netAmount: what is paid after retention. */
-export const netAmount = p => (Number(p.grossAmount) || 0) * (1 - (Number(p.retentionPct) || 0) / 100);
+/**
+ * `pct`% of `gross` to the centavo, half a centavo up, as on the official billing. Worked in whole centavos: 1,282.35 × 10%
+ * in floating point is just under 128.235 and would round down.
+ */
+export const pctOf = (gross, pct) => Math.round(Math.round((Number(gross) || 0) * 100) * pct / 100) / 100;
+/** ProjectPayment.netAmount: what is paid after retention, held to the centavo. */
+export const netAmount = p => (Number(p.grossAmount) || 0) - pctOf(p.grossAmount, Number(p.retentionPct) || 0);
+/** ProjectPayment.paidAmount: the check, the net after retention less recoupment, VAT and withholding (a community facility's). */
+export const paidAmount = p => netAmount(p) - (Number(p.recoupmentAmount) || 0) - (Number(p.vatAmount) || 0) - (Number(p.withholdingAmount) || 0);
+/**
+ * facilityDeductions: a community facility's recoupment (15%, but no more than the advance `left` to recoup), VAT (5% ÷ 1.12)
+ * and withholding tax (2% ÷ 1.12) of the gross, to the centavo. Without an advance (`left` null) the recoupment is the full 15%.
+ */
+export const facilityDeductions = (gross, left = null) =>
+  ({ recoupmentAmount: Math.min(pctOf(gross, 15), left ?? Infinity), vatAmount: pctOf(gross, 5 / 1.12), withholdingAmount: pctOf(gross, 2 / 1.12) });
+/**
+ * A community facility's advance payment: its first billing, 15% of the original contract, paid in full and paid back
+ * through the recoupment of the billings after it. It is not work billed, so it stays out of the billed share and balances.
+ */
+export const ADVANCE_PAYMENT = 'Advance payment';
+export const isAdvance = p => p.billingType === ADVANCE_PAYMENT;
+export const advanceAmount = project => pctOf(project.contractCostOriginal, 15);
+/** What is still to recoup of the `advances`, from every billing in `payments` but `except` (the one being edited); null without an advance. */
+export function advanceLeft(advances, payments, except = null) {
+  if (!advances.length) return null;
+  const sum = (list, k) => list.reduce((t, p) => t + (p.uuid && p.uuid === except?.uuid ? 0 : Number(p[k]) || 0), 0);
+  return Math.max(0, Math.round((sum(advances, 'grossAmount') - sum(payments, 'recoupmentAmount')) * 100) / 100);
+}
+/** The form fields of facilityDeductions, with their labels. */
+export const FACILITY_DEDUCTIONS = [['recoupmentAmount', 'Recoupment'], ['vatAmount', 'VAT'], ['withholdingAmount', 'Withholding tax']];
 
 /**
  * netBillings: each billing's share and balance after it on the net. They are saved from the gross with that day's
@@ -149,6 +177,18 @@ export function cellOf(day) {
   return [Math.floor(d / MONTH_DAYS) + 1, (Math.floor((d % MONTH_DAYS) / CELL_DAYS) + 1) * CELL_DAYS];
 }
 
+/** The calendar date (yyyy-MM-dd) of contract `day` of a project started on `start`, which is day 1; null where the start date does not read. */
+export function chartDayDate(start, day) {
+  const t = isoDay(start);
+  return t == null ? null : new Date(t + (day - 1) * DAY).toISOString().slice(0, 10);
+}
+
+/** The planned accomplishment (%) of a chart by the end of contract `day`, each item's amount spread evenly over its bars' days: the S-curve to the day. */
+export function chartPctOn(v, day) {
+  const total = chartTotal(v);
+  return total <= 0 ? 0 : (v.items || []).reduce((t, i) => t + (Number(i.amount) || 0) * plannedShare(i, day), 0) / total * 100;
+}
+
 /** BarChart.months: the S-curve, Month 1 to the month holding the last bar, as monthly and cumulative %. */
 export function chartMonths(v) {
   const total = chartTotal(v), count = Math.ceil(chartLastDay(v) / MONTH_DAYS);
@@ -166,7 +206,8 @@ export function chartMonths(v) {
  * BarChart.planOn: on `today` (yyyy-MM-dd), the chart version in force (and all `versions`), its contract day and the planned
  * accomplishment (%); null without a chart or start date. Each item's amount is spread evenly over its bars' contract
  * days (the start date is day 1); a revised chart applies from its effective date; approved suspensions taking effect
- * on or after it stop the clock, a Partial one only for the items it names.
+ * on or after it stop the clock, a Partial one only for the items it names, except the days an approved time extension
+ * already covers: its days the chart draws past the contract duration, less the suspended days drawn before it took effect.
  */
 export function planOn(project, docs, today) {
   const versions = chartVersions(project.barChartJson);
@@ -175,12 +216,17 @@ export function planOn(project, docs, today) {
   if (start == null || now == null) return null;
   const v = [...versions].reverse().find(x => { const e = isoDay(x.effective); return e == null || e <= now; }) || versions[0];
   const from = Math.max(isoDay(v.effective) ?? start, start);
-  const dayOf = item => (now - start) / DAY + 1 - suspendedDays(docs, from, now, item);
+  // shortcut: an extension is taken to be for the suspensions, as the office grants them; one for another cause would hide a later suspension too.
+  const extended = Math.max(0, Math.min(addedDays(docs), chartLastDay(v) - (Number(project.contractDurationDays) || 0)));
+  const dayOf = item => (now - start) / DAY + 1
+    - Math.max(0, suspendedDays(docs, from, now, item) - Math.max(0, extended - suspendedDays(docs, start, from - DAY, item)));
   const total = chartTotal(v);
   const plannedPct = total <= 0 ? 0 : (v.items || []).reduce((t, i) => t + (Number(i.amount) || 0) * plannedShare(i, dayOf(i.name)), 0) / total * 100;
   // Plan.itemTargets: each item's planned accomplishment (% of the item, 2 decimals).
   const itemTargets = Object.fromEntries((v.items || []).map(i => [i.name, Math.round(plannedShare(i, dayOf(i.name)) * 10000) / 100]));
-  return { version: v, versions, day: dayOf(undefined), plannedPct, itemTargets };
+  // Plan.itemPcts: each item's planned work so far as % of the whole project, unrounded (plannedPct is their sum).
+  const itemPcts = Object.fromEntries((v.items || []).map(i => [i.name, total <= 0 ? 0 : (Number(i.amount) || 0) * plannedShare(i, dayOf(i.name)) / total * 100]));
+  return { version: v, versions, day: dayOf(undefined), plannedPct, itemTargets, itemPcts };
 }
 
 /** BarChart.targetOn: the planned accomplishment (%) on `today`, or null without a chart. */
@@ -241,20 +287,37 @@ export function withEndDate(remarks, end) {
 /**
  * BarChart.periods: each approved suspension (and continuance) with its Effectivity and when work resumes, the earlier
  * of its resumption order's Effectivity and the day after its End, its last suspended day (UTC ms); a null end means
- * it is still suspended.
+ * it is still suspended. Its resumption order is the first of its number to take effect on or after its own first
+ * day (an earlier one resumed work before it was ordered); a Partial resumption leaves a Full suspension on. `by` is
+ * that order when it cut the suspension short of its End.
  */
 function periods(docs) {
   const approved = (docs || []).filter(d => /^approved$/i.test(d.status || ''));
-  const resumptions = approved.filter(d => /work resumption/i.test(d.documentName || ''));
   const field = (remarks, key) => isoDay((new RegExp(`${key}: (\\d{4}-\\d{2}-\\d{2})`).exec(remarks || '') || [])[1]);
+  const resumptions = approved.filter(d => /work resumption/i.test(d.documentName || ''))
+    .map(r => [r, field(r.remarks, 'Effectivity')]).filter(x => x[1] != null).sort((a, b) => a[1] - b[1]);
   return approved.filter(d => /work suspension/i.test(d.documentName || '')).flatMap(d => {
-    const begin = field(d.remarks, 'Effectivity');
+    const begin = field(d.remarks, 'Effectivity'), name = d.documentName || '';
     if (begin == null) return [];
-    const r = resumptions.find(x => orderNo(x.documentName) === orderNo(d.documentName));
+    const [by, resumed] = resumptions.find(([r, on]) => on >= begin && orderNo(r.documentName) === orderNo(name)
+      && (isPartialOrder(name) || !isPartialOrder(r.documentName))) || [];
     const last = field(withEnd(d.remarks), 'End');
-    const ends = [last == null ? null : last + DAY, r ? field(r.remarks, 'Effectivity') : null].filter(x => x != null);
-    return [{ d, begin, end: ends.length ? Math.min(...ends) : null }];
+    const cut = resumed != null && (last == null || resumed <= last);
+    return [{ d, begin, end: cut ? resumed : last == null ? null : last + DAY, ...(cut && { by }) }];
   });
+}
+
+/**
+ * An approved suspension's or continuance's remarks as it took effect: one its resumption order cut short ends the day
+ * before that order's Effectivity, the Duration following, with a note of the order and of the days approved. The
+ * record itself keeps what was approved. Any other order's remarks come back unchanged.
+ */
+export function inEffect(d, docs) {
+  const p = periods(docs).find(x => x.d === d);
+  if (!p?.by) return d.remarks || '';
+  const approved = Number((/Duration: (\d+)/.exec(d.remarks) || [])[1]) || 0, order = orderLabel(p.by.documentName);
+  if (p.end === p.begin) return `${d.remarks} | No days: ${order} took effect on its first day`;
+  return `${withEndDate(d.remarks, new Date(p.end - DAY).toISOString().slice(0, 10))} | Ended by ${order}${approved ? ` (approved for ${approved} days)` : ''}`;
 }
 
 /**
@@ -642,16 +705,17 @@ export function accomplishmentLines(items) {
 }
 /**
  * parseAccomplishmentItemsList: stops at the first row without a description, target or actual, keeping the rows
- * before it; then the three lines, so reports saved item by item read like new ones.
+ * before it; then the three lines, so reports saved item by item read like new ones. `asItems` (a community
+ * facility's report) keeps the rows as saved: its lines are the bar chart's items, not the three housing lines.
  */
-export function accomplishmentOf(json) {
+export function accomplishmentOf(json, asItems = false) {
   const out = [];
   for (const o of jsonArray(json)) {
     const t = Number(o?.targetPct), a = Number(o?.actualPct);
     if (typeof o?.itemDescription !== 'string' || o.targetPct == null || o.actualPct == null || !Number.isFinite(t) || !Number.isFinite(a)) break;
     out.push({ itemDescription: o.itemDescription, weightPct: Number(o.weightPct) || 0, targetPct: t, actualPct: a, variancePct: a - t });
   }
-  return accomplishmentLines(out);
+  return asItems ? out : accomplishmentLines(out);
 }
 
 /** Attachments.parseList: a weekly report's photo list, which older versions saved as an array, an array inside a string, or one uri. */
@@ -677,10 +741,50 @@ export function photoDetails(json) {
   return Object.fromEntries(Object.entries(o).map(([ref, d]) => [ref, { title: str(d?.title), takenAt: str(d?.takenAt) }]));
 }
 
+const EXIF_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * PhotoDetails.fromExif: when and where a picked JPEG was taken, from the EXIF at the start of the file (`bytes`, a
+ * Uint8Array): {takenAt: "Nov 25, 2026 11:35 am", lat, lng}, each only where the photo holds it. It is read from the
+ * file as picked, since shrinking a photo for upload drops its EXIF.
+ */
+export function exifDetail(bytes) {
+  const out = {};
+  try {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (v.getUint16(0) !== 0xFFD8) return out;
+    let at = 2;
+    for (;; at += 2 + v.getUint16(at + 2)) { // each segment, up to the one that says "Exif"; reading past the end throws
+      const marker = v.getUint16(at);
+      if (marker === 0xFFE1 && v.getUint32(at + 4) === 0x45786966) break;
+      if (marker >> 8 !== 0xFF || marker === 0xFFDA) return out;
+    }
+    const tiff = at + 10, le = v.getUint16(tiff) === 0x4949;
+    const u16 = o => v.getUint16(tiff + o, le), u32 = o => v.getUint32(tiff + o, le);
+    // A directory's entries as tag -> where the entry is; an entry is tag, type, count, then the value or where it is.
+    const entries = o => Object.fromEntries(Array.from({ length: u16(o) }, (_, i) => [u16(o + 2 + i * 12), o + 2 + i * 12]));
+    const sub = (dir, tag) => (dir[tag] ? entries(u32(dir[tag] + 8)) : {});
+    const text = e => { const n = u32(e + 4), o = n > 4 ? u32(e + 8) : e + 8; return String.fromCharCode(...bytes.subarray(tiff + o, tiff + o + n)).replace(/\0[^]*$/, ''); };
+    const base = entries(u32(4)), taken = sub(base, 0x8769)[0x9003] ?? base[0x0132]; // DateTimeOriginal, else DateTime
+    const [, y, mo, d, h, mi] = (taken ? /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/.exec(text(taken)) : null) || [];
+    if (EXIF_MONTHS[mo - 1] && d >= 1 && d <= 31 && h < 24 && mi < 60) out.takenAt = `${EXIF_MONTHS[mo - 1]} ${+d}, ${y} ${h % 12 || 12}:${mi} ${h < 12 ? 'am' : 'pm'}`;
+    const gps = sub(base, 0x8825);
+    const degrees = (e, ref) => {
+      const o = u32(e + 8), part = k => u32(o + k * 8) / u32(o + k * 8 + 4), deg = part(0) + part(1) / 60 + part(2) / 3600;
+      return Math.round((/[SW]/.test(text(ref)) ? -deg : deg) * 1e6) / 1e6;
+    };
+    if (gps[1] && gps[2] && gps[3] && gps[4]) {
+      const lat = degrees(gps[2], gps[1]), lng = degrees(gps[4], gps[3]);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) Object.assign(out, { lat, lng });
+    }
+  } catch { /* cut short, or not laid out as EXIF: what was read so far stands */ }
+  return out;
+}
+
 /**
  * A weekly report's photo columns after an edit on the site: `titles` are the captions by reference, `removed` the
- * references taken off, `added` the new photos as [reference, title]. A photo keeps the time and place it was taken.
- * shortcut: a photo added here has neither (the site does not read a picked photo's EXIF, as PhotoDetails.fromExif does).
+ * references taken off, `added` the new photos as [reference, title, exifDetail]. A photo keeps the time and place it
+ * was taken; a new one has them from its EXIF, and neither when the file holds none.
  */
 export function editedPhotos(report, { titles = {}, removed = [], added = [] }) {
   let details;
@@ -690,7 +794,7 @@ export function editedPhotos(report, { titles = {}, removed = [], added = [] }) 
   const kept = attachmentList(report.attachedPhotoUrlsJson).filter(ref => !removed.includes(ref));
   const out = {};
   for (const ref of kept) if (details[ref] || titles[ref]) out[ref] = detail(details[ref], titles[ref] ?? str(details[ref]?.title));
-  for (const [ref, title] of added) out[ref] = detail(null, title);
+  for (const [ref, title, exif] of added) out[ref] = detail(exif, title);
   return { attachedPhotoUrlsJson: JSON.stringify([...kept, ...added.map(([ref]) => ref)]), photoDetailsJson: JSON.stringify(out) };
 }
 
@@ -856,6 +960,14 @@ export const isSuspension = doc => /^suspension$/i.test((ORDER.exec((doc.documen
 /** ProjectSchedule.continuances: a suspension's continuances, 1st to last (the phone lists them as added, which the cloud does not record). */
 export const continuances = (suspension, docs) => docs.filter(d => continuanceOf(d.documentName) === baseOf(suspension.documentName || ''))
   .sort((a, b) => (parseInt(orderLabel(a.documentName), 10) || 0) - (parseInt(orderLabel(b.documentName), 10) || 0));
+/**
+ * ProjectSchedule.byEffectivity and byNumber. The cloud gives a project's orders in no order, so the lists and the
+ * printed forms have suspensions and resumptions by their Effectivity, time extensions and variation orders by their
+ * number, one without it last.
+ */
+const inOrder = (docs, key) => [...docs].sort((a, b) => key(a) - key(b) || 0);
+export const byEffectivity = docs => inOrder(docs, d => Date.parse(remarkField(d.remarks, 'Effectivity')) || Infinity);
+export const byOrderNumber = docs => inOrder(docs, d => Number(/\bNo\.\s*(\d+)/i.exec(d.documentName || '')?.[1] ?? Infinity));
 /** ProjectSchedule.chained: each suspension, then its continuances, then its resumption; the other orders keep their place. */
 export function chained(orders) {
   const resumes = (r, s) => /^resumption$/i.test((ORDER.exec((r.documentName || '').trim()) || [])[2] || '') && baseOf(r.documentName) === baseOf(s.documentName);
@@ -1153,6 +1265,85 @@ export const weatherMonths = logs => [...new Set(logs.map(w => (w.date || '').tr
 /** WeatherChartTab.daysInMonth for "yyyy-MM". */
 export const daysInMonth = month => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
 
+/* ---------- Unworkable days: only the days the contractor declared (UnworkableDays) ---------- */
+
+/** UnworkableDays.monthLabel: "November 2026" for "2026-11". */
+const monthLabel = month => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1)).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+/** UnworkableDays.dayList: "Nov 6, Nov 7, Nov 18" for those dates. */
+const dayList = dates => dates.map(d => new Date(isoDay(d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })).join(', ');
+const pct2 = v => `${(Math.round(v * 100) / 100).toFixed(2)}%`;
+
+/** UnworkableDays.declarationOf: the month's ("yyyy-MM") unworkable_declarations record, the last saved; null with none. */
+export const declarationOf = (records, month) => records.filter(r => r.month === month && !r.isDeleted).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+
+/** UnworkableDays.REASONS: why the contractor declared a day unworkable. */
+export const UNWORKABLE_REASONS = { RAIN: 'Rain', HEAT: 'Heat index' };
+
+/** UnworkableDays.declaredDays: a declaration's days as { date (yyyy-MM-dd), reason }, sorted, each date once; none when unreadable. */
+export function declaredDays(rec) {
+  let v;
+  try { v = JSON.parse(rec?.declaredDaysJson || '[]'); } catch { return []; }
+  if (!Array.isArray(v)) return [];
+  const by = new Map();
+  for (const d of v) if (typeof d?.date === 'string' && isoDay(d.date) != null && UNWORKABLE_REASONS[d.reason] && !by.has(d.date)) by.set(d.date, { date: d.date, reason: d.reason });
+  return [...by.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/**
+ * UnworkableDays.plannedOn: the work (% of the project) the approved bar chart plans for `date`, by item: each item's
+ * planned work to the end of that day less the day before, as planOn counts it (suspensions stop it). Null without a
+ * chart or start date.
+ */
+export function plannedWorkOn(project, docs, date) {
+  const today = planOn(project, docs, date), t = isoDay(date);
+  if (!today || t == null) return null;
+  const before = planOn(project, docs, new Date(t - DAY).toISOString().slice(0, 10));
+  // shortcut: on the day a revised chart takes effect an item's work is its jump between the two versions, never below 0.
+  const items = Object.fromEntries(Object.entries(today.itemPcts).map(([n, p]) => [n, Math.max(0, p - (before?.itemPcts[n] ?? 0))]));
+  return { total: Object.values(items).reduce((a, b) => a + b, 0), items };
+}
+
+/**
+ * UnworkableDays.month: the days the contractor declared unworkable in `month` ("yyyy-MM") in `declaration` (an
+ * unworkable_declarations record or null); a day is unworkable only when declared. Each of declared, rain and heat is
+ * { dates, days, pct: their planned work (% of the project, null without a bar chart), time: % of the contract time
+ * (the duration plus approved extensions, null without one) }. `items` is the declared days' planned work by item;
+ * `contractDays` the month's days within the contract (from the start date to its last day, the whole month without
+ * them) and `workable` those not declared. `note` says what was declared, or that nothing was.
+ */
+export function unworkableMonth({ project, docs, declaration, month }) {
+  const days = declaredDays(declaration).filter(d => d.date.startsWith(`${month}-`));
+  const declared = days.map(d => d.date), rain = days.filter(d => d.reason === 'RAIN').map(d => d.date), heat = days.filter(d => d.reason === 'HEAT').map(d => d.date);
+  const end = `${month}-${String(daysInMonth(month)).padStart(2, '0')}`;
+  const planned = new Map(declared.map(d => [d, plannedWorkOn(project, docs, d)]));
+  const chart = [...planned.values()].every(Boolean) && planOn(project, docs, end) != null;
+  const duration = (Number(project.contractDurationDays) || 0) + addedDays(docs);
+  const row = dates => ({ dates, days: dates.length, pct: chart ? dates.reduce((t, d) => t + planned.get(d).total, 0) : null, time: duration > 0 ? dates.length / duration * 100 : null });
+  const items = chart ? Object.entries(declared.reduce((by, d) => { for (const [n, p] of Object.entries(planned.get(d).items)) by[n] = (by[n] ?? 0) + p; return by; }, {}))
+    .map(([name, pct]) => ({ name, pct })).filter(i => i.pct > 0) : [];
+  const start = isoDay(project.dateStarted), from = Math.max(isoDay(`${month}-01`), start ?? -Infinity);
+  const to = Math.min(isoDay(end), start != null && duration > 0 ? start + (duration - 1) * DAY : Infinity);
+  const contractDays = to < from ? 0 : Math.round((to - from) / DAY) + 1;
+  const r = { declared: row(declared), rain: row(rain), heat: row(heat), items, duration, contractDays, workable: Math.max(0, contractDays - declared.length) };
+  const name = monthLabel(month);
+  const note = !declared.length ? `The contractor declared no unworkable days for ${name}.`
+    : `The contractor declared ${declared.length} unworkable day${declared.length === 1 ? '' : 's'} for ${name}: ${declaredList(days)}${r.declared.pct == null ? '' : `, carrying ${pct2(r.declared.pct)} of planned work`}.`;
+  return { ...r, note };
+}
+
+/** A new unworkable_declarations record: the UnworkableDeclaration row. */
+export const newDeclarationRecord = (ids, f) => newRecord(ids, 'unworkable_declarations', declarationFields(f));
+/** The record's fields from the form (`days`: { date, reason }; `notice`: how the contractor said so, a letter or a text, may be blank). */
+export const declarationFields = f => ({ month: f.month, declaredDaysJson: JSON.stringify(f.days.map(d => ({ date: d.date, reason: d.reason }))), notice: f.notice });
+/** "Nov 3 (rain), Nov 9 (heat index)". */
+const declaredList = days => days.map(d => `${dayList([d.date])} (${UNWORKABLE_REASONS[d.reason].toLowerCase()})`).join(', ');
+
+/** UnworkableDays.audit, ProjectViewModel.saveUnworkableDeclaration's entry: the old days are blank when they did not change. */
+export function declarationAudit(f, old) {
+  const now = f.days.length ? declaredList(f.days) : 'none', was = old ? (declaredList(declaredDays(old)) || 'none') : '';
+  return { actionType: 'Unworkable Days', details: `Contractor's declared unworkable days for ${monthLabel(f.month)}: ${now}${f.notice ? `. Notice: ${f.notice}` : ''}`, oldValue: was === now ? '' : was, newValue: now };
+}
+
 /** UserRole.hasPermission(VIEW_AUDIT_LOGS): every role except the two viewer roles. */
 export const canViewAuditLogs = claims => ['SUPER_ADMIN', 'ENGINEER_ADMIN', 'FIELD_ENGINEER'].includes(claims.role);
 
@@ -1267,7 +1458,7 @@ export function editedRecord(stored, changes, { uid, now, assignedUids }) {
  */
 export const PAGE_TYPES = ['weekly_reports', 'monthly_reports', 'pending_documents', 'project_issues', 'project_payments',
   'sdp_plans', 'sdp_lots', 'sdp_roads', 'sdp_lot_progress', 'sdp_lot_inspections', 'developer_requests', 'contractor_letters',
-  'project_abstracts'];
+  'project_abstracts', 'unworkable_declarations'];
 
 /** A new audit_logs record (AuditLog synced by RecordSync), with "Website" as the device. */
 export function auditRecord({ uuid, projectUuid, assignedUids, uid, now, user, actionType, details, oldValue = '', newValue = '' }) {
@@ -1528,7 +1719,9 @@ export function monthPeriod(day) {
   return `${month} 1 - ${new Date(Date.UTC(y, m, 0)).getUTCDate()}, ${y}`;
 }
 
-const billedByUnit = f => Boolean(f.billingType) && !billedByAmount(f.billingType);
+// A housing type: billed by lot or unit, or by the amount per lot. The advance payment is billed by its amount.
+const housingType = f => Boolean(f.billingType) && !isAdvance(f);
+const billedByUnit = f => housingType(f) && !billedByAmount(f.billingType);
 /** AddPaymentDialog's gross: units × amount per lot or unit for a housing billing type counted in whole ones, else the gross typed. */
 // Rounded to the centavo: 3 × 123,456.78 would otherwise save as 370370.33999999997.
 export const billingGross = f => (billedByUnit(f) ? Math.round((Number.parseInt(f.units, 10) || 0) * (parseAmount(f.unitPrice) ?? 0) * 100) / 100 : parseAmount(f.grossAmount) ?? 0);
@@ -1541,7 +1734,8 @@ export function billingErrors(f) {
     !/^\d{4}-\d{2}-\d{2}$/.test(f.date || '') && 'Pick the date.',
     !byUnit && (!String(f.grossAmount ?? '').trim() ? 'Type the gross amount.' : parseAmount(f.grossAmount) == null && 'The gross amount must be a number.'),
     byUnit && (!units ? `Type the number of ${billingUnitName(f.billingType)}s.` : !/^\d+$/.test(units) || Number(units) < 1 ? 'The number must be a whole number.' : false),
-    f.billingType && (!String(f.unitPrice ?? '').trim() ? `Type the amount per ${billingUnitName(f.billingType)}.` : parseAmount(f.unitPrice) == null && 'The amount must be a number.'),
+    housingType(f) && (!String(f.unitPrice ?? '').trim() ? `Type the amount per ${billingUnitName(f.billingType)}.` : parseAmount(f.unitPrice) == null && 'The amount must be a number.'),
+    ...FACILITY_DEDUCTIONS.map(([k, label]) => String(f[k] ?? '').trim() && parseAmount(f[k]) == null && `The ${label.toLowerCase()} must be a number.`),
   ].filter(Boolean);
 }
 
@@ -1550,8 +1744,10 @@ function billingFields(f) {
   const byUnit = billedByUnit(f);
   return {
     name: f.name.trim() || f.billingType, dvNo: f.dvNo.trim(), date: f.date, periodCovered: f.periodCovered.trim(), grossAmount: billingGross(f),
-    billingType: f.billingType, units: byUnit ? Number(f.units) : 0, unitPrice: f.billingType ? parseAmount(f.unitPrice) : 0,
-    retentionPct: Number(f.retentionPct) || 0,
+    billingType: f.billingType, units: byUnit ? Number(f.units) : 0, unitPrice: housingType(f) ? parseAmount(f.unitPrice) : 0,
+    // The advance is paid in full.
+    retentionPct: isAdvance(f) ? 0 : Number(f.retentionPct) || 0,
+    ...Object.fromEntries(FACILITY_DEDUCTIONS.map(([k]) => [k, isAdvance(f) ? 0 : parseAmount(f[k]) ?? 0])),
   };
 }
 
@@ -1579,7 +1775,7 @@ export function partAmounts(project, docs, asOf) {
  */
 export function billingAheadErrors(project, docs, payments, weekly, f, old = null, abstracts = []) {
   const gross = billingGross(f);
-  if (!f.billingType || (old && old.billingType === f.billingType && Math.round(gross * 100) <= Math.round((Number(old.grossAmount) || 0) * 100))) return [];
+  if (!housingType(f) || (old && old.billingType === f.billingType && Math.round(gross * 100) <= Math.round((Number(old.grossAmount) || 0) * 100))) return [];
   const abstract = latestAbstract(abstracts), last = abstract ? null : latestWeekly(weekly);
   const actuals = abstract ? abstractLineActuals(abstract).map(Number) : last ? accomplishmentOf(last.accomplishmentItemsJson).map(a => a.actualPct) : [];
   const from = abstract ? ` of the abstract as of ${displayDate(abstract.asOf)}` : last ? ` of ${last.reportingWeek}` : '';
@@ -1674,7 +1870,8 @@ export function unitsStanding(abstract, abstracts, payments, units) {
  */
 export function editedBillings(payments, old, f, cost) {
   const fields = billingFields(f), delta = fields.grossAmount - (Number(old.grossAmount) || 0);
-  if (delta === 0) return [[old, fields]];
+  // The advance is in no balance.
+  if (delta === 0 || isAdvance(old)) return [[old, fields]];
   const shift = balanceShift(delta, cost);
   return [[old, { ...fields, ...shift(old), percentage: cost > 0 ? fields.grossAmount / cost * 100 : 0 }], ...laterBillings(payments, old).map(p => [p, shift(p)])];
 }
@@ -1690,6 +1887,7 @@ const balanceShift = (delta, cost) => p => ({
  * the deleted gross (MoneySection.billingsAfterDelete).
  */
 export function deletedBillingEdits(payments, old, cost) {
+  if (isAdvance(old)) return [[old, null]];
   const shift = balanceShift(-(Number(old.grossAmount) || 0), cost);
   return [[old, null], ...laterBillings(payments, old).map(p => [p, shift(p)])];
 }
@@ -1821,17 +2019,35 @@ export function weekLabel(first) {
  * The form's three accomplishment lines for a week ending `asOf`: a line's weight is its items' (the bar chart in force
  * that day, by amount; without a chart the Scope of Works'). With a chart the target is its plan and is not typed;
  * `targetPct` is null when it is typed.
+ *
+ * A community facility has no land or housing lines. With the week's `abstract` its lines are the abstract's works
+ * (its parts: I. General Requirements, II. ...): the weight is the work's amount of all works', `actual` its subtotal's
+ * % to date ("49.29", an overrun reading 100), and the target the chart's plan for the chart items that belong to the
+ * work (workOf), by their amounts; a work with no chart item has a target of 0. Before the first abstract the lines
+ * are the chart's own items (else the Scope of Works'), with no `actual`.
  */
-export function weeklyLines(project, docs, asOf) {
+export function weeklyLines(project, docs, asOf, abstract = null) {
   const plan = planOn(project, docs, asOf), total = plan ? chartTotal(plan.version) : 0;
   const items = total > 0 ? plan.version.items.map(i => ({ name: i.name, weightPct: (Number(i.amount) || 0) / total * 100 }))
     : String(project.scopeOfWork ?? '').trim() ? scopeItems(project.scopeOfWork) : [];
+  const round = v => Math.round(v * 100) / 100;
+  if (isCommunityFacility(project.projectType)) {
+    const works = abstract ? abstractWorks(abstractRows(abstract.rowsJson)) : [], all = works.reduce((t, w) => t + w.amount, 0);
+    if (!(all > 0)) return items.map(i => ({ name: i.name, weightPct: i.weightPct, targetPct: total > 0 ? round(plan.itemTargets[i.name] ?? 0) : null }));
+    const planned = works.map(() => [0, 0]); // each work's chart amount, and that amount by its items' targets
+    for (const i of total > 0 ? plan.version.items : []) {
+      const k = workOf(i.name, works), amount = Number(i.amount) || 0;
+      if (k >= 0) { planned[k][0] += amount; planned[k][1] += amount * (plan.itemTargets[i.name] ?? 0); }
+    }
+    return works.map((w, k) => ({ name: w.name, weightPct: all > 0 ? w.amount / all * 100 : 0,
+      targetPct: total > 0 ? round(planned[k][0] > 0 ? planned[k][1] / planned[k][0] : 0) : null, actual: Math.min(100, w.actualPct).toFixed(2) }));
+  }
   const lines = accomplishmentLines(items.map(i => ({ itemDescription: i.name, weightPct: i.weightPct, targetPct: total > 0 ? plan.itemTargets[i.name] ?? 0 : 0, actualPct: 0 })));
   return ACCOMPLISHMENT_LINES.map((name, k) => ({ name, weightPct: lines[k]?.weightPct ?? 0, targetPct: total > 0 ? Math.round((lines[k]?.targetPct ?? 0) * 100) / 100 : null }));
 }
 
 /** BillingAbstract.carriedActuals: a new report's Actual % boxes start from the latest report's, so a week without a new abstract keeps the last actual. */
-export const carriedActuals = weekly => { const last = latestWeekly(weekly); return last ? accomplishmentOf(last.accomplishmentItemsJson).map(a => ({ actual: a.actualPct.toFixed(2) })) : []; };
+export const carriedActuals = (weekly, asItems = false) => { const last = latestWeekly(weekly); return last ? accomplishmentOf(last.accomplishmentItemsJson, asItems).map(a => ({ name: a.itemDescription, actual: a.actualPct.toFixed(2) })) : []; };
 /** A new report's manpower and equipment start as the latest report's, so only the changes are typed; with none, the usual designations at zero. */
 export const carriedCrew = weekly => {
   const last = latestWeekly(weekly), manpower = last ? manpowerOf(last.manpowerJson) : [];
@@ -1873,6 +2089,44 @@ export function abstractForWeek(abstracts, reportingWeek) {
 /** An abstract's three Actual % as the weekly form shows them (abstractActuals of its parts); 0.00 for a line it has no part for. */
 export const abstractLineActuals = abstract => abstractActuals(abstractParts(abstractRows(abstract.rowsJson))).map(v => Math.min(100, Number(v ?? 0)).toFixed(2)); // an overrun part reads 100: the weekly form takes 0 to 100
 
+/**
+ * ProjectAbstracts.works: an abstract's parts as a community facility's works, each { name, amount, actualPct } as
+ * abstractParts gives them, with `names`: its own name and those of the rows under it, which workOf matches a bar
+ * chart item against.
+ */
+export function abstractWorks(rows) {
+  const works = [];
+  for (const r of rows) {
+    if (r.kind === 'part') works.push({ name: r.name, amount: 0, actualPct: 0, names: [r.name] });
+    else if (r.kind === 'subtotal' && works.length) Object.assign(works.at(-1), { amount: r.amount ?? 0, actualPct: r.toDate?.[2] ?? 0 });
+    else if (r.kind !== 'total' && works.length) works.at(-1).names.push(r.name);
+  }
+  return works;
+}
+
+/**
+ * ProjectAbstracts.likeness: how alike two names are, 0 to 1: the share of the pairs of neighbouring characters they
+ * have in common (letters and digits only, any case), so a typo ("Misccellaneous Works") or a shorter wording
+ * ("Construction of Perimeter Fence" for "... Fence and Gate") still matches.
+ */
+export function nameLikeness(a, b) {
+  const pairs = s => { const t = String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2))); };
+  const x = pairs(a), y = pairs(b);
+  return x.size && y.size ? 2 * [...x].filter(p => y.has(p)).length / (x.size + y.size) : 0;
+}
+
+/**
+ * ProjectAbstracts.workOf: the index in `works` (abstractWorks) of the work a bar chart item belongs to: the one with
+ * the name most like the item's among each work's own name and its rows' (a chart can list "Construction of Guard
+ * House" on its own while the abstract has it under Architectural Works); the first on a tie, -1 when none is at
+ * least half alike.
+ */
+export function workOf(itemName, works) {
+  let best = -1, top = 0.5;
+  works.forEach((w, k) => { const score = Math.max(...w.names.map(n => nameLikeness(itemName, n))); if (score > top || (best < 0 && score === top)) { best = k; top = score; } });
+  return best;
+}
+
 /** Each accomplishment line's sum, at 2 decimals, of `of(row)` over the own subtotal rows (the last before the next part) of the abstract's parts of that line. */
 function abstractLineSums(abstract, of) {
   const parts = [];
@@ -1897,13 +2151,14 @@ export const abstractToDateAmounts = abstract => abstractLineSums(abstract, r =>
  * actual, diff }: the three accomplishment lines, then "Overall". A line's target is the weekly form's (the approved
  * bar chart's plan for that line on the "As of" date; null without a chart), the overall the chart's plan that day,
  * else the project's stored target. The actuals are the abstract's. `diff` is the actual less the target, each at 2
- * decimals; null without a target.
+ * decimals; null without a target. A Community Facility's rows are its abstract's works, as on its weekly form (none
+ * when the abstract has no works to read), then "Overall".
  */
 export function abstractStanding(project, docs, abstract) {
-  const round = v => Math.round(v * 100) / 100;
-  const targets = weeklyLines(project, docs, abstract.asOf), actuals = abstractLineActuals(abstract);
+  const round = v => Math.round(v * 100) / 100, facility = isCommunityFacility(project.projectType);
+  const targets = weeklyLines(project, docs, abstract.asOf, facility ? abstract : null), actuals = facility ? [] : abstractLineActuals(abstract);
   const row = (name, target, actual) => ({ name, target, actual, diff: target == null ? null : round(round(actual) - round(target)) });
-  return [...ACCOMPLISHMENT_LINES.map((name, k) => row(name, targets[k].targetPct, Number(actuals[k]))),
+  return [...(facility ? targets.filter(l => l.actual != null).map(l => row(l.name, l.targetPct, Number(l.actual))) : ACCOMPLISHMENT_LINES.map((name, k) => row(name, targets[k].targetPct, Number(actuals[k])))),
     row('Overall', plannedTarget(project, docs, abstract.asOf) ?? (Number(project.targetAccomplishment) || 0), Number(abstract.overallPct) || 0)];
 }
 
@@ -2009,6 +2264,12 @@ export function abstractHouseLines(rows, units) {
   let line = '';
   return units > 1 ? rows.flatMap((r, i) => { if (r.kind === 'part') line = accomplishmentLine(r.name); return line === ACCOMPLISHMENT_LINES[2] && isPayLine(r) ? [i] : []; }) : [];
 }
+
+/**
+ * ProjectAbstracts.unitsText: a house line's quantity `q` in the project's housing `units`, each the line's QTY / `units`
+ * (abstractHouses), as the New abstract's hint beside it: "≈ 120 units". On the screen only, never on a sheet.
+ */
+export const houseUnitsText = (r, q, units) => { const n = round2((Number(q) || 0) * units / r.qty); return `≈ ${quantityText(n)} unit${n === 1 ? '' : 's'}`; };
 
 /**
  * ProjectAbstracts.houses: `typed` (by row index, `rows` the source's) with each house line's houses this period as
@@ -2224,28 +2485,37 @@ function projectFollows(weekly, uuid, reportingWeek, target, actual, abstracts =
 /**
  * A new weekly report from the form: `build` makes the weekly_reports record as RecordSync uploads one,
  * `projectFields` are the project's target and actual saved with it (projectFollows; the target alone while the
- * project has `abstracts`), `audit` its entry. Photos and weather start empty: the report's Add photos and Edit weather fill them.
+ * project has `abstracts`), `audit` its entry. `photos` are the ones picked in the form, as [reference, title]: the
+ * first becomes the project's card photo, this being the newest report. The form's weather (`f.weather`, every day
+ * of the week as { date, hours }) is saved with it, as the phone's form does.
  */
-export function newWeeklyReport(f, project, user, weekly = [], abstracts = []) {
+// The form's days of weather as the report's `_weather` over the stored `rows` (weatherChanges); null with none in `within`.
+function formWeather(rows, f, within = null) {
+  const days = (f.weather || []).filter(d => !within || within.includes(d.date));
+  return weatherChanges({ _weather: rows }, days, new Set(days.map(d => d.date)));
+}
+
+export function newWeeklyReport(f, project, user, weekly = [], abstracts = [], photos = []) {
   const data = weeklyFields(f, project), { reportingWeek, targetAccomplishmentPct: target, actualAccomplishmentPct: actual } = data;
+  const follows = projectFollows(weekly, null, reportingWeek, target, actual, abstracts);
   return {
     build: ({ uuid, projectUuid, assignedUids, uid, now }) => ({
       uuid, type: 'weekly_reports', projectUuid, assignedUids, revision: 1, updatedAt: now, updatedByUid: uid, isDeleted: false,
-      data: JSON.stringify({ ...data, documentsIssuedReceivedJson: '[]', attachedPhotoUrlsJson: '[]', photoDetailsJson: '{}', submittedByStaff: user,
-        createdAtTimestamp: now, _weather: [] }),
+      data: JSON.stringify({ ...data, documentsIssuedReceivedJson: '[]', ...editedPhotos({}, { added: photos }), submittedByStaff: user,
+        createdAtTimestamp: now, _weather: formWeather([], f)?._weather ?? [] }),
     }),
-    projectFields: projectFollows(weekly, null, reportingWeek, target, actual, abstracts),
+    projectFields: photos.length ? { ...follows, latestUpdatePhotoUrl: photos[0][0] } : follows,
     audit: { actionType: 'Report Creation', details: `Submitted Weekly Report for ${reportingWeek}`, newValue: `Week: ${reportingWeek}, Target: ${target}%, Actual: ${actual}%` },
   };
 }
 
-/** A saved report as the form's starting values: its first day, each line's target and actual, and its rows. */
-export function weeklyStart(report) {
+/** A saved report as the form's starting values: its first day, each line's target and actual, and its rows; `asItems` as in accomplishmentOf. */
+export function weeklyStart(report, asItems = false) {
   // ActivityDays.split: "Monday - Wednesday" is a range, anything else one day.
   const span = day => { const parts = day.split('-').map(x => x.trim()); return parts.length === 2 ? { from: parts[0], to: parts[1] } : { from: day.trim(), to: '' }; };
   return {
     first: weekDays(report.reportingWeek)[0] || '',
-    lines: accomplishmentOf(report.accomplishmentItemsJson).map(a => ({ target: a.targetPct.toFixed(2), actual: a.actualPct.toFixed(2) })),
+    lines: accomplishmentOf(report.accomplishmentItemsJson, asItems).map(a => ({ name: a.itemDescription, target: a.targetPct.toFixed(2), actual: a.actualPct.toFixed(2) })),
     manpower: manpowerOf(report.manpowerJson), equipment: equipmentOf(report.equipmentJson),
     activities: activitiesOf(report.activitiesJson).map(a => ({ ...span(a.day), description: a.description, remarks: a.remarks })),
     issues: issuesOf(report.issuesJson),
@@ -2256,16 +2526,20 @@ export function weeklyStart(report) {
  * The form's edit of a saved report (MainActivity's reportToEdit.copy, updateWeeklyReportWithWeather): the columns it
  * writes, the project's target and actual (projectFollows), and the phone's audit entry. The week's label is kept unless its first day
  * was changed (an older "Week 42: ..." label stays); then weather logged for days outside the new week is dropped.
- * Photos and the rest of the weather are left alone.
+ * `photos` picked in the form ([reference, title]) are added after the report's own, and the project's card photo is
+ * set again (latestSitePhoto). The days of weather painted in the form (`f.weather`, as { date, hours }) are rewritten
+ * and the entry then reads "report and weather"; the photos it had and the rest of the weather are left alone.
  */
-export function editedWeeklyReport(report, f, project, weekly = [], abstracts = []) {
+export function editedWeeklyReport(report, f, project, weekly = [], abstracts = [], photos = []) {
   const fields = weeklyFields(f, project), moved = weekDays(report.reportingWeek)[0] !== f.first;
-  const days = weekDays(fields.reportingWeek);
-  const changes = { ...fields, reportingWeek: moved ? fields.reportingWeek : report.reportingWeek,
-    ...(moved && Array.isArray(report._weather) ? { _weather: report._weather.filter(w => days.includes((w.date || '').trim())) } : {}) };
+  const days = weekDays(fields.reportingWeek), shots = photos.length ? editedPhotos(report, { added: photos }) : {};
+  const kept = moved && Array.isArray(report._weather) ? report._weather.filter(w => days.includes((w.date || '').trim())) : null;
+  const painted = formWeather(kept ?? report._weather, f, days);
+  const changes = { ...fields, reportingWeek: moved ? fields.reportingWeek : report.reportingWeek, ...shots, ...(painted ?? (kept ? { _weather: kept } : {})) };
+  const follows = projectFollows(weekly, report.uuid, changes.reportingWeek, fields.targetAccomplishmentPct, fields.actualAccomplishmentPct, abstracts);
   return {
-    changes, projectFields: projectFollows(weekly, report.uuid, changes.reportingWeek, fields.targetAccomplishmentPct, fields.actualAccomplishmentPct, abstracts),
-    audit: { actionType: 'Edited Weekly Report', details: `Modified report for ${changes.reportingWeek}` },
+    changes, projectFields: photos.length ? { ...follows, latestUpdatePhotoUrl: latestSitePhoto(weekly.map(r => (r.uuid === report.uuid ? { ...r, ...shots } : r))) } : follows,
+    audit: { actionType: 'Edited Weekly Report', details: `Modified report${painted ? ' and weather' : ''} for ${changes.reportingWeek}` },
   };
 }
 
@@ -2283,7 +2557,7 @@ export const deletedIssueAudit = issue => ({
   actionType: 'Issue Deletion', details: `Deleted issue: ${String(issue.description ?? '').slice(0, 30)}...`, oldValue: `Issue ID: ${issue.uuid}`, newValue: '',
 });
 
-/* ---------- Weather edit (AddWeeklyReportDialog's 24-hour weather, saved with its weekly report) ---------- */
+/* ---------- Weather (AddWeeklyReportDialog's 24-hour weather, in the weekly report form and saved with the report) ---------- */
 
 export const WEATHER_KEYS = ['FAIR', 'CLOUDY', 'RAIN_SHOWERS', 'RAINY', 'STORMY'];
 /** AddWeeklyReportDialog's one-tap day weather (Reports.kt WEATHER_PRESETS): half-and-half is 12 AM-11 AM, then 12 PM-11 PM. */
@@ -2328,6 +2602,9 @@ export const canCreateProject = claims => isWriter(claims) && ['SUPER_ADMIN', 'E
 /** CreateProjectDialog's choices; the type also takes any other text ("Custom..."). */
 export const PROJECT_TYPES = ['Housing Project', 'Community Facility'];
 export const LAND_UNITS = ['Hectares', 'Square Meters'];
+
+/** A community facility has no land area, units or beneficiaries: the project form and the Project Profile sheet leave them out. */
+export const isCommunityFacility = type => /community facility/i.test(type || '');
 
 /** normalizeProjectKey: how a name or a location is compared for the duplicate check. */
 const projectKey = text => String(text ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -2482,7 +2759,7 @@ const monthEnd = weeks => { const last = weeks[weeks.length - 1]; return [Number
  * name, "Reviewed"), made when the month's recommendations are first saved. The form prints its days from the weather
  * logs, so the stored counts stay 0.
  */
-export function newMonthlyRecord({ uuid, projectUuid, assignedUids, uid, now, preparedBy }, month, weeks, recommendations) {
+export function newMonthlyRecord({ uuid, projectUuid, assignedUids, uid, now, preparedBy }, month, weeks, recommendations, inspectionJson = '{}') {
   const [target, actual] = monthEnd(weeks);
   return {
     uuid, type: 'monthly_reports', projectUuid, assignedUids, revision: 1, updatedAt: now, updatedByUid: uid, isDeleted: false,
@@ -2490,10 +2767,31 @@ export function newMonthlyRecord({ uuid, projectUuid, assignedUids, uid, now, pr
       reportingMonth: month, scopeWeightPct: 100, scopeTargetPct: target, scopeActualPct: actual, paymentsJson: '[]',
       unworkableDaysCount: 0, workableDaysCount: 0, cpesIssuesJson: '[]', recommendations,
       preparedByName: preparedBy, preparedByStatus: 'Reviewed', checkedByName: '', checkedByStatus: 'Pending Review',
-      notedByName: '', notedByStatus: 'Pending Review', auditTrailJson: '', accomplishmentItemsJson: '[]',
+      notedByName: '', notedByStatus: 'Pending Review', auditTrailJson: '', accomplishmentItemsJson: '[]', inspectionJson,
     }),
   };
 }
+
+/**
+ * MonthlyInspection.parse: a monthly record's typed parts of the inspection report, {planned: [{description, target}],
+ * accidents, lostTime, photos (refs chosen from the weekly reports), created}; rows with nothing typed are left out, and anything unreadable reads as nothing typed.
+ */
+export function inspectionOf(json) {
+  let o;
+  try { o = JSON.parse(json || '{}'); } catch { o = {}; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) o = {};
+  const planned = (Array.isArray(o.planned) ? o.planned : []).filter(r => r && typeof r === 'object')
+    .map(r => ({ description: str(r.description).trim(), target: str(r.target).trim() })).filter(r => r.description || r.target);
+  const photos = [...new Set((Array.isArray(o.photos) ? o.photos : []).map(str).filter(Boolean))];
+  // created: saved once, so the Monthly tab offers Edit and Print rather than Create.
+  return { planned, accidents: str(o.accidents).trim(), lostTime: str(o.lostTime).trim(), photos, created: Object.keys(o).length > 0 };
+}
+
+/** MonthlyInspection.toJson: what the Monthly tab saves, blank rows left out. */
+export const inspectionJson = ({ planned, accidents, lostTime, photos = [] }) => JSON.stringify({
+  planned: planned.map(r => ({ description: r.description.trim(), target: r.target.trim() })).filter(r => r.description || r.target),
+  accidents: accidents.trim(), lostTime: lostTime.trim(), photos: [...new Set(photos)],
+});
 
 /** submitMonthlyReport's audit entry, or updateMonthlyReportFull's for an `edit`, word for word. */
 export function monthlyAudit(month, weeks, edit) {
@@ -2538,76 +2836,244 @@ export const deletedProject = (project, { uid, now }) => ({ projectUuid: project
 /** MANAGE_BAR_CHART (the Super Admin and Engineer Admins) on a project the account can edit, as firestore.rules allows. */
 export const canEditChart = canDeleteProject;
 
-const EMPTY_BAR = () => ({ sm: '', sc: '', em: '', ec: '' });
+const EMPTY_BAR = () => ({ sm: '', sd: '', em: '', ed: '' });
 
 /**
- * BarChartDialog's drafts: the saved charts as the form edits them, each bar as its From and To month and cell, or
- * one "Original" chart of the Scope of Works items with an empty bar each. The first chart always runs from the
- * start date. Null without a start date: the chart counts its days from it.
+ * BarChartDialog's drafts: the saved charts as the form edits them, each bar as its From and To month and day (a
+ * month is 30 days), with the chart's own colours and each item's coloured days, or one "Original" chart of the Scope
+ * of Works items with an empty bar each. The first chart always runs from the start date. Null without a start date:
+ * the chart counts its days from it.
  */
 export function chartDrafts(project) {
   if (isoDay(project.dateStarted) == null) return null;
-  const saved = chartVersions(project.barChartJson).map(v => ({ label: String(v.label ?? ''), effective: String(v.effective ?? ''), items: draftItems(v.items || []) }));
-  const drafts = saved.length ? saved : [{ label: 'Original', effective: '', items: draftItems(scopeItems(project.scopeOfWork)) }];
+  const saved = chartVersions(project.barChartJson).map(v => ({ label: String(v.label ?? ''), effective: String(v.effective ?? ''), colors: chartColors(v), items: draftItems(v.items || []) }));
+  const drafts = saved.length ? saved : [{ label: 'Original', effective: '', colors: [], items: draftItems(scopeItems(project.scopeOfWork)) }];
   drafts[0].effective = project.dateStarted;
   return drafts;
 }
 
 /** itemDrafts: a chart's items (saved, from the scope, or read from an Excel sheet) as the form edits them, an item with no bar getting an empty one. */
 export function draftItems(list) {
-  const bar = ([a, b]) => { const [sm, sc] = cellOf(a), [em, ec] = cellOf(b); return { sm: String(sm), sc: String(sc), em: String(em), ec: String(ec) }; };
-  return list.map(i => ({ name: i.name, amount: Number(i.amount) || 0, bars: (i.bars || []).length ? i.bars.map(bar) : [EMPTY_BAR()] }));
+  const monthDay = day => [Math.floor((day - 1) / MONTH_DAYS) + 1, (day - 1) % MONTH_DAYS + 1].map(String);
+  const bar = ([a, b]) => { const [sm, sd] = monthDay(a), [em, ed] = monthDay(b); return { sm, sd, em, ed }; };
+  return list.map(i => ({ name: i.name, amount: Number(i.amount) || 0, bars: (i.bars || []).length ? i.bars.map(bar) : [EMPTY_BAR()], marks: itemMarks(i) }));
 }
 
-/** The "+ Revised chart" tab: the next chart starts as a copy of the last one, with no date yet. */
-export const revisedDraft = drafts => ({ label: `Revised No. ${drafts.length}`, effective: '', items: drafts.at(-1).items.map(i => ({ ...i, bars: i.bars.map(b => ({ ...b })) })) });
-export const emptyBar = EMPTY_BAR;
+const NEW_COLOURS = ['#FFD966', '#FF7C80', '#9DC3E6', '#C9A0DC', '#F4B183', '#7FD1C7'], LAST_DAY = 120 * MONTH_DAYS;
 
-/** BarDraft.bar: the bar in contract days, or null when a box is not a month (1+) and a cell (5, 10 … 30), or it ends before it starts. */
+/**
+ * A chart's own colours, website only: each is named by whoever draws the chart (a suspension, a time extension, a
+ * variation order) or by the legend of an imported sheet, with whether work is done on its days. Nothing here is read from the Documents. A colour that is
+ * not #RRGGBB is replaced, as it goes into the page's and the print's styles.
+ */
+export const chartColors = v => (Array.isArray(v?.colors) ? v.colors : []).map(c => ({ name: String(c?.name ?? ''), color: /^#[0-9a-f]{6}$/i.test(c?.color) ? c.color : NEW_COLOURS[0], work: c?.work === true }));
+/** "Add colour": the next of six colours, to be named; no work is done on its days until that is ticked. */
+export const newColor = colors => ({ name: '', color: NEW_COLOURS[colors.length % NEW_COLOURS.length], work: false });
+/** An item's coloured days, [from day, to day, colour index]; anything else in the JSON is dropped. */
+const itemMarks = i => (Array.isArray(i?.marks) ? i.marks : []).filter(m => Array.isArray(m) && m.length === 3 && m.every(Number.isInteger) && m[0] >= 1 && m[0] <= m[1] && m[1] <= LAST_DAY && m[2] >= 0).map(m => [...m]);
+
+/** The "+ Revised chart" tab: the next chart starts as a copy of the last one, with no date yet. */
+export const revisedDraft = drafts => ({ label: `Revised No. ${drafts.length}`, effective: '', colors: drafts.at(-1).colors.map(c => ({ ...c })),
+  items: drafts.at(-1).items.map(i => ({ ...i, bars: i.bars.map(b => ({ ...b })), marks: i.marks.map(m => [...m]) })) });
+export const emptyBar = EMPTY_BAR;
+/** "Add item" on a revised chart: an item the approved revision adds, to be named, priced and drawn. */
+export const emptyItem = () => ({ name: '', amount: 0, bars: [EMPTY_BAR()], marks: [] });
+
+/** BarDraft.bar: the bar in contract days, or null when a box is not a month (1+) and a day (1 to 30), or it ends before it starts. */
 export function draftBar(b) {
   const whole = t => (/^\d+$/.test(String(t).trim()) && Number(t) >= 1 ? Number(t) : null);
-  const cell = t => { const n = whole(t); return n != null && n <= MONTH_DAYS && n % CELL_DAYS === 0 ? n : null; };
-  const sm = whole(b.sm), sc = cell(b.sc), em = whole(b.em), ec = cell(b.ec);
-  if ([sm, sc, em, ec].includes(null)) return null;
-  const bar = [(sm - 1) * MONTH_DAYS + sc - CELL_DAYS + 1, (em - 1) * MONTH_DAYS + ec];
+  const day = t => { const n = whole(t); return n != null && n <= MONTH_DAYS ? n : null; };
+  const sm = whole(b.sm), sd = day(b.sd), em = whole(b.em), ed = day(b.ed);
+  if ([sm, sd, em, ed].includes(null)) return null;
+  const bar = [(sm - 1) * MONTH_DAYS + sd, (em - 1) * MONTH_DAYS + ed];
   return barDays(bar) > 0 ? bar : null;
 }
 
-/** VersionDraft.version: the chart as saved; a bar that does not read is left out (chartErrors names its item). */
-export const draftVersion = d => ({ label: d.label.trim(), effective: d.effective, items: d.items.map(i => ({ name: i.name, amount: i.amount, bars: i.bars.map(draftBar).filter(Boolean) })) });
+// Day ranges [from, to, colour?]: `cutDays` takes days a to b out of them, `joinDays` makes one of those that touch (and share a colour).
+const cutDays = (ranges, a, b) => ranges.flatMap(([s, e, ...k]) => [[s, Math.min(e, a - 1), ...k], [Math.max(s, b + 1), e, ...k]].filter(x => x[0] <= x[1]));
+function joinDays(ranges) {
+  const out = [];
+  for (const x of [...ranges].sort((p, q) => p[0] - q[0])) {
+    if (out.length && out.at(-1)[1] + 1 >= x[0] && out.at(-1)[2] === x[2]) out.at(-1)[1] = Math.max(out.at(-1)[1], x[1]);
+    else out.push([...x]);
+  }
+  return out;
+}
+
+/**
+ * A click or drag on the Bar chart page's sheet: the draft `item` with days `a` to `b` painted with `tool`: 'work'
+ * (the plain bar), 'erase', or the index of one of the chart's `colors`. The item's cost is spread over its bar, so
+ * the days of a colour work is done on join the bar, and those of a colour with no work leave it. Bars that touch
+ * become one; a bar that does not read is dropped, as saving would.
+ */
+export function paintDays(item, a, b, tool, colors) {
+  const works = tool === 'work' || colors[tool]?.work === true;
+  const bars = joinDays([...cutDays(item.bars.map(draftBar).filter(Boolean), a, b), ...(works ? [[a, b]] : [])]);
+  return { ...item, bars: draftItems([{ bars }])[0].bars, marks: joinDays([...cutDays(item.marks, a, b), ...(colors[tool] ? [[a, b, tool]] : [])]) };
+}
+
+/**
+ * What each of an item's first `days` days shows, on the sheet and on the print: null, 'work' (the plain bar) or a
+ * colour's index. `item` is as saved (bars in contract days). A coloured day shows only where it agrees with the bar:
+ * on it for a colour work is done on, off it for one with no work (the bar may have been typed again since).
+ */
+export function dayFills(item, colors, days) {
+  const out = Array(days).fill(null);
+  const put = (a, b, value, on) => { for (let d = Math.max(a, 1); d <= Math.min(b, days); d++) if (on == null || (out[d - 1] === 'work') === on) out[d - 1] = value; };
+  for (const [a, b] of item.bars || []) put(a, b, 'work');
+  for (const [a, b, k] of itemMarks(item)) if (colors[k]) put(a, b, k, colors[k].work);
+  return out;
+}
+
+/** The coloured days an item shows, as saved: runs of a colour from dayFills. */
+function shownMarks(item, colors) {
+  const out = [];
+  dayFills(item, colors, Math.max(0, ...itemMarks(item).map(m => m[1]))).forEach((k, d) => {
+    if (!Number.isInteger(k)) return;
+    if (out.length && out.at(-1)[2] === k && out.at(-1)[1] === d) out.at(-1)[1] = d + 1;
+    else out.push([d + 1, d + 1, k]);
+  });
+  return out;
+}
+
+/** "Work is done on these days" ticked or cleared for colour `k`: its days join or leave each item's bar, as painting them again would. */
+export function colorWork(draft, k, work) {
+  const shown = draftVersion(draft).items, colors = draft.colors.map((c, j) => (j === k ? { ...c, work } : c));
+  return { ...draft, colors, items: draft.items.map((item, i) => { const marks = shown[i].marks || []; return marks.filter(m => m[2] === k).reduce((it, [a, b]) => paintDays(it, a, b, k, colors), { ...item, marks }); }) };
+}
+
+/** A colour removed: its days go back to what is under them (the plain bar, or nothing), and the colours after it move up. */
+export const dropColor = (draft, k) => ({ ...draft, colors: draft.colors.filter((_, j) => j !== k),
+  items: draft.items.map(i => ({ ...i, marks: i.marks.filter(m => m[2] !== k).map(([a, b, j]) => [a, b, j > k ? j - 1 : j]) })) });
+
+// Day ranges from day `from` on moved by `n` days; one that spans `from` is cut there and its later part moved.
+const shiftDays = (ranges, from, n) => ranges.flatMap(([s, e, ...k]) => (s >= from ? [[s + n, e + n, ...k]] : e < from ? [[s, e, ...k]] : [[s, from - 1, ...k], [from + n, e + n, ...k]]));
+const itemBars = item => item.bars.map(draftBar).filter(Boolean);
+const withDays = (item, bars, marks) => ({ ...item, bars: draftItems([{ bars }])[0].bars, marks });
+
+/**
+ * A suspension drawn on a draft item: days `a` to `b` are put in as days of colour `k` (one with no work), and the
+ * item's work and coloured days from day `a` on move later by as many days, so no day of work is lost. With no `k`
+ * the days put in are left blank (an empty month). The item is left as it is where that would pass the last day a
+ * chart holds.
+ */
+export function insertDays(item, a, b, k) {
+  const n = b - a + 1, bars = itemBars(item);
+  if (Math.max(b, ...bars.map(x => x[1]), ...item.marks.map(m => m[1])) + n > LAST_DAY) return item;
+  return withDays(item, shiftDays(bars, a, n), joinDays([...shiftDays(item.marks, a, n), ...(k == null ? [] : [[a, b, k]])]));
+}
+
+/**
+ * insertDays taken back: days `a` to `b` are taken out of the item and what is after them moves earlier. Null where
+ * the item works on one of those days: no day of work is taken out this way.
+ */
+export function removeDays(item, a, b) {
+  const n = b - a + 1, bars = itemBars(item);
+  if (bars.some(([s, e]) => s <= b && e >= a)) return null;
+  return withDays(item, joinDays(shiftDays(bars, b + 1, -n)), joinDays(shiftDays(cutDays(item.marks, a, b), b + 1, -n)));
+}
+
+/**
+ * The sheet's Whole project row, a suspension of every item: painted with a colour of no work (`tool` is its index),
+ * days `a` to `b` are put into each item that still has work on or after day `a` (insertDays); with 'erase' they are
+ * taken out of each item that does not work on them (removeDays). With no `tool` the days put in are blank: Add
+ * column, a day at a time.
+ */
+export const suspendDays = (items, a, b, tool) => items.map(i => (tool === 'erase' ? removeDays(i, a, b) ?? i : itemBars(i).some(x => x[1] >= a) ? insertDays(i, a, b, tool) : i));
+
+/** What the Whole project row shows on each of `days` days: the colour of no work that an item has there, or null. `version` is as saved. */
+export function suspendedFills(version, colors, days) {
+  const out = Array(days).fill(null);
+  for (const item of version.items) dayFills(item, colors, days).forEach((k, d) => { if (Number.isInteger(k) && !colors[k].work) out[d] ??= k; });
+  return out;
+}
+
+/** The last contract day a saved chart draws: its last bar, or a coloured day after it. */
+export const chartSpan = v => Math.max(chartLastDay(v), ...(v.items || []).flatMap(i => itemMarks(i).map(m => m[1])));
+
+/** The months the sheet draws for a chart draft: to its last bar or coloured day, the contract duration and `asked` (Add month), 1 to 120. */
+export const sheetMonths = (draft, durationDays, asked = 0) =>
+  Math.min(120, Math.max(1, asked, Math.ceil((Number(durationDays) || 0) / MONTH_DAYS), Math.ceil(chartSpan(draftVersion(draft)) / MONTH_DAYS)));
+
+/**
+ * The Bar chart page's unsaved drafts as the browser keeps them (with the saved chart they were made from), and
+ * back: null unless they were made from the chart saved now (`base`) and still have the drafts' shape. Colours and
+ * coloured days are read as a saved chart's are, so drafts kept before there were colours come back with none.
+ */
+export const chartKept = (base, drafts) => ({ base, drafts });
+export function keptChart(kept, base) {
+  const d = keptObject(kept), text = v => typeof v === 'string';
+  const ok = d && d.base === base && Array.isArray(d.drafts) && d.drafts.every(v => v && text(v.label) && text(v.effective) && Array.isArray(v.items)
+    && v.items.every(i => i && text(i.name) && Number.isFinite(i.amount) && Array.isArray(i.bars) && i.bars.every(b => b && ['sm', 'sd', 'em', 'ed'].every(k => text(b[k])))));
+  return ok ? d.drafts.map(v => ({ ...v, colors: chartColors(v), items: v.items.map(i => ({ ...i, marks: itemMarks(i) })) })) : null;
+}
+
+/**
+ * VersionDraft.version: the chart as saved; a bar that does not read is left out (chartErrors names its item). The
+ * colours and the coloured days that show (`colors`, and `marks` on an item) are saved only where there are any, so a
+ * chart without them is the JSON the phone writes.
+ */
+export function draftVersion(d) {
+  const colors = d.colors.map(c => ({ name: c.name.trim(), color: c.color, work: c.work }));
+  return { label: d.label.trim(), effective: d.effective, items: d.items.map(i => {
+    const bars = i.bars.map(draftBar).filter(Boolean), marks = shownMarks({ bars, marks: i.marks }, colors);
+    return { name: String(i.name).trim(), amount: i.amount, bars, ...(marks.length && { marks }) };
+  }), ...(colors.length && { colors }) };
+}
 
 /** BarChart.toJson for the drafts, keys in the phone's order; no chart at all is blank, which removes it. */
 export const chartJson = drafts => (drafts.length ? JSON.stringify(drafts.map(draftVersion)) : '');
 
 /**
  * BarChartDialog's errors, which keep Save off. The original chart must total the original contract amount, a revised
- * one the original or the current (after Variation Orders); a revised chart takes effect after the start date and
- * after the chart before it. A chart with no items (no Scope of Works, and nothing imported) is refused here.
+ * one the original or the current (after Variation Orders), and the latest revised one the current: with a Variation
+ * Order the chart in force totals the revised contract. A revised chart takes effect after the start date and after
+ * the chart before it. A chart with no items (no Scope of Works, and nothing imported) is refused here.
+ * A revised chart's items can be renamed, added and removed, so each needs a name of its own: a Partial suspension
+ * and the item targets go by name. The original is not checked, as its names cannot be typed.
  */
 export function chartErrors(drafts, project, docs) {
   const start = isoDay(project.dateStarted), original = originalCost(project), current = currentCost(project, docs);
   return drafts.flatMap((d, i) => {
     const name = d.label.trim() || `Chart ${i + 1}`, date = isoDay(d.effective), total = d.items.reduce((t, x) => t + x.amount, 0);
-    const matches = chartTotalMatches(i, total, project, docs);
+    const matches = chartTotalMatches(i, total, project, docs, i === drafts.length - 1);
     const bad = d.items.filter(x => !x.bars.every(draftBar));
+    const names = d.items.map(x => String(x.name).trim()), twice = [...new Set(names.filter((n, k) => n && names.indexOf(n) !== k))];
     return [
       !d.label.trim() && `${name}: enter a name`,
-      !d.items.length && `${name}: import the Excel file, or add the Scope of Works items to the project first`,
+      !d.items.length && `${name}: ${i > 0 ? 'add an item, or import the Excel file' : 'import the Excel file, or add the Scope of Works items to the project first'}`,
+      i > 0 && names.includes('') && `${name}: name every item`,
+      i > 0 && twice.length && `${name}: two items are named ${twice.join(', ')}`,
       d.items.length && !matches && `${name}: the chart totals ${formatPhp(total)} but the contract amount is ${formatPhp(i > 0 ? current : original)}`,
+      d.colors.some(x => !x.name.trim()) && `${name}: name every colour`,
       i > 0 && date == null && `${name}: pick the date it takes effect`,
       i > 0 && date != null && start != null && date < start && `${name}: takes effect before the start date`,
       i > 0 && date != null && drafts[i - 1].effective >= d.effective && `${name}: takes effect on or before the previous chart`,
-      bad.length && `${name}: check the bars of ${bad.map(x => x.name).join(', ')} (month 1+, cell 5, 10 … 30)`,
+      bad.length && `${name}: check the bars of ${bad.map(x => String(x.name).trim() || 'New item').join(', ')} (month 1+, day 1 to 30)`,
     ].filter(Boolean);
   });
 }
 
-/** totalMatches: chart `i` totals the original contract amount, or for a revised one the current (after Variation Orders). */
-export const chartTotalMatches = (i, total, project, docs) =>
-  Math.abs(total - originalCost(project)) < 0.015 || (i > 0 && Math.abs(total - currentCost(project, docs)) < 0.015);
+/** totalMatches: chart `i` totals the original contract amount, or for a revised one the current (after Variation Orders); the `last` revised chart only the current. */
+export const chartTotalMatches = (i, total, project, docs, last = false) =>
+  (i > 0 && Math.abs(total - currentCost(project, docs)) < 0.015) || ((i === 0 || !last) && Math.abs(total - originalCost(project)) < 0.015);
 
-/** useSheet's notes on an imported sheet (chart-excel.js): what was read, then each item whose bars do not cover the days its Duration column says. */
-export const importNotes = sheet => [`Read ${sheet.items.length} items from the sheet "${sheet.name}".`, ...sheet.items.flatMap(item => {
+/**
+ * The line under the sheet: the chart's total against the contract it must equal, the original chart's against the
+ * original contract and a revised chart's against the revised contract (the original plus the approved Variation
+ * Orders). `ok` is false where they differ; an earlier revised chart that still totals the original is saved, and told so here.
+ */
+export function chartTotalNote(i, total, project, docs) {
+  const original = originalCost(project), current = currentCost(project, docs), varied = Math.abs(current - original) >= 0.015;
+  const want = i > 0 ? current : original, gap = total - want, ok = Math.abs(gap) < 0.015;
+  const what = `the ${i === 0 ? 'original ' : varied ? 'revised ' : ''}contract (${formatPhp(want)})`;
+  return { ok, text: `Chart total ${formatPhp(total)}: ${ok ? `equals ${what}` : `${formatPhp(Math.abs(gap))} ${gap > 0 ? 'more' : 'less'} than ${what}`}.${
+    !ok && i > 0 && Math.abs(total - original) < 0.015 ? ' It still equals the original contract.' : ''}` };
+}
+
+/** useSheet's notes on an imported sheet (chart-excel.js): what was read, the colours of its legend, then each item whose bars do not cover the days its Duration column says. */
+export const importNotes = sheet => [`Read ${sheet.items.length} items from the sheet "${sheet.name}".`,
+  ...(sheet.colors?.length ? [`Took the colours of its legend: ${sheet.colors.map(c => c.name).join(', ')}.`] : []), ...sheet.items.flatMap(item => {
   const days = item.bars.reduce((n, b) => n + barDays(b), 0), said = Object.hasOwn(sheet.durations, item.name) ? sheet.durations[item.name] : days;
   return said === days ? [] : [`${item.name}: the bar covers ${days} days but its Duration says ${said}.`];
 })];

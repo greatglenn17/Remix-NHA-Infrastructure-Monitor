@@ -171,7 +171,7 @@ The look is a quiet control room: a near-black canvas with a faint dot grid, dar
 It rejects the generic admin template (KPI cards, blue-on-white data tables; the website's sidebar, added at the user's request on 2026-11-24, holds navigation only: see Navigation) and it does not imitate official NHA or government branding beyond the app's own logo (`web/logo.svg`, drawn from the app's `ic_nha_logo`), which sits beside the title in the app bar and above the sign-in heading (user's request, 2026-11-08).
 
 **Key Characteristics:**
-- Always dark (`color-scheme: dark`), whatever the device's setting. There is no light theme.
+- Dark by default. A light theme (user's request, 2026-12-03) is picked with Light theme / Dark theme at the right of the app bar (its icon alone on a narrow screen, as Profile and Sign out), kept in the browser (`localStorage` `theme`), else it follows the device's setting (`prefers-color-scheme`). `web/theme.js` sets `data-theme` on `<html>` before the page paints; `:root[data-theme="light"]` in `web/style.css` overrides the tokens. The sign-in screen has no app bar, so it follows the device's setting or the choice made before.
 - Near-black dot-grid canvas, dark hairline panels, 12px card radius, no shadows; cards lift 2px on hover.
 - Blue for interaction and on-plan work, violet for Billed. Status colours are for status only.
 - IBM Plex Sans for text and IBM Plex Mono for measured figures (user's choice, 2026-11-14, replacing Inter), two weights only (400 and 600), nothing under 12px, all text at least 4.5:1 contrast (2026-11-10). The Blue Book prints keep their own form styling.
@@ -180,7 +180,7 @@ It rejects the generic admin template (KPI cards, blue-on-white data tables; the
 
 ## Colors
 
-A near-black canvas with a faint dot grid, dark translucent panels with white 8% hairlines, blue for action and on-plan progress, violet for money, and a four-step status scale with tinted containers and 30% outlines. Dark only.
+A near-black canvas with a faint dot grid, dark translucent panels with white 8% hairlines, blue for action and on-plan progress, violet for money, and a four-step status scale with tinted containers and 30% outlines. The light theme keeps the same tokens on a slate-100 canvas with white panels, the status and link colours deepened to 4.5:1 or more on white.
 
 ### Primary
 - **Action Blue** (`primary`): the Sign in button. **Link Blue** (`link`): text buttons, links, focus rings, the caret and section-head icons. Selected filters and the "missing data" note use **Blue Haze** (`primary-container`) with `on-primary-container` text.
@@ -212,7 +212,7 @@ A near-black canvas with a faint dot grid, dark translucent panels with white 8%
 
 **The One-Meaning-Per-Word Rule.** "Overdue" means past the completion date and unfinished; it shows rose on the card badge, the header badge, the Work done bar and its note ("past completion date"), and counts as an Overdue filter. "Behind" means 10% or more behind plan. A smaller slip says "slipping" in quiet grey and keeps the bar blue, matching the app's `varianceColor`. This overdue rule is web only for now: the app's `PortfolioRow` does not look at the date yet.
 
-**The Palette-Is-Fixed Rule.** Every colour comes from the tokens above, set in `web/style.css` `:root`. Don't add a colour outside them.
+**The Palette-Is-Fixed Rule.** Every colour comes from the tokens above, set in `web/style.css` `:root` (and their light-theme values in `:root[data-theme="light"]`). Don't add a colour outside them.
 
 ## Typography
 
@@ -337,7 +337,8 @@ The label (14px `text-2`) on the left; the value (Card Figure) and a 13px note o
 - **Do** put a text label next to every Material Symbols icon, and keep icons at 20px or 16px.
 - **Do** set a value in the mono only when it is a figure on its own (the Figures-In-Mono Rule): a count in words ("20 saleable lots", "5 of 400 units") stays in the sans, right-aligned with tabular digits.
 - **Do** define panels with a 1px hairline over the dot-grid canvas, without shadows.
-- **Do** keep the page dark on every device.
+- **Do** keep every screen readable in both themes: take colours from the tokens, so the light theme's overrides reach them. The lot plan's stage is white paper in both, so its lot numbers and halo stay near-black.
+- **Do** set an abstract's titles (parts, groups) on Blue Haze and its subtotals and GRAND TOTAL on Soft Panel, apart from the pay items, on the Actual Accomplishment tab and the New abstract form, as the phone does (`abstractRowColor`). Never on a printed or downloaded sheet.
 
 ### Don't:
 - **Don't** use the status colours for anything other than project state.

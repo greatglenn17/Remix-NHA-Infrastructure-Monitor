@@ -1,5 +1,5 @@
 /* Command-center palette (user's brief, 2026-11-08): a #0B0F17 canvas with a faint dot grid,
-   #111827 panels with white 8% hairlines, blue for action, status in emerald / amber / rose. Always dark. */
+   #111827 panels with white 8% hairlines, blue for action, status in emerald / amber / rose. Dark unless the light theme is picked (below). */
 /* IBM Plex (SIL OFL, licenses/IBM-Plex-OFL.txt): Sans for text, Mono for measured figures. Its figures are
    tabular as drawn, so numbers line up without a font feature. */
 @font-face {
@@ -43,6 +43,23 @@
   --mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
   color-scheme: dark;
 }
+/* The light theme (theme.js sets data-theme: the header's button, else the system's setting). Text and status
+   colours at 4.5:1 or more on white; the Blue Book prints keep their own white paper either way. */
+:root[data-theme="light"] {
+  --bg: #F1F5F9; --surface: rgb(255 255 255 / 0.94); --surface-solid: #FFFFFF; --surface-variant: #E2E8F0; --field: #FFFFFF;
+  --text: #0F172A; --text-2: #475569; --border: rgb(15 23 42 / 0.1); --outline: rgb(15 23 42 / 0.24);
+  --link: #1D4ED8; --primary-container: rgb(37 99 235 / 0.1); --on-primary-container: #1E40AF;
+  --accent: #2563EB; --billed: #7C3AED;
+  --ok: #047857; --watch: #B45309; --behind: #BE123C; --neutral: #64748B;
+  --track: rgb(15 23 42 / 0.12);
+  --bar-bg: #FFFFFF; --bar-text: #0F172A; --bar-text-2: #475569; --bar-chip: #E2E8F0; --bar-link: #1D4ED8;
+  --dots: rgb(71 85 105 / 0.14);
+  --watch-text: #92400E; --behind-text: #9F1239; --tick: rgb(15 23 42 / 0.08);
+  --blueprint: rgb(37 99 235 / 0.08); --blueprint-line: rgb(37 99 235 / 0.18); --blueprint-bg: rgb(219 234 254 / 0.5);
+  --ledger-bg: rgb(241 245 249 / 0.8); --ledger-line: #CBD5E1;
+  color-scheme: light;
+}
+:root[data-theme="light"] .lc-bill.on { color: #fff; } /* 5.7:1 on the light theme's deeper violet */
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -85,8 +102,9 @@ small { font-size: 12px; }
 .brand-text > span { font-size: 12px; font-weight: 600; letter-spacing: 0.6px; color: var(--bar-text-2); }
 #who { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--bar-text-2); }
 #who .badge.view { background: var(--bar-chip); color: var(--bar-text-2); }
-#who .text-btn { color: var(--bar-link); }
-#who .text-btn:hover { background: var(--bar-chip); }
+#who .text-btn, #theme { color: var(--bar-link); }
+#theme { flex: none; }
+#who .text-btn:hover, #theme:hover { background: var(--bar-chip); }
 #who:empty { display: none; }
 
 main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
@@ -322,8 +340,9 @@ body.signed-out main { max-width: none; padding: 0; }
 .kv b.nil { color: var(--text-2); font-weight: 400; opacity: 0.5; }
 .kv b.hl { color: var(--link); }
 .sub { font-size: 12px; font-weight: 400; color: var(--text-2); margin: 10px 0 4px; }
-.scope { background: var(--surface-variant); border-radius: 6px; padding: 8px; margin-top: 4px; }
-.scope b { font-size: 14px; font-weight: 600; display: block; }
+.scope { display: grid; grid-template-columns: 1fr auto 6ch; gap: 12px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.scope b { font-weight: 600; overflow-wrap: anywhere; }
+.scope span { font-weight: 600; text-align: right; white-space: nowrap; }
 .log { padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; }
 .log b { font-weight: 600; } .log > span { display: block; color: var(--text-2); font-size: 12px; }
 
@@ -453,8 +472,8 @@ thead .num { font-family: inherit; }
   /* The bar scrolls off so a phone's height goes to the projects; its links keep their names for screen readers. */
   .appbar { position: static; }
   #who { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-  #who .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  #who .text-btn { min-width: 44px; justify-content: center; }
+  #who .lbl, #theme .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #who .text-btn, #theme { min-width: 44px; justify-content: center; }
   /* Badges drop under the name so long names keep both lines. */
   .tile-top { flex-wrap: wrap; }
   .tile-badges { order: 3; flex-basis: calc(100% - 60px); max-width: none; display: flex; flex-wrap: wrap; gap: 4px; margin-left: 60px; }
@@ -479,11 +498,12 @@ thead .num { font-family: inherit; }
 .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
 .tabs a[aria-current="page"] .icon { color: var(--link); }
 .tabs a:focus-visible { outline-offset: -3px; } /* inside the tab: the row scrolls sideways and clips anything outside, and the tab's last pixel sits on the row's border */
-/* The five labels share the row so Documents never hides off the edge: "Actual" alone and no icons where the row is short, tighter still on a phone. */
-@media (max-width: 900px) { .tabs .tab-long { display: none; } }
+/* The six labels share the row so Documents never hides off the edge: "Actual" and "Chart" alone and no icons where the row is short, tighter still on a phone. */
+.tabs .tab-short { display: none; }
+@media (max-width: 900px) { .tabs .tab-long { display: none; } .tabs .tab-short { display: inline; } }
 @media (max-width: 720px) { .tabs a .icon { display: none; } }
 @media (max-width: 600px) { .tabs a { flex: 1 0 auto; justify-content: center; padding: 10px 6px; } }
-@media (max-width: 420px) { .tabs { gap: 0; } .tabs a { padding: 10px 3px; font-size: 13px; } }
+@media (max-width: 420px) { .tabs { gap: 0; } .tabs a { padding: 10px 2px; font-size: 12px; } }
 @media (max-width: 340px) { .tabs a { padding: 10px 1px; font-size: 12px; } }
 
 /* Sidebar (app.js drawSide), from 768px: All projects, the open project's sections, Users. It takes the tab row's place;
@@ -568,21 +588,31 @@ a.file:not([href]) { color: var(--text-2); cursor: progress; }
 .file.gone { color: var(--text-2); font-weight: 400; text-decoration: line-through; cursor: default; }
 span.file.gone { text-decoration: none; }
 
-/* Weekly report cards (WeeklyReportCard) */
-.report { padding: 14px 16px; }
-.rep-head { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
-.rep-head h3 { font-size: 16px; font-weight: 600; }
-.rep-head p { font-size: 13px; margin-top: 2px; }
-.rep-head .text-btn { flex: none; margin: -6px -8px 0 0; }
-.rep-actions { display: flex; flex: none; gap: 12px; }
-.rep-figures { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 13px; }
-.report details, details.curve { margin-top: 10px; border-top: 1px solid var(--border); }
+/* Weekly reports (WeeklyReportCard) */
+/* One table: a report is a row (its week, who and when, the figures, its buttons) and Details shows its tables and photos in the row under it. */
+.list-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0 8px; }
+.list-head .weekly-add, .list-head .list-title { margin: 0; }
+.weekly-list > .scroll { container-type: inline-size; }
+.weekly-list > .scroll > .grid-table > thead th { white-space: nowrap; }
+.grid-table .rep-row > td { padding: 4px 10px; vertical-align: middle; }
+.rep-row > td:first-child { min-width: 150px; }
+.rep-row > td:last-child { width: 1%; }
+.rep-actions { display: flex; gap: 8px; }
+.rep-actions .text-btn { padding: 6px 12px; border: 1px solid var(--outline); border-radius: 6px; background: var(--field); }
+.rep-actions .text-btn:hover, .rep-actions [aria-expanded="true"] { background: var(--primary-container); border-color: var(--link); }
+@media (pointer: fine) { .rep-actions .text-btn { min-height: 32px; padding: 4px 10px; } } /* a mouse needs less than a finger */
+.rep-actions .text-btn .icon { transition: transform 150ms ease-out; }
+.rep-actions [aria-expanded="true"] .icon { transform: rotate(180deg); }
+/* The details stay as wide as the screen when a narrow one scrolls the table sideways. */
+.grid-table .rep-detail > td { padding: 10px 10px 14px; background: var(--surface-variant); }
+.rep-detail .rep-body { position: sticky; left: 10px; width: calc(100cqw - 22px); }
+details.curve { margin-top: 10px; border-top: 1px solid var(--border); }
 .more-alerts > .alerts { margin-top: 8px; }
 .fold { margin-top: 6px; }
-.report summary, .curve summary, .plan-tools summary, .more-alerts summary, .fold summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--link); }
-.report summary::-webkit-details-marker, .curve summary::-webkit-details-marker, .plan-tools summary::-webkit-details-marker, .more-alerts summary::-webkit-details-marker, .fold summary::-webkit-details-marker { display: none; }
-.report summary .icon, .curve summary .icon, .plan-tools summary .icon, .more-alerts summary .icon, .fold summary .icon { transition: transform 150ms ease-out; }
-.report details[open] summary .icon, .curve[open] summary .icon, .plan-tools[open] summary .icon, .more-alerts[open] summary .icon, .fold[open] summary .icon { transform: rotate(180deg); }
+.curve summary, .plan-tools summary, .more-alerts summary, .fold summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--link); }
+.curve summary::-webkit-details-marker, .plan-tools summary::-webkit-details-marker, .more-alerts summary::-webkit-details-marker, .fold summary::-webkit-details-marker { display: none; }
+.curve summary .icon, .plan-tools summary .icon, .more-alerts summary .icon, .fold summary .icon { transition: transform 150ms ease-out; }
+.curve[open] summary .icon, .plan-tools[open] summary .icon, .more-alerts[open] summary .icon, .fold[open] summary .icon { transform: rotate(180deg); }
 .rep-body h4 { font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
 .rep-body h4:first-child { margin-top: 2px; }
 .grid-table { font-size: 13px; }
@@ -630,6 +660,12 @@ div.apa-part { padding-top: 16px; }
 .apa-items thead th { text-align: center; }
 .apa-items td:nth-child(2) { white-space: normal; min-width: 220px; }
 .apa-group td, .apa-subtotal td, .apa-total td { font-weight: 600; }
+/* Titles (parts, groups) and totals (subtotals, GRAND TOTAL) tinted apart from the pay items, as on the phone. Screen only: the Blue Book sheets copy the paper form. */
+.apa-group td, .apa-part > summary { background: var(--primary-container); }
+.apa-subtotal td, .apa-total td { background: var(--surface-variant); }
+.apa-part > summary { margin: 0 -16px; padding: 0 16px; border-radius: 11px 11px 0 0; } /* the tint spans the card */
+.apa-part:not([open]) > summary { border-radius: 11px; }
+.apa-part[open] > summary { margin-bottom: 12px; }
 /* The tab's target / actual / advance or slippage table, and the boxes typed above the printed billing abstract. */
 /* The standing and the lots-and-units tables side by side where both fit, not one over the other with the right half empty. */
 .apa-pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 32px; }
@@ -667,11 +703,41 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .album { margin-bottom: 12px; }
 .album > .muted { font-size: 13px; margin-bottom: 10px; }
 /* Monthly */
-.month-head { padding-top: 12px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; } /* Print beside the month */
-.month-head .field { flex: 0 1 320px; }
+/* The monthly figures: the month, Print, the title and where the month stands on one row, and a card no wider than they need, so four short columns are not stretched across the screen. */
+.month-head { padding: 12px 0 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.month-head .field { flex: none; display: flex; align-items: center; gap: 8px; }
+.month .grid-table th, .month .grid-table td { padding: 5px 10px; }
 .month-head select, .wx select { font: 600 15px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--outline); border-radius: 8px; padding: 10px 12px; min-height: 44px; width: 100%; }
-.month h2 { font-size: 16px; font-weight: 600; margin: 16px 0 6px; }
-.month > p { margin-bottom: 12px; }
+.month-head select { width: auto; padding: 8px 12px; min-height: 40px; }
+.month h2 { font-size: 16px; font-weight: 600; margin: 0 0 0 4px; }
+/* The inspection report's typed parts as its own tables: a box fills its cell, the way a cell of the printed form does. */
+.mir-sheet { margin-bottom: 10px; }
+.mir-sheet thead tr:first-child th { text-transform: uppercase; letter-spacing: 0.02em; }
+.mir-sheet td { padding: 4px; }
+.mir-sheet td.no { width: 36px; padding: 5px 8px; text-align: center; color: var(--text-2); }
+.mir-sheet td.muted { padding: 5px 10px; }
+/* Boxed like the site's other fields, so the cells to write in stand apart from the labels. */
+.mir-sheet input { width: 100%; min-width: 160px; box-sizing: border-box; border: 1px solid var(--outline); border-radius: 6px; background: var(--field);
+  font: inherit; color: var(--text); padding: 6px 9px; transition: border-color 150ms ease-out; }
+.mir-sheet input:hover { border-color: var(--text-2); }
+.mir-sheet td.num input { min-width: 70px; width: 90px; text-align: right; }
+.mir-sheet tbody th { font-weight: 400; text-align: left; vertical-align: middle; }
+.mir-sheet input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mir .form-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.mir-sum { margin: 4px 0 0; font-size: 14px; color: var(--text-2); }
+.mir-photos-head { font-size: 14px; font-weight: 600; margin: 14px 0 4px; }
+.mir-week > p { margin: 10px 0 6px; font-size: 13px; }
+/* A photo to tick for the inspection report: the tick sits on its corner, and a ticked one is ringed. */
+.pick { display: block; position: relative; cursor: pointer; }
+.pick input { position: absolute; top: 6px; left: 6px; width: 20px; height: 20px; margin: 0; z-index: 1; accent-color: var(--accent); cursor: pointer; }
+.pick input:checked + .thumb { outline: 3px solid var(--accent); outline-offset: -3px; }
+.pick input:focus-visible + .thumb { box-shadow: 0 0 0 2px var(--link); }
+/* A photo the cloud cannot give (loadFiles marks it gone) cannot be ticked. */
+.pick:has(.thumb.gone) { pointer-events: none; cursor: default; }
+.pick:has(.thumb.gone) input { display: none; }
+.pick small { display: block; font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-wrap: anywhere; }
+.mir .form-foot .error { flex: 1; margin: 0; }
+.mir [hidden] { display: none; }
 
 /* Billing summary: label and amount stay within reach of each other on a wide screen or projector. */
 .bill-sum { max-width: 560px; }
@@ -682,13 +748,19 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bill-table td.word { font-weight: 400; color: var(--text-2); }
 @media (min-width: 900px) { .bill-sum { display: none; } .bill-table { display: block; } }
 .kv b.word { font-weight: 400; color: var(--text-2); } /* "No billings yet" in place of an amount */
-/* Payments (BillingSummary, PaymentCard): one card per billing, two across from 600px. */
-.pay-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 12px; }
-.pay-card { padding: 12px 16px 14px; min-width: 0; }
-.pc-head { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; }
-.pc-head h3 { font-size: 15px; font-weight: 600; }
-.pc-head .muted { font-size: 12px; }
-.pay-card > .muted { margin: 6px 0; }
+/* Payments: one ledger table, a row per billing; a second line in a cell (DV No., period, %) sits small under it. */
+.pay-table { padding: 0; overflow: hidden; }
+.pay-table .grid-table { margin: 0; }
+.pay-table .grid-table td { vertical-align: top; }
+.pay-table .grid-table tr > :first-child { border-left: 0; }
+.pay-table .grid-table tr > :last-child { border-right: 0; }
+.pay-table .grid-table thead th { border-top: 0; }
+.pay-table .grid-table tbody tr:last-child td { border-bottom: 0; }
+.pay-table td.num { white-space: nowrap; }
+.pay-table td.name { font-weight: 600; min-width: 150px; }
+.pay-table td small { display: block; font-size: 12px; font-weight: 400; color: var(--text-2); }
+.pay-table td.act { white-space: nowrap; vertical-align: middle; text-align: right; } /* Edit lines up down the rows whether or not a scanned DV sits before it */
+.pay-table td.act > * + * { margin-left: 6px; }
 
 /* Documents: LogEntry rows; continuances sit under their suspension; requests not yet packaged stand out. */
 .entry { display: grid; gap: 2px; padding: 10px 12px; margin-top: 6px; border-radius: 6px; background: var(--surface-variant); font-size: 13px; min-width: 0; }
@@ -749,7 +821,8 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bb th.sub { background: #f2f2f2; }
 .bb td.day { font-weight: bold; width: 18%; }
 /* Room to write a few lines; typed recommendations make it taller. Short, so the sign-offs fit under section VII. */
-.bb td.rec { height: 15mm; }
+.bb td.rec { height: 10mm; }
+.bb td.remark { font-style: italic; height: auto; }
 .bb td.empty { display: table-cell; text-align: center; color: #555; }
 .bb tr.tot { break-before: avoid; }
 .bb tr.tot td { font-weight: bold; }
@@ -763,6 +836,9 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bb .small { font-size: 6.5pt; }
 .bb table.photos td { width: 50%; text-align: center; }
 .bb table.photos img { max-width: 100%; max-height: 80mm; }
+.bb table.newpage { break-before: page; } /* the inspection report's photos start a page, as on the form */
+.bb table.days th, .bb table.days td { padding: 0.8mm 0.3mm; text-align: center; font-size: 7pt; }
+.bb table.days th.sec { text-align: left; }
 .bb img.banner { display: block; width: 100%; margin-bottom: 3mm; }
 /* Project Profile (BlueBookForms.projectProfile). */
 .bb h1.title { font-size: 14pt; margin: 4mm 0 6mm; text-decoration: underline; }
@@ -783,10 +859,17 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bb .keep { break-inside: avoid; }
 /* Status of Construction (BlueBookForms.sdpPlan): the plan as big as one page allows, the legend over its bottom-left corner. */
 .bb.land { width: 285mm; }
+/* The bar chart: one long sheet as its pages side by side, each a slice of it, shrunk to fit across the screen (--fit, drawChartPrint). */
+.bb.tiles { display: flex; width: fit-content; zoom: var(--fit, 1); }
+.bb.tiles.big { zoom: 1; margin: 0; } /* Full size: scrolled sideways */
+.bb .bc-slice { flex: none; overflow: hidden; }
+.bb.tiles img.banner { height: 22mm; } /* its room before it loads: the sheet is measured as it is drawn */
+.bb .bc-slice + .bc-slice { background: repeating-linear-gradient(#777 0 4px, transparent 4px 8px) left / 1px 100% no-repeat; } /* where the paper is cut: drawn, so it takes no room */
 .bb table.apa-info td { border: none; padding: 0.3mm 1mm; height: auto; width: auto; white-space: nowrap; }
 /* The value takes the room between, so the contract's duration and dates sit at the sheet's right edge. */
-.bb table.apa-info td:nth-child(3) { width: 100%; }
+.bb table.apa-info td:nth-child(3) { width: 100%; white-space: normal; } /* a long name wraps so the right side stays on the page */
 .bb table.apa { font-size: 7.5pt; }
+.bb svg.chart { display: block; width: 100%; height: auto; margin-top: 2mm; }
 .bb table.apa th, .bb table.apa td { padding: 1mm 0.8mm; }
 .bb.full img.banner { width: auto; max-height: 22mm; margin: 0 auto 1mm; }
 .bb.full h1 { font-size: 16pt; margin: 1mm 0 0; }
@@ -812,6 +895,9 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
   main { padding: 0; max-width: none; }
   .bb-scroll { overflow: visible; padding: 0; }
   .bb { width: auto; padding: 0; margin: 0; box-shadow: none; }
+  .bb.tiles { display: block; zoom: 1; }
+  .bb .bc-slice { zoom: var(--z, 1); } /* onto the paper picked, and a tall sheet onto the page (drawChartPrint) */
+  .bb .bc-slice + .bc-slice { background: none; break-before: page; }
 }
 
 /* Lots (SubdivisionPlanTab, read-only): a one-line count, filters, and each block's lots as coloured squares. */
@@ -823,8 +909,8 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .plan-tools .danger { margin: 0 0 0 auto; }
 /* The plan's actions are outlined buttons, and Plan setup opens its tools as one tight row of them under the toolbar,
    Delete plan last in rose (user, 2026-11-25: they must read as buttons, with no dead space). */
-.lots-head .text-btn, .lots-head a.file, .plan-panel .text-btn, .entry > .entry-edit, .month-head .text-btn, .apa-foot .text-btn, .apa-actions .text-btn { padding: 8px 12px; border: 1px solid var(--outline); border-radius: 6px; background: var(--field); }
-.lots-head .text-btn:hover, .lots-head a.file:hover, .plan-panel .text-btn:hover, #plan-setup[aria-expanded="true"], .entry > .entry-edit:hover, .month-head .text-btn:hover, .apa-foot .text-btn:hover, .apa-actions .text-btn:hover { background: var(--primary-container); border-color: var(--link); }
+.lots-head .text-btn, .lots-head a.file, .pay-table .text-btn, .pay-table a.file, .plan-panel .text-btn, .entry > .entry-edit, .month-head .text-btn, .apa-foot .text-btn, .apa-actions .text-btn, #bc-page .text-btn:not([data-days]) { padding: 8px 12px; border: 1px solid var(--outline); border-radius: 6px; background: var(--field); }
+.lots-head .text-btn:hover, .lots-head a.file:hover, .pay-table .text-btn:hover, .pay-table a.file:hover, .plan-panel .text-btn:hover, #plan-setup[aria-expanded="true"], .entry > .entry-edit:hover, .month-head .text-btn:hover, .apa-foot .text-btn:hover, .apa-actions .text-btn:hover, #bc-page .text-btn:not([data-days]):hover, #bc-page [data-help][aria-expanded="true"] { background: var(--primary-container); border-color: var(--link); }
 .lots-head .lots-links { gap: 8px; }
 .plan-panel { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 .plan-panel[hidden] { display: none; }
@@ -863,7 +949,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .lot-stage img, .lot-stage svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .lot-wait { position: absolute; left: 16px; top: 12px; white-space: nowrap; }
 /* Shown while the wheel scrolls past the plan: it zooms only with Ctrl or ⌘ held. */
-.wheel-hint { position: absolute; left: 50%; top: 12px; z-index: 3; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 6px; font: 600 13px var(--sans); color: var(--text); background: rgb(11 15 23 / 0.85); border: 1px solid var(--outline); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 150ms ease-out; }
+.wheel-hint { position: absolute; left: 50%; top: 12px; z-index: 3; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 6px; font: 600 13px var(--sans); color: var(--text); background: color-mix(in srgb, var(--surface-solid) 88%, transparent); border: 1px solid var(--outline); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 150ms ease-out; }
 .wheel-hint.on { opacity: 1; }
 @media (pointer: coarse) { .wheel-hint { display: none; } }
 @media (prefers-reduced-motion: reduce) { .wheel-hint { transition: none; } }
@@ -888,7 +974,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .lot-draw p { flex: 1 1 240px; margin: 0; }
 .lot-stage polygon.sel { fill-opacity: 0.65; }
 .lot-stage polygon.ring { fill: none; stroke: #fff; stroke-width: calc(2px / var(--k, 1)); stroke-linejoin: round; pointer-events: none; }
-.lot-stage polygon.ring.halo { stroke: var(--bg); stroke-width: calc(4px / var(--k, 1)); } /* 4 and 2 px: 7 and 3 covered most of a small lot zoomed out (user, 2026-11-21) */
+.lot-stage polygon.ring.halo { stroke: #0B0F17; stroke-width: calc(4px / var(--k, 1)); } /* 4 and 2 px: 7 and 3 covered most of a small lot zoomed out (user, 2026-11-21) */
 .lot-legend .dot.billed { background: none; border: 2px dashed var(--billed); /* the light violet: the legend is on the dark panel */ width: 8px; height: 8px; }
 .zoom-bar { width: fit-content; margin: 8px 0 12px auto; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface-variant); }
 .zoom-bar button { font: 600 12px var(--sans); color: var(--text); background: var(--surface); border: 1px solid var(--outline); border-radius: 6px; padding: 6px 8px; min-width: 30px; min-height: 40px; cursor: pointer; }
@@ -942,7 +1028,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .lot-card .chips { margin: 8px 0 0; }
 .lot-stage polygon.frame { fill: none; stroke: #1D4ED8; stroke-width: calc(2.5px / var(--k, 1)); stroke-dasharray: calc(12px / var(--k, 1)) calc(8px / var(--k, 1)); pointer-events: none; }
 /* Lot numbers: 12px on screen at any zoom (app.js fitLabels sets --k), haloed white so they read over the plan's lines. */
-.lot-stage text.lot-no { font: 600 calc(12px / var(--k, 1)) var(--sans); fill: var(--bg); stroke: #fff; stroke-width: calc(3px / var(--k, 1)); stroke-linejoin: round; paint-order: stroke; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.lot-stage text.lot-no { font: 600 calc(12px / var(--k, 1)) var(--sans); fill: #0B0F17; stroke: #fff; stroke-width: calc(3px / var(--k, 1)); stroke-linejoin: round; paint-order: stroke; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .lot-stage text.lot-no.dim { opacity: 0.35; }
 .lot-stage text.lot-no.hide { display: none; }
 .lot-stage polygon[data-lot]:focus { outline: none; }
@@ -1000,15 +1086,85 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .wk-row .icon-btn { margin-left: auto; }
 .wk-add { justify-self: start; margin-top: -6px; }
 .wk-total { margin: 0; font-weight: 600; }
-.bc-body { display: grid; gap: 14px; }
 .bc-errors { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; color: var(--behind); font-size: 13px; }
-.bc-errors:empty { display: none; }
-.bc-item { display: grid; gap: 8px; margin: 0; padding: 8px 12px 12px; border: 1px solid var(--border); border-radius: 8px; }
-.bc-item legend { padding: 0 4px; font-weight: 600; }
-.bc-item p { margin: 0; }
-.bc-item .wk-row { padding: 0; border: 0; }
-.bc-item .wk-row .field.n { flex: 1 1 56px; min-width: 0; } /* the four boxes of a bar stay on one line on a phone */
-.bc-item .wk-add { margin-top: 0; }
+.bc-errors:empty, #bc-page .error:empty { display: none; }
+/* The Bar chart page: the chart as the contractor's sheet. The Description column stays put while the months scroll under it. */
+#bc-page { display: grid; gap: 10px; }
+#bc-page > p { margin: 0; }
+.bc-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bc-tools .chips { margin: 0 auto 0 0; }
+.bc-tools .chips.bc-zoom { margin: 0; } /* under the sheet, beside its total */
+.bc-zoom button { min-width: 40px; justify-content: center; }
+.bc-grid { zoom: var(--bc-zoom, 1); } /* bindChart: smaller to see the whole chart, larger to paint a day */
+.bc-tools .chips button { display: inline-flex; align-items: center; gap: 6px; }
+.bc-tools [hidden] { display: none; } /* Print while an edit is open, Discard while none is */
+.bc-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.bc-fields > p { flex: 1 1 280px; margin: 0; } /* the hint fills the row beside the name and date */
+#bc-page .text-btn.danger { border-color: var(--behind-line); }
+#bc-page [hidden] { display: none; }
+.bc-tools .bc-total { flex: 1 1 320px; margin: 0; } /* the total, then the sheet's buttons, on one row */
+.bc-more { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 8px; } /* what follows the tools wraps as one group, not a control alone */
+.bc-more [data-col-note] { flex: 1 1 200px; }
+.bc-more [data-col-note]:empty { display: none; }
+.bc-grid tbody th, .bc-grid tbody td { padding-top: 3px; padding-bottom: 3px; } /* compact rows */
+@media (pointer: fine) { .bc-grid .icon-btn { min-width: 30px; min-height: 30px; padding: 2px; } }
+.print-opts .field.row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.print-opts .field.row select { width: auto; }
+.print-opts .print-note { flex: 1 1 320px; margin: 0; }
+.print-opts .chips { margin: 0; }
+.bc-grid { width: auto; border-collapse: separate; border-spacing: 0; border-top: 1px solid var(--outline); border-left: 1px solid var(--outline); } /* separate: a sticky cell keeps its borders */
+.bc-grid th, .bc-grid td { padding: 4px 8px; vertical-align: middle; white-space: nowrap; border-width: 0 1px 1px 0; }
+.bc-grid thead th { text-align: center; }
+.bc-grid .bc-name { position: sticky; left: 0; z-index: 1; min-width: 240px; max-width: 320px; white-space: normal; text-align: left; font-weight: 400; }
+.bc-grid tbody .bc-name, .bc-grid tfoot .bc-name { background: var(--surface-solid); }
+@media (max-width: 600px) { .bc-grid .bc-name { position: static; min-width: 170px; } } /* a phone has no room to hold a column still */
+.bc-grid tfoot .bc-name, .bc-grid tfoot td { font-weight: 600; }
+.bc-grid .m { box-shadow: inset 1px 0 0 var(--text-2); } /* where a month starts */
+.bc-grid .f { box-shadow: inset 1px 0 0 var(--outline); } /* and every five days */
+.bc-grid tr[data-all] > *, .bc-grid tbody tr[data-all] .bc-name { background: var(--field); } /* the Whole project row, where a suspension of every item is drawn */
+.bc-grid .bc-name small { display: block; font-size: 11px; color: var(--text-2); }
+.bc-grid .bc-day { min-width: 45px; padding: 2px 2px 2px 0; text-align: right; font-size: 10px; font-weight: 400; letter-spacing: 0; } /* five days of 9px */
+/* A row's days (bindChart's dayStrip): its colours as --fill, under a line where each month and every five days start and after each day. */
+.bc-grid td.bc-days { min-width: calc(var(--months) * 270px); height: 30px; padding: 0;
+  background: linear-gradient(to right, var(--text-2) 1px, transparent 1px) 0 0 / calc(100% / var(--months)) 100% repeat-x border-box,
+    linear-gradient(to right, var(--outline) 1px, transparent 1px) 0 0 / calc(100% / var(--months) / 6) 100% repeat-x border-box,
+    linear-gradient(to right, transparent 8px, color-mix(in srgb, var(--outline) 30%, transparent) 8px) 0 0 / calc(100% / var(--months) / 30) 100% repeat-x border-box,
+    var(--fill, none) border-box; }
+.bc-grid tr[data-all] > td.bc-days { background-color: var(--field); }
+.bc-grid.can .bc-days { cursor: cell; }
+/* bindChart's scroll bar between the items and the figures, in place of the box's own under the last row: the box's width less the sheet's left border (so it never widens the sheet), at 100% whatever the zoom */
+#bc-page [data-sheet] { container-type: inline-size; scrollbar-width: none; }
+.bc-grid .bc-scroll td { padding: 0; border-right-width: 0; }
+.bc-scrollbar { position: sticky; left: 0; z-index: 2; width: calc(100cqw - 1px); zoom: calc(1 / var(--bc-zoom, 1)); overflow-x: scroll; scrollbar-width: auto; scrollbar-color: var(--accent) var(--field); }
+.bc-scrollbar > div { height: 1px; }
+/* The day pointed at and the project's planned % by it, over the cell. */
+.bc-tip { position: fixed; z-index: 5; transform: translate(-50%, calc(-100% - 6px)); padding: 4px 8px; border: 1px solid var(--outline); border-radius: 6px;
+  background: var(--surface-solid); color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
+@media print { .bc-tip { display: none; } }
+.bc-at { position: fixed; z-index: 4; outline: 2px solid var(--accent); outline-offset: -2px; pointer-events: none; } /* the day pointed at, where the chart can be painted */
+@media print { .bc-at { display: none; } }
+.bc-sw { display: inline-block; flex: none; width: 14px; height: 14px; margin-right: 5px; border: 1px solid var(--outline); border-radius: 3px; vertical-align: -2px; }
+.bc-palette { display: grid; gap: 8px; }
+.bc-palette .chips { margin: 0; }
+.bc-palette .chips button:disabled { opacity: 0.5; cursor: default; } /* Undo with nothing to take back */
+.bc-palette .chips .bc-sw { margin-right: 0; }
+.bc-palette input[type="color"] { width: 64px; height: 40px; padding: 3px; cursor: pointer; }
+.bc-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+.bc-legend:empty, .bc-total:empty { display: none; }
+.bc-total { font-weight: 600; }
+.bc-total.warn { color: var(--behind); }
+.bc-grid input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+.bc-grid input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.bc-grid [data-name] { flex: 1; min-width: 150px; }
+.bc-grid [data-amount] { width: 130px; text-align: right; }
+.bc-grid [data-days] { min-height: 32px; padding: 2px 10px; }
+.bc-edit { display: flex; align-items: center; gap: 2px; }
+.bc-exact td { background: var(--field); }
+.bc-exact-in { position: sticky; left: 8px; display: flex; flex-wrap: wrap; align-items: end; gap: 8px; width: fit-content; max-width: min(100%, 80vw); }
+.bc-exact-in > b { align-self: center; white-space: normal; }
+.bc-exact-in .wk-row { padding: 0; border: 0; flex-wrap: nowrap; }
+.bc-exact-in .wk-row .field.n { flex: 0 0 84px; }
+.bc-exact-in input { width: 100%; }
 .order-fields fieldset, fieldset.lot-billing { margin: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .order-fields legend, .lot-billing legend { padding: 0 4px; font-size: 13px; color: var(--text-2); }
 .field textarea, .field select { font: 15px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--outline); border-radius: 8px; padding: 11px 12px; width: 100%; min-height: 44px; resize: vertical; }
@@ -1040,6 +1196,24 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .wx-day svg [stroke='#888'] { stroke: var(--outline); }
 .wx-day svg text { fill: var(--text-2); font-size: 10px; } /* viewBox units (0 0 100 100): 12px on screen at the narrowest clock's 120px drawing */
 .wx-day svg text[font-weight='bold'] { fill: var(--text); font-size: 12px; font-weight: 600; }
+.wx-dec { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; color: var(--link); }
+/* The month's unworkable days: the weather log against the contractor's declaration. */
+.ud { margin: 12px 0; padding: 0 12px 12px; border: 1px solid var(--outline); border-radius: 10px; }
+.ud .alert { margin: 0 0 12px; display: block; }
+.ud-pair { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; }
+.ud-pair > .scroll { flex: 1 1 380px; }
+.ud-sum tbody th { text-align: left; font-weight: 400; }
+.ud-sum tr.tot th, .ud-sum tr.tot td { font-weight: 600; }
+.ud-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; margin: 12px 0 4px; }
+.ud-tools .field { flex: 0 1 360px; }
+.ud-days { font-size: 12px; white-space: nowrap; }
+.ud-days th, .ud-days td { padding: 4px 2px; text-align: center; min-width: 34px; }
+.ud-days tbody th { text-align: left; padding: 4px 8px; min-width: 150px; font-weight: 600; position: sticky; left: 0; background: var(--surface-solid); }
+.ud-days tr.dec button { width: 28px; height: 28px; padding: 0; font: 600 11px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--outline); border-radius: 6px; cursor: pointer; }
+.ud-days tr.dec button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.ud-days tr.pct td { font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+.ud-key { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.ud-key span { display: inline-flex; align-items: center; gap: 6px; }
 .wx-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: center; margin: 8px 0; font-size: 12px; font-weight: 600; }
 .wx-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .wx-legend i { width: 12px; height: 12px; border-radius: 3px; }
@@ -1070,8 +1244,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .user-card .check span { display: grid; gap: 2px; }
 
 /* Weather edit (AddWeeklyReportDialog's 24-hour weather) */
-.wx-edit-btn { margin: 4px 0 0 -8px; }
-.wx-edit { width: min(600px, calc(100vw - 32px)); }
+.wx-pad { display: grid; gap: 8px; }
 .wx-brush { flex-wrap: wrap; }
 .wx-brush button { display: inline-flex; align-items: center; gap: 6px; }
 .wx-brush i { width: 12px; height: 12px; border-radius: 3px; flex: none; }

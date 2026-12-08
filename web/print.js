@@ -1,5 +1,5 @@
 // The Blue Book forms as the phone prints them: BlueBookForms.projectProfile, the weekly and monthly Project Engineer's
-// Reports (.weeklyReport, .monthlyReport), the Abstract of Physical Accomplishment in the billing format (.billingAbstract), the pay items of an uploaded abstract for the Actual Accomplishment tab (abstractItemsHtml) and the pieces they use (ContractLogs, weekDocuments, weatherClock, workableDays). Change both
+// Reports (.weeklyReport, .monthlyReport), the Abstract of Physical Accomplishment in the billing format (.billingAbstract), the pay items of an uploaded abstract for the Actual Accomplishment tab (abstractItemsHtml) and the pieces they use (ContractLogs, weekDocuments, weatherClock). Change both
 // together. Pure: no Firebase.
 import * as L from './logic.js';
 
@@ -86,8 +86,9 @@ export function weekDocuments(report, letters, requests) {
   return [...fromDeveloper, ...received].sort((a, b) => a[1].localeCompare(b[1])).map(r => [r[0], longDate(r[1]), r[2], r[3]]);
 }
 
+
 /** ContractLogs.extensions: each Time Extension's number, days and "(for approval)" until approved. */
-export const extensionsOf = docs => docs.filter(d => /^time extension/i.test(d.documentName || '')).map(d => {
+export const extensionsOf = docs => L.byOrderNumber(docs.filter(d => /^time extension/i.test(d.documentName || ''))).map(d => {
   // "Time Extension No. 1 - 30 Days" as the phone names it; an older "Time Extension No. 1 (30 days)" reads too.
   const no = /\bNo\.\s*([^\s(-]+)/i.exec(d.documentName), days = /(\d+)\s*Days/i.exec(d.documentName);
   return { no: no?.[1] || '', days: Number(days?.[1]) || 0, reason: L.remarkField(d.remarks, 'Reason'), status: /^approved$/i.test(d.status || '') ? '' : '(for approval)' };
@@ -122,7 +123,7 @@ function scopeText(json) {
  */
 export function weeklyReportHtml({ project, report, docs, letters, requests, photos, signatories: s, banner }) {
   const manpower = L.manpowerOf(report.manpowerJson), equipment = L.equipmentOf(report.equipmentJson);
-  const accomplishment = L.accomplishmentOf(report.accomplishmentItemsJson);
+  const accomplishment = L.accomplishmentOf(report.accomplishmentItemsJson, L.isCommunityFacility(project.projectType));
   const weather = Array.isArray(report._weather) ? report._weather : [];
   const b = [header(banner, `For the Week of ${esc((report.reportingWeek || '').replace(/^Week \d+: /, ''))}`),
     basicInfo(project, docs, 'DAYS ELAPSED:', `${esc(report.daysElapsed ?? 0)} calendar days`, 'REMAINING DAYS:', `${esc(report.remainingDays ?? 0)} calendar days`)];
@@ -224,9 +225,12 @@ const qty = n => (Number(n) || 0).toLocaleString('en-US', { maximumFractionDigit
  * (quantity, amount, share of the line). `units` is the project's lots or housing units. Its target and actual are
  * the Print abstract's (actualAbstractHtml): the plan on the "As of" date and the abstract's own overall actual, not
  * what is billed. It has neither BALANCE nor equivalent-units columns. Its signers are its own four (billingSignatories).
+ * A community facility has no lots or units to bill by: its sheet is the abstract's own rows, as on Print abstract.
  */
 export function billingAbstractHtml({ project, docs, payments, abstract, period, units, signatories, banner }) {
-  const { parts, targetPct } = L.billingAbstract(project, docs, payments, abstract, period, units), covered = String(period.covered ?? '').trim();
+  const covered = String(period.covered ?? '').trim();
+  if (L.isCommunityFacility(project.projectType)) return actualAbstractHtml({ project, docs, abstract, signatories, banner, billing: { covered } });
+  const { parts, targetPct } = L.billingAbstract(project, docs, payments, abstract, period, units);
   const sumOf = lines => Object.fromEntries(['amount', 'previous', 'thisPeriod'].map(k => [k, lines.reduce((t, l) => t + l[k], 0)]));
   // Previous, this period, to date: quantity (a line's only), amount, share of the row's contract amount.
   const billed = (r, unitCost) => [r.previous, r.thisPeriod, r.previous + r.thisPeriod].map(x =>
@@ -237,38 +241,57 @@ export function billingAbstractHtml({ project, docs, payments, abstract, period,
   };
   const total = (label, r) => `<tr class='tot'><td></td><td>${esc(label)}</td><td></td><td></td><td class='n'>${money(r.amount / units)}</td><td class='n'>${money(r.amount)}</td>${billed(r, 0)}</tr>`;
   const all = sumOf(parts.flatMap(p => p.lines));
-  return `${apaTop(banner, covered ? `Period covered: ${covered}` : `As of ${longDate(abstract.asOf)}`, project, docs, targetPct, Number(abstract.overallPct) || 0)}
+  // A billing of housing construction alone (milestone units typed, no lots) is an abstract of milestones.
+  const milestones = (period.m1 > 0 || period.m2 > 0) && !(period.lots > 0) && !(period.development > 0);
+  return `${apaTop(banner, covered ? `Period covered: ${covered}` : `As of ${longDate(abstract.asOf)}`, project, docs, targetPct, Number(abstract.overallPct) || 0, milestones ? 'ABSTRACT OF MILESTONE ACCOMPLISHMENT' : 'SUMMARY OF WORK ACCOMPLISHED')}
     <table class='apa'>
-      ${APA_HEAD}
+      ${apaHead()}
       ${parts.map(p => `${p.heading ? `<tr><td class='c'>${p.heading[0]}</td><td colspan='14'>${p.heading[1]}</td></tr>` : ''}${p.lines.map(line).join('')}${total(`Subtotal (${p.name})`, sumOf(p.lines))}`).join('')}
       ${total('GRAND TOTAL', all)}
     </table>
-    <div class='keep'>${signRow(signatories, [['Prepared by:', 'prepared'], ['Checked by:', 'checked'], ['Reviewed by:', 'reviewed'], ['Recommending Approval', 'recommended']])}</div>`;
+    <div class='keep'>${billingSigners(signatories)}</div>`;
 }
 
+/** The billing abstract's own four signers in one row; the last title has no colon, as on the district's sheet. */
+const billingSigners = s => signRow(s, [['Prepared by:', 'prepared'], ['Checked by:', 'checked'], ['Reviewed by:', 'reviewed'], ['Recommending Approval', 'recommended']]);
+
 /**
- * The district's column layout of an Abstract of Physical Accomplishment under three header rows (BlueBookForms.APA_HEAD):
- * 15 columns, up to TO DATE. Neither printed abstract has the sheet's BALANCE columns.
+ * The district's column layout of an Abstract of Physical Accomplishment under three header rows (BlueBookForms.apaHead):
+ * 15 columns, up to TO DATE. Neither printed abstract has the sheet's BALANCE columns. An abstract in terms of a
+ * variation order has `earlier` more columns under each of QTY, UNIT COST and AMOUNT: "Original", then "V.O.#1" on.
  */
-const APA_HEAD = `<tr><th rowspan='3'>ITEM NO.</th><th rowspan='3'>ITEM DESCRIPTION</th><th rowspan='3'>QTY</th><th rowspan='3'>UNIT</th><th rowspan='3'>UNIT COST</th><th rowspan='3'>AMOUNT</th><th colspan='9'>ACCOMPLISHMENT</th></tr>
+function apaHead(earlier = 0) {
+  // shortcut: the columns are named in order, not as the sheet names them; keep the sheet's names when one differs.
+  const names = ['Original', ...Array.from({ length: earlier }, (_, i) => `V.O.#${i + 1}`)].map(name => `<th>${name}</th>`).join('');
+  const over = name => (earlier ? `<th rowspan='2' colspan='${earlier + 1}'>${name}</th>` : `<th rowspan='3'>${name}</th>`);
+  return `<tr><th rowspan='3'>ITEM NO.</th><th rowspan='3'>ITEM DESCRIPTION</th>${over('QTY')}<th rowspan='3'>UNIT</th>${over('UNIT COST')}${over('AMOUNT')}<th colspan='9'>ACCOMPLISHMENT</th></tr>
       <tr><th colspan='3'>PREVIOUS</th><th colspan='3'>THIS PERIOD</th><th colspan='3'>TO DATE</th></tr>
-      <tr>${'<th>QTY</th><th>AMOUNT</th><th>% WT</th>'.repeat(3)}</tr>`;
+      <tr>${earlier ? names.repeat(3) : ''}${'<th>QTY</th><th>AMOUNT</th><th>% WT</th>'.repeat(3)}</tr>`;
+}
 
 /**
  * The top of both abstracts (BlueBookForms.apaTop): the banner, the title, the `period` line, then the project, its
  * contract (its duration and dates at the sheet's right edge) and, after a blank line, its target, actual and
- * advance/slippage, the last as the two at 2 decimals each.
+ * advance/slippage, the last as the two at 2 decimals each. As on the district's sheet, the contract's own cost,
+ * duration and completion date stay, and what an approved variation order or time extension made of them is on the
+ * REVISED lines: "360 C.D. + 291 C.D. (T.E. 1) = 651 C.D.", the total alone when the orders' names do not give the days.
  */
-function apaTop(banner, period, project, docs, targetPct, actual) {
-  const info = (label, value, label2 = '', value2 = '') => `<tr><td class='pl'>${label}</td><td class='pc'>:</td><td>${esc(value)}</td><td class='pl'>${label2}</td><td>${label2 ? `: ${esc(value2)}` : ''}</td></tr>`;
+function apaTop(banner, period, project, docs, targetPct, actual, title = 'ABSTRACT OF PHYSICAL ACCOMPLISHMENT') {
+  const info = (label, value, label2 = '', value2 = '') => `<tr><td class='pl'>${label}</td><td class='pc'>${label ? ':' : ''}</td><td>${esc(value)}</td><td class='pl'>${label2}</td><td>${label2 ? `: ${esc(value2)}` : ''}</td></tr>`;
+  const duration = Number(project.contractDurationDays) || 0, added = L.addedDays(docs), revisedDays = L.revisedDurationDays(project, added);
+  const extensions = extensionsOf(docs).filter(e => !e.status && e.days > 0);
+  const sum = added > 0 && extensions.reduce((t, e) => t + e.days, 0) === added ? `${duration} C.D. + ${extensions.map(e => `${e.days} C.D. (T.E. ${e.no})`).join(' + ')} = ` : '';
+  const time = revisedDays == null ? [] : [['REVISED CONTRACT DURATION', `${sum}${revisedDays} C.D.`], ['REVISED COMPLETION DATE', longDate(L.revisedCompletion(project, docs) ?? L.effectiveCompletion(project))]];
+  const varied = docs.some(d => /variation order/i.test(d.documentName || '') && /^approved$/i.test(d.status || ''));
   return `${banner ? `<img class='banner' src='${esc(banner)}' alt='National Housing Authority'>` : ''}
-    <h1>ABSTRACT OF PHYSICAL ACCOMPLISHMENT</h1>
+    <h1>${title}</h1>
     <div class='period'>${esc(period)}</div>
     <table class='apa-info'>
       ${info('PROJECT NAME', project.name, 'CONTRACT DURATION', `${project.contractDurationDays ?? 0} C.D.`)}
       ${info('LOCATION', project.location, 'DATE STARTED', longDate(project.dateStarted))}
-      ${info('CONTRACTOR', project.contractor, 'COMPLETION DATE', longDate(L.effectiveCompletion(project)))}
-      ${info('CONTRACT COST', peso(L.currentCost(project, docs)))}
+      ${info('CONTRACTOR', project.contractor, 'COMPLETION DATE', longDate(revisedDays == null ? L.effectiveCompletion(project) : project.completionDateOriginal))}
+      ${info('CONTRACT COST', peso(L.originalCost(project)), ...(time[0] ?? []))}
+      ${varied || time[1] ? info(varied ? 'REVISED CONTRACT COST' : '', varied ? peso(L.currentCost(project, docs)) : '', ...(time[1] ?? [])) : ''}
       <tr><td colspan='5'>&nbsp;</td></tr>
       ${info('TARGET ACCOMPLISHMENT', pct(targetPct))}
       ${info('ACTUAL ACCOMPLISHMENT', pct(actual))}
@@ -283,21 +306,29 @@ function apaTop(banner, period, project, docs, targetPct, actual) {
  * top as the billing format, with the target the tab shows for its "As of" date (L.abstractStanding's Overall) and
  * the abstract's own actual, then every row of `abstract` in the abstract's columns up to TO DATE, an empty cell
  * left blank, and the signatures. The header rows repeat on each page. Neither BALANCE nor the sheet's "EQUIVALENT
- * TO <N> UNITS" columns are shown.
+ * TO <N> UNITS" columns are shown. An abstract in terms of a variation order (its rows have `was`) prints as its
+ * sheet: the Original quantity, unit cost and amount beside the V.O.'s. With `billing` ({ covered }, a community
+ * facility's billing abstract) it is titled SUMMARY OF WORK ACCOMPLISHED over the period covered, else its "As of"
+ * date, and signed by the billing abstract's four.
  */
-export function actualAbstractHtml({ project, docs, abstract, signatories, banner }) {
+export function actualAbstractHtml({ project, docs, abstract, signatories, banner, billing = null }) {
   const overall = L.abstractStanding(project, docs, abstract).at(-1);
   const n = (v, show) => `<td class='n'>${v == null ? '' : show(v)}</td>`;
   const quantity = v => Number(v).toLocaleString('en-US', { maximumFractionDigits: 4 });
   const figures = t => n(t?.[0], quantity) + n(t?.[1], money) + n(t?.[2], pct);
-  const row = r => `<tr${r.kind === 'subtotal' || r.kind === 'total' ? " class='tot'" : ''}><td class='c'>${esc(r.no)}</td><td>${r.kind === 'part' || r.kind === 'group' ? `<b>${esc(r.name)}</b>` : esc(r.name)}</td>${n(r.qty, quantity)}<td class='c'>${esc(r.unit)}</td>`
-    + `${n(r.unitCost, money)}${n(r.amount, money)}${figures(r.prev)}${figures(r.period)}${figures(r.toDate)}</tr>`;
-  return `${apaTop(banner, `As of ${longDate(abstract.asOf)}`, project, docs, overall.target, overall.actual)}
+  const rows = L.abstractRows(abstract.rowsJson), earlier = Math.max(0, ...rows.map(r => r.was?.length ?? 0));
+  // A figure after the same one in each earlier column (`was`: 0 quantity, 1 unit cost, 2 amount).
+  const cells = (r, i, v, show) => Array.from({ length: earlier }, (_, j) => n(r.was?.[j]?.[i], show)).join('') + n(v, show);
+  const row = r => `<tr${r.kind === 'subtotal' || r.kind === 'total' ? " class='tot'" : ''}><td class='c'>${esc(r.no)}</td><td>${r.kind === 'part' || r.kind === 'group' ? `<b>${esc(r.name)}</b>` : esc(r.name)}</td>${cells(r, 0, r.qty, quantity)}<td class='c'>${esc(r.unit)}</td>`
+    + `${cells(r, 1, r.unitCost, money)}${cells(r, 2, r.amount, money)}${figures(r.prev)}${figures(r.period)}${figures(r.toDate)}</tr>`;
+  const asOf = `As of ${longDate(abstract.asOf)}`;
+  return `${billing ? apaTop(banner, billing.covered ? `Period covered: ${billing.covered}` : asOf, project, docs, overall.target, overall.actual, 'SUMMARY OF WORK ACCOMPLISHED')
+    : apaTop(banner, asOf, project, docs, overall.target, overall.actual)}
     <table class='apa'>
-      <thead>${APA_HEAD}</thead>
-      <tbody>${L.abstractRows(abstract.rowsJson).map(row).join('')}</tbody>
+      <thead>${apaHead(earlier)}</thead>
+      <tbody>${rows.map(row).join('')}</tbody>
     </table>
-    <div class='keep'>${signatures(signatories, 'Checked by', 'Approved by')}</div>`;
+    <div class='keep'>${billing ? billingSigners(signatories) : signatures(signatories, 'Checked by', 'Approved by')}</div>`;
 }
 
 /* ---------- The Actual Accomplishment tab's pay items (an uploaded abstract's rows, every column as in Excel) ---------- */
@@ -334,7 +365,7 @@ export function abstractItemsHtml(rows) {
 /* ---------- The Project Profile sheet (BlueBookForms.projectProfile) ---------- */
 
 /** ContractLogs.resumptions: each Work Resumption Order with its effectivity, "(for approval)" until approved. */
-export const resumptionsOf = docs => docs.filter(d => /work resumption/i.test(d.documentName || ''))
+export const resumptionsOf = docs => L.byEffectivity(docs.filter(d => /work resumption/i.test(d.documentName || '')))
   .map(d => [L.orderLabel(d.documentName), longDate(L.remarkField(d.remarks, 'Effectivity')) + (/^approved$/i.test(d.status || '') ? '' : ' (for approval)')]);
 
 /** The Project Profile sheet; `preparer` is {name, title, office} and `asOf` an ISO date. */
@@ -350,14 +381,14 @@ export function projectProfileHtml({ project, docs, preparer, asOf, banner }) {
   const when = longDate(asOf), actual = Number(project.actualAccomplishment) || 0, target = Number(project.targetAccomplishment) || 0;
   row('Project Title', esc(project.name));
   row('Project Location', esc(project.location));
-  row('Projected Beneficiaries', esc(project.projectedBeneficiaries));
+  const facility = L.isCommunityFacility(project.projectType);
+  if (!facility) row('Projected Beneficiaries', esc(project.projectedBeneficiaries));
   row('Contractor', esc(project.contractor));
   row('Board Resolution/Date', esc(project.boardResolution));
   row('Notice of Award', esc(longDate(project.noticeOfAward)));
   row('Notice to Proceed', esc(longDate(project.noticeToProceed)));
   row('Date Commenced', esc(longDate(project.dateStarted)));
-  row('Land Area', esc(project.landArea));
-  row('Number of Units', esc(project.numberOfUnits));
+  if (!facility) { row('Land Area', esc(project.landArea)); row('Number of Units', esc(project.numberOfUnits)); }
   row('Original Contract Amount', esc(peso(L.originalCost(project))));
   row('Original Contract Duration', esc(`${project.contractDurationDays ?? 0} calendar days (c.d.)`));
   row('Contract Suspension/s', suspensions.length ? '' : 'None');
@@ -393,6 +424,8 @@ export function monthKey(month) {
 /** "2026-09" as "September 2026". */
 export const monthName = key => `${MONTH_NAMES[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}`;
 const monthOf = s => (iso(s) ? s.trim().slice(0, 7) : null);
+/** The month after "yyyy-MM". */
+const nextMonth = m => (m.slice(5) === '12' ? `${Number(m.slice(0, 4)) + 1}-01` : `${m.slice(0, 5)}${String(Number(m.slice(5)) + 1).padStart(2, '0')}`);
 
 /** ProjectViewModel.signatoriesFor(weekly = false): Prepared by as on the weekly form; District and Regional Manager after it. */
 export function monthlySignatories(project, user) {
@@ -427,16 +460,17 @@ export function billingSignatories(project, user) {
 /** ContractLogs.suspensions and .variations: each order as the monthly form lists it, "(for approval)" until approved. */
 export function ordersOf(docs) {
   const mark = d => (/^approved$/i.test(d.status || '') ? '' : '(for approval)');
-  const suspensions = docs.filter(d => /work suspension/i.test(d.documentName || '')).map(d => {
-    const days = L.remarkField(d.remarks, 'Duration').split(' ')[0];
+  const suspensions = L.byEffectivity(docs.filter(d => /work suspension/i.test(d.documentName || ''))).map(d => {
+    const ran = L.inEffect(d, docs); // the days it ran: cut short by its resumption order
+    const days = L.remarkField(ran, 'Duration').split(' ')[0];
     const from = longDate(L.remarkField(d.remarks, 'Effectivity'));
-    const to = L.remarkField(L.withEnd(d.remarks || ''), 'End');
+    const to = L.remarkField(L.withEnd(ran), 'End');
     return {
       label: L.orderLabel(d.documentName), value: (days ? `${days} calendar days – ` : '') + (to ? `${from} to ${longDate(to)}` : from),
       reason: L.isSuspension(d) ? L.remarkField(d.remarks, 'Reason') : '', status: mark(d),
     };
   });
-  const variations = docs.filter(d => /^variation order/i.test(d.documentName || '')).map(d => {
+  const variations = L.byOrderNumber(docs.filter(d => /^variation order/i.test(d.documentName || ''))).map(d => {
     const name = d.documentName, cut = name.indexOf(' - ');
     const amount = cut < 0 ? '' : name.slice(cut + 3);
     const n = Number(amount.replace(/^PHP/, '').replace(/,/g, '').trim());
@@ -450,36 +484,20 @@ export function ordersOf(docs) {
 }
 
 /**
- * BlueBookForms.workableDays: [month, workable, unworkable] per month of logged days, oldest first. A day is
- * unworkable when more than 4 of its 8 AM–4 PM hours were Rainy or Stormy.
- */
-export function workableDays(weather) {
-  const byDay = new Map();
-  for (const w of weather) if (iso(w.date) && !byDay.has(w.date.trim())) byDay.set(w.date.trim(), w);
-  const months = new Map();
-  for (const [day, w] of byDay) {
-    const hours = (w.hourlyConditionsCsv || '').split(',');
-    const bad = [8, 9, 10, 11, 12, 13, 14, 15, 16].filter(h => ['RAINY', 'STORMY'].includes((hours[h] || '').trim())).length > 4;
-    const m = months.get(day.slice(0, 7)) || [0, 0];
-    m[bad ? 1 : 0]++;
-    months.set(day.slice(0, 7), m);
-  }
-  return [...months].sort((a, b) => a[0].localeCompare(b[0])).map(([m, [ok, bad]]) => [m, ok, bad]);
-}
-
-/**
  * The monthly form's HTML for `month` ("2026-09"), for a `.bb` sheet. `weeks` are the month's weekly reports in week
- * order (the last one gives the progress); `weather` is every logged day; `saved` is the month's monthly report, if any.
+ * order (the last one gives the progress); `saved` is the month's monthly report, if any; `declarations` the
+ * project's unworkable_declarations records, which give section V.
  */
-export function monthlyReportHtml({ project, month, weeks, payments, issues, docs, weather, saved, signatories, banner }) {
+export function monthlyReportHtml({ project, month, weeks, payments, issues, docs, saved, signatories, banner, declarations = [] }) {
   const last = weeks[weeks.length - 1];
   const { suspensions, variations } = ordersOf(docs);
   const list = items => items.map(o => esc(`${o.label}: ${o.value}${o.reason ? ` (${o.reason})` : ''}${o.status ? ` ${o.status}` : ''}`)).join('<br>') || 'None';
   const b = [header(banner, `For the Month of ${esc(monthName(month))}`),
     basicInfo(project, docs, 'VARIATION ORDER/S', list(variations), 'WORK SUSPENSION ORDER/S', list(suspensions))];
 
-  const acc = last ? L.accomplishmentOf(last.accomplishmentItemsJson) : [];
-  const items = acc.length ? acc : L.ACCOMPLISHMENT_LINES.map(itemDescription => ({ itemDescription, weightPct: 0, actualPct: 0, targetPct: 0 }));
+  // A community facility's rows are its bar chart's items as the last report saved them; it has no housing lines to fall back on.
+  const facility = L.isCommunityFacility(project.projectType), acc = last ? L.accomplishmentOf(last.accomplishmentItemsJson, facility) : [];
+  const items = acc.length || facility ? acc : L.ACCOMPLISHMENT_LINES.map(itemDescription => ({ itemDescription, weightPct: 0, actualPct: 0, targetPct: 0 }));
   const sum = f => items.reduce((t, a) => t + f(a), 0);
   b.push(`<table><tr><th colspan='5' class='sec'>II. PROJECT STATUS</th></tr><tr><th colspan='5' class='sub'>STATUS OF ACCOMPLISHMENT</th></tr>
     <tr><th>ITEM</th><th>% WEIGHT</th><th>TARGET ACCOMPLISHMENT</th><th>ACTUAL ACCOMPLISHMENT</th><th>TOTAL</th></tr>
@@ -508,13 +526,19 @@ export function monthlyReportHtml({ project, month, weeks, payments, issues, doc
       return `<tr><td class='c'>${esc(t ? t.no : i + 1)}</td><td class='n'>${t ? t.days : ''}</td><td class='n'>${counts ? `${duration} c.d.` : ''}</td><td></td><td>${esc(t?.reason ?? '')}</td><td>${esc(end)}</td><td>${esc(t?.status ?? '')}</td></tr>`;
     }).join('')}</table>`);
 
-  // Only months with weather logged, numbered by contract month when the start date is known.
-  const logged = workableDays(weather).filter(([m]) => m <= month);
+  // Every contract month to this one (this one alone without a start date), numbered by contract month. A day is
+  // unworkable only when the contractor declared it; the workable days are the month's other contract days.
   const first = monthOf(project.dateStarted);
+  const months = [];
+  if (first && first <= month) for (let m = first; m <= month; m = nextMonth(m)) months.push(m);
+  else months.push(month);
   const monthNo = (m, i) => (first ? (Number(m.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(m.slice(5)) - Number(first.slice(5)) + 1 : i + 1);
-  b.push(`<table><tr><th colspan='4' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th></tr>
-    ${logged.map(([m, ok, bad], i) => `<tr><td class='c'>${monthNo(m, i)}</td><td>${esc(monthName(m))}</td><td class='n'>${ok}</td><td class='n'>${bad}</td></tr>`).join('')}
-    <tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${logged.reduce((t, x) => t + x[1], 0)}</td><td class='n'>${logged.reduce((t, x) => t + x[2], 0)}</td></tr></table>`);
+  const ud = months.map(m => L.unworkableMonth({ project, docs, declaration: L.declarationOf(declarations, m), month: m }));
+  const pcts = ud.map(u => u.declared.pct).filter(v => v != null);
+  b.push(`<table><tr><th colspan='5' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>% OF PLANNED WORK</th></tr>
+    ${months.map((m, i) => `<tr><td class='c'>${monthNo(m, i)}</td><td>${esc(monthName(m))}</td><td class='n'>${ud[i].workable}</td><td class='n'>${ud[i].declared.days}</td><td class='n'>${ud[i].declared.pct == null ? '' : pct(ud[i].declared.pct)}</td></tr>`).join('')}
+    <tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${ud.reduce((t, u) => t + u.workable, 0)}</td><td class='n'>${ud.reduce((t, u) => t + u.declared.days, 0)}</td><td class='n'>${pcts.length ? pct(pcts.reduce((t, v) => t + v, 0)) : ''}</td></tr>
+    <tr><td colspan='5' class='remark'>Remark: ${esc(ud.at(-1).note)}</td></tr></table>`);
 
   b.push(`<table><tr><th colspan='3' class='sec'>VI. STATUS OF SUBMISSION OF DOCUMENTARY REQUIREMENTS</th></tr><tr><th>DOCUMENT</th><th>STATUS</th><th>REMARKS</th></tr>
     ${numbered(Math.max(5, docs.length), i => [docs[i]?.documentName, docs[i]?.status, docs[i]?.remarks])}</table>`);
@@ -537,6 +561,154 @@ export function monthlyReportHtml({ project, month, weeks, payments, issues, doc
   return b.join('\n');
 }
 
+
+/* ---------- The Monthly Inspection Report (BlueBookForms.monthlyInspection) ---------- */
+
+const DAY_CODES = ['F', 'C', 'RS', 'R', 'S'], DAY_LABELS = ['FAIR', 'CLOUDY', 'RAIN SHOWER', 'RAINY', 'STORMY'];
+const WORK_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16];
+const hoursOf = w => (w.hourlyConditionsCsv || '').split(',');
+/** BlueBookForms.dayCode: the most common condition of the day's 8 AM–4 PM hours, the worse one on a tie; '' when none reads. */
+export function dayCode(w) {
+  const h = hoursOf(w), counts = [0, 0, 0, 0, 0];
+  for (const x of WORK_HOURS) { const i = WEATHER.findIndex(c => c[0] === (h[x] || '').trim()); if (i >= 0) counts[i]++; }
+  const top = Math.max(...counts);
+  return top ? DAY_CODES[counts.lastIndexOf(top)] : '';
+}
+const count1 = v => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
+const signedPct = v => { const r = Math.round(v * 100) / 100 + 0; return r > 0 ? `+${pct(r)}` : pct(r); };
+
+/** BlueBookForms.inspectionWeeks: `month`'s ("2026-09") weekly reports in week order, and the last report before them. */
+export function inspectionWeeks(all, month) {
+  const weeks = L.monthReports(all, monthName(month));
+  const first = Date.parse(`${month}-01T00:00:00Z`);
+  const before = all.filter(r => !weeks.includes(r) && (L.weekStart(r.reportingWeek) ?? Infinity) < first).sort(L.byWeek);
+  return { weeks, previous: before.at(-1) ?? null };
+}
+
+/**
+ * BlueBookForms.monthlyInspection: the Monthly Inspection Report for `month` ("2026-09"), for a `.bb` sheet. `weeks` and
+ * `previous` are inspectionWeeks'; `weather` every logged day; `letters` merged; `inspection` is L.inspectionOf the
+ * month's record; `photos` {src, title, takenAt}, the ones chosen on the Monthly tab.
+ */
+export function monthlyInspectionHtml({ project, month, weeks, previous, weather, issues, letters, docs, inspection, photos, signatories: s, banner, declarations = [] }) {
+  const DAY = 86400000;
+  const first = `${month}-01`, n = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+  const last = `${month}-${String(n).padStart(2, '0')}`;
+  const start = dayMs(project.dateStarted);
+  const monthNo = start == null ? '' : String((Number(month.slice(0, 4)) - Number(project.dateStarted.slice(0, 4))) * 12 + Number(month.slice(5)) - Number(project.dateStarted.slice(5, 7)) + 1);
+  const b = [`${banner ? `<img class='banner' src='${esc(banner)}' alt='National Housing Authority'>` : ''}<h1>MONTHLY INSPECTION REPORT</h1>
+    <table class='info'><tr><td class='lab'>MIR NO.</td><td>${esc(monthNo)}</td><td class='lab'>REPORTING MONTH</td><td>${esc(monthName(month))}</td></tr>
+    <tr><td class='lab'>PERIOD COVERED</td><td colspan='3'>${longDate(first)} to ${longDate(last)}</td></tr></table>`];
+
+  // As of month end, against the completion date the orders give.
+  const revised = L.revisedCompletion(project, docs) ?? L.effectiveCompletion(project);
+  const end = dayMs(revised), monthEnd = dayMs(last);
+  const known = start != null && end != null;
+  const total = known ? Math.round((end - start) / DAY) + 1 : null;
+  const elapsed = known ? Math.max(0, Math.round((monthEnd - start) / DAY) + 1) : 0, remaining = known ? Math.max(0, Math.round((end - monthEnd) / DAY)) : 0;
+  const mark = o => (o.status ? ` ${o.status}` : '');
+  const orders = [...extensionsOf(docs).map(e => `Time Extension No. ${e.no}: ${e.days} c.d.${mark(e)}`), ...ordersOf(docs).suspensions.map(o => `${o.label}: ${o.value}${mark(o)}`)]
+    .map(esc).join('<br>') || 'None';
+  b.push(`<table class='info'><tr><th colspan='4' class='sec'>I. PROJECT INFORMATION</th></tr>
+    <tr><td class='lab'>PROJECT NAME</td><td colspan='3'>${esc(project.name)}</td></tr>
+    <tr><td class='lab'>LOCATION</td><td colspan='3'>${esc(project.location)}</td></tr>
+    <tr><td class='lab'>CONTRACTOR</td><td colspan='3'>${esc(project.contractor)}</td></tr>
+    <tr><td class='lab'>IMPLEMENTING OFFICE</td><td colspan='3'>${esc(project.implementingOffice)}</td></tr>
+    <tr><td class='lab'>CONTRACT AMOUNT</td><td colspan='3'>${esc(peso(L.currentCost(project, docs)))}</td></tr>
+    <tr><td class='lab'>PROJECT DURATION</td><td>${esc(project.contractDurationDays ?? 0)} calendar days</td><td class='lab'>DAYS ELAPSED</td><td class='nw'>${known ? `${elapsed} calendar days` : ''}</td></tr>
+    <tr><td class='lab'>PROJECT START</td><td>${esc(longDate(project.dateStarted))}</td><td class='lab'>% TIME ELAPSED</td><td class='nw'>${total > 0 ? pct(elapsed * 100 / total) : ''}</td></tr>
+    <tr><td class='lab'>COMPLETION DATE</td><td>${esc(longDate(project.completionDateOriginal))}</td><td class='lab'>REMAINING DAYS</td><td class='nw'>${known ? `${remaining} calendar days` : ''}</td></tr>
+    <tr><td class='lab'>TIME EXT. / SUSPENSION</td><td>${orders}</td><td class='lab'>REVISED COMPLETION</td><td class='nw'>${esc(longDate(revised))}</td></tr></table>`);
+
+  // The month's logged days, one log a day.
+  const days = new Map();
+  for (const w of weather) if (iso(w.date) && w.date.trim().startsWith(month) && !days.has(w.date.trim())) days.set(w.date.trim(), w);
+  // No work only on the days the contractor declared unworkable; the workable days are the month's other contract days.
+  const ud = L.unworkableMonth({ project, docs, declaration: L.declarationOf(declarations, month), month });
+  const codes = [...days.values()].map(dayCode), noWork = new Set(ud.declared.dates);
+  b.push(`<table><tr><th colspan='7' class='sec'>II. WEATHER SUMMARY FOR THE MONTH (NO. OF DAYS)</th></tr><tr>${DAY_LABELS.map(x => `<th>${x}</th>`).join('')}<th>WORKABLE DAYS</th><th>UNWORKABLE DAYS</th></tr>
+    <tr>${DAY_CODES.map(c => `<td class='c'>${codes.filter(x => x === c).length}</td>`).join('')}<td class='c'>${ud.workable}</td><td class='c'>${noWork.size}</td></tr></table>`);
+  const dates = Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
+  b.push(`<table class='days'><tr><th colspan='${n + 1}' class='sec'>DAILY WEATHER LOG (F-Fair, C-Cloudy, RS-Rain Shower, R-Rainy, S-Stormy; &#10005; under NO WORK for the days the contractor declared unworkable)</th></tr>
+    <tr><th>DAY</th>${dates.map((_, i) => `<th>${i + 1}</th>`).join('')}</tr>
+    <tr><th>WEATHER</th>${dates.map(d => `<td>${days.has(d) ? dayCode(days.get(d)) : ''}</td>`).join('')}</tr>
+    <tr><th>NO WORK</th>${dates.map(d => `<td>${noWork.has(d) ? '&#10005;' : ''}</td>`).join('')}</tr></table>`);
+
+  // Previous is the last report before the month (none: nothing done yet); to date the month's last.
+  const toDate = weeks.at(-1), num = v => Number(v) || 0;
+  const pp = num(previous?.targetAccomplishmentPct), pa = num(previous?.actualAccomplishmentPct);
+  const tp = num(toDate?.targetAccomplishmentPct), ta = num(toDate?.actualAccomplishmentPct);
+  const row = (p, d) => (toDate ? `<td class='n'>${pct(p)}</td><td class='n'>${pct(d - p)}</td><td class='n'>${pct(d)}</td>` : '<td></td><td></td><td></td>');
+  const slip = toDate ? Math.round((ta - tp) * 100) / 100 : null;
+  const box = on => (on ? '&#9746;' : '&#9744;');
+  b.push(`<table><tr><th colspan='4' class='sec'>III. PHYSICAL ACCOMPLISHMENT (%)</th></tr><tr><th></th><th>PREVIOUS (TO LAST MONTH)</th><th>THIS MONTH</th><th>TO DATE</th></tr>
+    <tr><td class='lab'>PLANNED</td>${row(pp, tp)}</tr><tr><td class='lab'>ACTUAL</td>${row(pa, ta)}</tr>
+    <tr><td class='lab'>SLIPPAGE (+ ahead / &#8211; behind)</td>${toDate ? `<td class='n'>${signedPct(pa - pp)}</td><td class='n'>${signedPct((ta - pa) - (tp - pp))}</td><td class='n'>${signedPct(ta - tp)}</td>` : '<td></td><td></td><td></td>'}</tr>
+    <tr><td colspan='4'>STATUS: &nbsp; ${box(slip > 0)} Ahead of Schedule &nbsp;&nbsp; ${box(slip === 0)} On Schedule &nbsp;&nbsp; ${box(slip != null && slip < 0)} Behind Schedule</td></tr></table>`);
+
+  // Manpower by designation over the month's weeks; equipment as the last week that lists any left it.
+  const lists = weeks.map(w => ({ manpower: L.manpowerOf(w.manpowerJson), equipment: L.equipmentOf(w.equipmentJson), activities: L.activitiesOf(w.activitiesJson) }));
+  const worked = weeks.map(w => {
+    const ws = L.weekStart(w.reportingWeek);
+    if (ws == null) return 0;
+    return Array.from({ length: 7 }, (_, i) => new Date(ws + i * DAY).toISOString().slice(0, 10)).filter(d => d.startsWith(month) && !noWork.has(d)).length;
+  });
+  const designations = [];
+  for (const l of lists) for (const m of l.manpower) { const d = m.designation.trim(); if (d && !designations.some(x => x.toLowerCase() === d.toLowerCase())) designations.push(d); }
+  const manpower = designations.map(d => {
+    const counts = lists.map(l => l.manpower.filter(m => m.designation.trim().toLowerCase() === d.toLowerCase()).reduce((t, m) => t + m.count, 0));
+    return [d, counts.reduce((t, c) => t + c, 0) / weeks.length, counts.reduce((t, c, i) => t + c * worked[i], 0)];
+  });
+  const equipment = [...lists].reverse().find(l => l.equipment.length)?.equipment ?? [];
+  const tick = (e, letter) => (e && e.status.toUpperCase().startsWith(letter) ? '&#10003;' : '');
+  b.push(`<table><tr><th colspan='3' class='sec'>IV. MANPOWER</th><th colspan='6' class='sec'>V. TOOLS, PLANT AND EQUIPMENT (O-Operational, I-Idle, R-Reserve)</th></tr>
+    <tr><th rowspan='2'>DESIGNATION</th><th rowspan='2'>AVE. NO. / DAY</th><th rowspan='2'>TOTAL MAN-DAYS</th><th rowspan='2'>DESCRIPTION</th><th rowspan='2'>NO.</th><th colspan='3'>STATUS</th><th rowspan='2'>REMARKS</th></tr><tr><th>O</th><th>I</th><th>R</th></tr>
+    ${Array.from({ length: Math.max(6, manpower.length, equipment.length) }, (_, i) => {
+      const m = manpower[i], e = equipment[i];
+      return `<tr><td>${esc(m?.[0] ?? '')}</td><td class='n'>${m ? count1(m[1]) : ''}</td><td class='n'>${m ? m[2] : ''}</td>`
+        + `<td>${esc(e?.description ?? '')}</td><td class='n'>${e ? e.count : ''}</td><td class='c'>${tick(e, 'O')}</td><td class='c'>${tick(e, 'I')}</td><td class='c'>${tick(e, 'R')}</td><td>${esc(e?.remarks ?? '')}</td></tr>`;
+    }).join('')}
+    <tr class='tot'><td>TOTAL</td><td class='n'>${count1(manpower.reduce((t, m) => t + m[1], 0))}</td><td class='n'>${manpower.reduce((t, m) => t + m[2], 0)}</td><td>TOTAL</td><td class='n'>${equipment.reduce((t, e) => t + e.count, 0)}</td><td colspan='4'></td></tr></table>`);
+
+  // Each activity once, in the order the weeks first give it, with every remark it was given.
+  const work = new Map();
+  for (const a of lists.flatMap(l => l.activities)) {
+    if (!a.description.trim()) continue;
+    const key = a.description.trim().toLowerCase();
+    if (!work.has(key)) work.set(key, [a.description.trim(), []]);
+    const r = a.remarks.trim(), rows = work.get(key)[1];
+    if (r && !rows.includes(r)) rows.push(r);
+  }
+  const done = [...work.values()];
+  b.push(`<table><tr><th colspan='2' class='sec'>VI. WORK ACCOMPLISHED FOR THE MONTH</th></tr><tr><th>DESCRIPTION</th><th>REMARKS</th></tr>
+    ${numbered(Math.max(5, done.length), i => [done[i]?.[0], done[i]?.[1].join('; ')])}</table>`);
+
+  const planned = inspection.planned;
+  b.push(`<table><tr><th colspan='2' class='sec'>VII. PLANNED ACTIVITIES FOR NEXT MONTH</th></tr><tr><th>DESCRIPTION</th><th>TARGET DATE / REMARKS</th></tr>
+    ${numbered(Math.max(3, planned.length), i => [planned[i]?.description, planned[i]?.target])}</table>`);
+
+  const monthIssues = issues.filter(x => monthOf(x.date) === month);
+  b.push(`<table><tr><th colspan='2' class='sec'>VIII. ISSUES / PROBLEMS ENCOUNTERED</th></tr><tr><th>ISSUE / PROBLEM</th><th>ACTION TAKEN / RECOMMENDATION</th></tr>
+    ${numbered(Math.max(3, monthIssues.length), i => { const x = monthIssues[i]; return [x?.description, x ? [x.actionTaken, x.remarks].filter(v => (v || '').trim()).join('; ') : null]; })}</table>`);
+
+  const typed = v => ((v || '').trim() ? `<b>${esc(v.trim())}</b>` : '________');
+  b.push(`<table><tr><th class='sec'>IX. SAFETY / ACCIDENT REPORT</th></tr><tr><td>No. of accidents / incidents this month: ${typed(inspection.accidents)} &nbsp;&nbsp;&nbsp; Lost-time incidents: ${typed(inspection.lostTime)}</td></tr></table>`);
+
+  // Letters to the contractor sent in the month; their reference numbers are written by hand.
+  const sent = letters.filter(l => monthOf(l.dateSent) === month).sort((a, c) => a.dateSent.localeCompare(c.dateSent));
+  const status = l => (!l ? '' : l.dateReplied ? `Replied ${longDate(l.dateReplied)}` : l.dateReceived ? `Received ${longDate(l.dateReceived)}` : 'Issued');
+  b.push(`<table><tr><th colspan='4' class='sec'>X. SITE INSTRUCTION / SITE MEMORANDUM / NON-CONFORMANCE REPORT ISSUED FOR THE MONTH (If any)</th></tr><tr><th>REFERENCE NO.</th><th>DATE</th><th>SUBJECT / DESCRIPTION</th><th>STATUS</th></tr>
+    ${Array.from({ length: Math.max(3, sent.length) }, (_, i) => { const l = sent[i]; return `<tr><td></td><td>${esc(l ? longDate(l.dateSent) : '')}</td><td>${esc(l?.subject ?? '')}</td><td>${esc(status(l))}</td></tr>`; }).join('')}</table>`);
+
+  const pairs = [];
+  for (let i = 0; i < photos.length; i += 2) pairs.push(photos.slice(i, i + 2));
+  b.push(`<table class='photos newpage'><tr><th colspan='2' class='sec'>PHOTO DOCUMENTATION (Project: ${esc(project.name)} &nbsp; Month: ${esc(monthName(month))})</th></tr>
+    ${photos.length ? '' : "<tr><td colspan='2' class='empty'>No photos attached.</td></tr>"}
+    ${pairs.map((pair, r) => `<tr>${pair.map((p, c) => `<td><img src='${esc(p.src)}' alt='${esc(p.title || 'Site photo')}'><div>Photo ${r * 2 + c + 1}: ${esc(p.title)}</div><div>Date taken: ${esc(p.takenAt)}</div></td>`).join('')}${pair.length === 1 ? '<td></td>' : ''}</tr>`).join('')}</table>`);
+
+  b.push(`<div class='keep'>${signRow(s, [['Prepared by:', 'prepared'], ['Noted by:', 'noted']])}</div>`);
+  return b.join('\n');
+}
 
 /**
  * BlueBookForms.sdpPlan: the subdivision plan coloured by lot progress on one A4 page, with the legend of saleable units
@@ -561,4 +733,112 @@ export function sdpPlanHtml({ project, sheets, asOf, banner, landscape }) {
     : `<div class='plan multi${landscape ? ' row' : ''}'>${sheets.map(x => `<figure><figcaption>${site(x.site)}</figcaption><img src='${esc(x.image)}' alt='${site(x.site)} plan'${style}></figure>`).join('')}${legend}</div>`;
   return `${banner ? `<img class='banner' src='${esc(banner)}' alt='National Housing Authority'>` : ''}<h1>STATUS OF CONSTRUCTION</h1>
     <div class='period'>${esc([project.name, project.location].filter(x => (x || '').trim()).join(', '))} &#183; as of ${esc(longDate(asOf))}</div>${plan}`;
+}
+
+/* ---------- The bar chart / S-curve with cash flow (the office's sheet, less its PERT/CPM network; website only) ---------- */
+
+const ordinal = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+const CHART_ROWS = ['MONTHLY ACCOMPLISHMENT', 'CUMULATIVE ACCOMPLISHMENT', 'MONTHLY CASHFLOW (PHP)', 'CUMULATIVE CASHFLOW (PHP)'];
+
+/**
+ * One chart `version` drawn as the office's sheet, in millimetres, `width` across (a landscape A4 unless given): each item's cost, share of the
+ * total and days, its days of work in green and its coloured days in the chart's own colours (L.dayFills) over a grid
+ * of 30-day months in 5-day cells, with each month's share of the project written on them, the S-curve over the bars,
+ * and under the total the monthly and cumulative accomplishment and cash flow, then what the colours stand for. An
+ * SVG, so the bars and the curve line up with the grid and print without the browser's background setting.
+ * `duration` is the total's days, the contract's (the bars' days overlap, so they do not add up to it); blank without one.
+ * The item columns keep their width on a wider sheet, so the months take the rest.
+ */
+export function barChartSvg(version, duration, width = 285) {
+  const items = version.items || [], total = items.reduce((t, i) => t + (Number(i.amount) || 0), 0), colors = L.chartColors(version);
+  const curved = L.chartMonths(version), all = Math.max(curved.length, Math.ceil(L.chartSpan(version) / 30));
+  // A month after the last bar (coloured days only) has no work in it.
+  const months = Array.from({ length: all }, (_, k) => curved[k] ?? { no: k + 1, monthlyPct: 0, cumulativePct: curved.at(-1)?.cumulativePct ?? 0 });
+  const count = Math.max(months.length, 1), first = 1, last = months.length * 30;
+  const W = width, COLS = [0, 10, 62, 86, 99, 109], left = COLS[5], mw = (W - left) / count, dw = mw / 30;
+  const HEAD = 9, ROW = 6, FOOT = 5, bottom = HEAD + items.length * ROW, foot = bottom + ROW, H = foot + CHART_ROWS.length * FOOT;
+  const f = n => Number(n.toFixed(2)), dayX = day => left + (day - first) * dw;
+  // Text is not measured here: one wider than its `room` is squeezed into it.
+  const text = (x, y, value, { anchor = 'middle', size = 2, bold = false, room = 0 } = {}) => {
+    const fits = !room || String(value).length * size * (bold ? 0.65 : 0.55) <= room;
+    return `<text x='${f(x)}' y='${f(y)}' font-size='${size}' text-anchor='${anchor}'${bold ? " font-weight='bold'" : ''}${fits ? '' : ` textLength='${f(room)}' lengthAdjust='spacingAndGlyphs'`}>${esc(value)}</text>`;
+  };
+  const line = (x1, y1, x2, y2, width = 0.15) => `<line x1='${f(x1)}' y1='${f(y1)}' x2='${f(x2)}' y2='${f(y2)}' stroke='#000' stroke-width='${width}'/>`;
+  const mid = k => (COLS[k] + COLS[k + 1]) / 2;
+  const itemDays = i => (i.bars || []).reduce((n, [a, b]) => n + Math.max(0, b - a + 1), 0);
+  const fill = k => (k === 'work' ? '#92D050' : colors[k].color);
+
+  const head = ['ITEMS', 'DESCRIPTION', 'COST (PHP)', 'PERCENT (%)', 'NO. OF DAYS'].map((h, k) => text(mid(k), 5.3, h, { size: 1.9, bold: true, room: COLS[k + 1] - COLS[k] - 1 })).join('')
+    + months.map((m, k) => text(left + (k + 0.5) * mw, 3.3, mw >= 14 ? `${ordinal(m.no)} Month` : m.no, { size: 1.9, bold: true })
+      + (mw >= 15 ? [5, 10, 15, 20, 25, 30].map((d, j) => text(left + k * mw + (j + 0.5) * mw / 6, 7.7, d, { size: 1.5 })).join('') : '')).join('');
+  const rows = items.map((item, i) => {
+    const y = HEAD + i * ROW, days = itemDays(item), amount = Number(item.amount) || 0, base = y + 4;
+    // A rectangle for each run of days that show the same thing.
+    let bars = '';
+    const fills = L.dayFills(item, colors, last);
+    for (let d = first; d <= last; d++) {
+      const k = fills[d - 1];
+      if (k == null) continue;
+      let e = d;
+      while (e < last && fills[e] === k) e++;
+      bars += `<rect x='${f(dayX(d))}' y='${f(y + 1)}' width='${f((e - d + 1) * dw)}' height='${ROW - 2}' fill='${fill(k)}'/>`;
+      d = e;
+    }
+    // Each month's share of the project, over the item's days in that month.
+    const shares = months.map(m => {
+      const a0 = (m.no - 1) * 30 + 1, b0 = a0 + 29, parts = (item.bars || []).map(([a, b]) => [Math.max(a, a0), Math.min(b, b0)]).filter(([a, b]) => b >= a);
+      const inMonth = parts.reduce((n, [a, b]) => n + b - a + 1, 0);
+      if (!inMonth || !days || total <= 0) return '';
+      return text((dayX(parts[0][0]) + dayX(parts.at(-1)[1] + 1)) / 2, y + 3.6, pct(amount / total * inMonth / days * 100), { size: 1.5 });
+    }).join('');
+    return text(mid(0), base, i + 1) + text(COLS[1] + 1, base, item.name, { anchor: 'start', room: COLS[2] - COLS[1] - 2 }) + text(COLS[3] - 1, base, money(amount), { anchor: 'end', room: COLS[3] - COLS[2] - 2 })
+      + text(COLS[4] - 1, base, pct(total > 0 ? amount / total * 100 : 0), { anchor: 'end' }) + text(mid(4), base, days) + bars + shares;
+  }).join('');
+  const totals = text(COLS[1] + 1, bottom + 4, 'TOTAL COST', { anchor: 'start', bold: true }) + text(COLS[3] - 1, bottom + 4, money(total), { anchor: 'end', bold: true, room: COLS[3] - COLS[2] - 2 })
+    + text(COLS[4] - 1, bottom + 4, pct(total > 0 ? 100 : 0), { anchor: 'end', bold: true }) + text(mid(4), bottom + 4, duration ?? '', { bold: true });
+  const figures = [m => pct(m.monthlyPct), m => pct(m.cumulativePct), m => money(m.monthlyPct / 100 * total), m => money(m.cumulativePct / 100 * total)];
+  const footer = CHART_ROWS.map((label, r) => text(left - 1.5, foot + r * FOOT + 3.4, label, { anchor: 'end', size: 1.9, bold: true })
+    + months.map((m, k) => text(left + (k + 0.5) * mw, foot + r * FOOT + 3.4, figures[r](m), { size: 1.7, room: mw - 1 })).join('')).join('');
+  const curve = `<polyline fill='none' stroke='#1D6FB8' stroke-width='0.5' points='${[[0, 0], ...months.map((m, k) => [k + 1, m.cumulativePct])]
+    .map(([k, p]) => `${f(left + k * mw)},${f(bottom - p / 100 * (bottom - HEAD))}`).join(' ')}'/>`;
+  // What the colours stand for, under the sheet: a square and the name its maker gave it.
+  let lx = 0;
+  const key = (color, name) => { const x = lx; lx += 5 + name.length * 1.15 + 4; return `<rect x='${f(x)}' y='${f(H + 1.5)}' width='4' height='3' fill='${color}' stroke='#000' stroke-width='0.1'/>${text(x + 5, H + 3.9, name, { anchor: 'start' })}`; };
+  const legend = colors.length ? key('#92D050', 'Work') + colors.map(c => key(c.color, `${c.name}${c.work ? '' : ' (no work)'}`)).join('') : '';
+
+  const across = [HEAD, ...items.map((_, i) => HEAD + (i + 1) * ROW), foot, ...CHART_ROWS.map((_, r) => foot + (r + 1) * FOOT)].map(y => line(0, y, W, y)).join('') + line(left, 5, W, 5);
+  const down = COLS.slice(1, 5).map(x => line(x, 0, x, foot)).join('') + Array.from({ length: count }, (_, k) => line(left + k * mw, 0, left + k * mw, H, 0.3)
+    + [1, 2, 3, 4, 5].map(j => line(left + k * mw + j * mw / 6, 5, left + k * mw + j * mw / 6, bottom, 0.08)).join('')).join('');
+  return `<svg class='chart' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${f(W)} ${f(H + (legend ? 6 : 0))}' font-family='Arial, Helvetica, sans-serif' role='img' aria-label='Bar chart, S-curve and cash flow'>
+    ${rows}${across}${down}<rect x='0' y='0' width='${W}' height='${f(H)}' fill='none' stroke='#000' stroke-width='0.3'/>${head}${totals}${footer}${curve}${legend}</svg>`;
+}
+
+/**
+ * One chart (`index` 0 is the original) as one long sheet, `pages` landscape pages wide (a page for every eight
+ * months without it), cut into those pages to tape side by side: each is a `wide` mm slice of the same sheet (285, a
+ * landscape A4; wider for a sheet that is then shrunk onto the page, drawChartPrint). Across the
+ * whole sheet: the banner, the title with the chart's name, the project and its contract, the chart (barChartSvg; the
+ * total's days are the contract duration on the original, and left blank on a revised chart, whose working days the
+ * orders may have changed) and five signers: the billing abstract's four (billingSignatories) and Approved by, who is
+ * not kept on the project, so only the line is printed.
+ */
+export function barChartPages({ project, docs, version, index, signatories, banner, pages, wide = 285 }) {
+  const info = (label, value, label2, value2) => `<tr><td class='pl'>${label}</td><td class='pc'>:</td><td>${esc(value)}</td><td class='pl'>${label2}</td><td>: ${esc(value2)}</td></tr>`;
+  const cost = (version.items || []).reduce((t, i) => t + (Number(i.amount) || 0), 0);
+  const end = index > 0 ? L.revisedCompletion(project, docs) ?? L.effectiveCompletion(project) : project.completionDateOriginal;
+  const n = pages > 0 ? pages : Math.ceil(Math.max(1, Math.ceil(L.chartSpan(version) / 30)) / 8), mm = x => Number(x.toFixed(2));
+  const name = `${esc(version.label || `Chart ${index + 1}`)}${index > 0 ? ` &#183; from ${esc(longDate(version.effective))}` : ''}`;
+  const sheet = `${banner ? `<img class='banner' src='${esc(banner)}' alt='National Housing Authority'>` : ''}
+    <h1>BAR CHART/S-CURVE WITH CASH FLOW</h1>
+    <div class='period'>${name}</div>
+    <table class='apa-info'>
+      ${info('PROJECT TITLE', project.name, 'CONTRACT COST', peso(cost))}
+      ${info('LOCATION', project.location, 'CONTRACT DURATION', `${project.contractDurationDays ?? 0} calendar days`)}
+      ${info('CONTRACTOR', project.contractor, 'CONTRACT PERIOD', `${longDate(project.dateStarted)} - ${longDate(end)}`)}
+    </table>
+    ${barChartSvg(version, index > 0 ? null : project.contractDurationDays, n * wide)}
+    <div class='keep'>${signRow({ ...signatories, approvedName: '', approvedPosition: '', approvedOffice: '' },
+    [['Prepared by:', 'prepared'], ['Checked by:', 'checked'], ['Reviewed by:', 'reviewed'], ['Recommending Approval:', 'recommended'], ['Approved by:', 'approved']])}</div>`;
+  // The same sheet in every page, moved left by the pages before it: the page shows its own slice of it.
+  return Array.from({ length: n }, (_, p) => `<div class='bc-slice' style='width:${mm(wide)}mm'><div style='width:${mm(n * wide)}mm;margin-left:${mm(-p * wide) || 0}mm'>${sheet}</div></div>`);
 }

@@ -252,11 +252,6 @@ test('print: monthly form pieces read months, orders, weather and signatories li
   assert.equal(P.monthKey('Sept 2026'), null);
   assert.equal(P.monthName('2026-09'), 'September 2026');
 
-  const hours = bad => Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 8 + bad ? 'RAINY' : 'FAIR')).join(',');
-  assert.deepEqual(P.workableDays([
-    { date: '2026-09-02', hourlyConditionsCsv: hours(5) }, { date: '2026-09-02', hourlyConditionsCsv: hours(0) }, // the first log of a day counts
-    { date: '2026-09-03', hourlyConditionsCsv: hours(4) }, { date: '2026-08-31', hourlyConditionsCsv: 'STORMY' }, { date: 'x', hourlyConditionsCsv: '' },
-  ]), [['2026-08', 1, 0], ['2026-09', 1, 1]]);
 
   const { suspensions, variations } = P.ordersOf([
     { documentName: 'Work Suspension Order No. 1', status: 'Approved', remarks: 'Duration: 90 Days | Effectivity: 2026-08-24 | Reason: Rain' },
@@ -264,6 +259,9 @@ test('print: monthly form pieces read months, orders, weather and signatories li
     { documentName: 'Variation Order No. 2 (Deductive)', status: 'Approved' },
   ]);
   assert.deepEqual(suspensions, [{ label: 'Work Suspension Order No. 1', value: '90 calendar days – August 24, 2026 to November 21, 2026', reason: 'Rain', status: '' }]);
+  // Cut short by its resumption order, the form prints the days it ran.
+  assert.equal(P.ordersOf([{ documentName: 'Work Suspension Order No. 1', status: 'Approved', remarks: 'Duration: 90 Days | Effectivity: 2026-08-24 | Reason: Rain' },
+    { documentName: 'Work Resumption Order No. 1', status: 'Approved', remarks: 'Effectivity: 2026-09-03' }]).suspensions[0].value, '10 calendar days – August 24, 2026 to September 2, 2026');
   assert.deepEqual(variations, [
     { label: 'Variation Order No. 1', value: 'Php 1,500,000.00', reason: 'Added road', status: '(for approval)' },
     { label: 'Variation Order No. 2', value: '', reason: '', status: '' }]);
@@ -303,6 +301,22 @@ test('print: the monthly form has every section and the month\'s figures', () =>
   assert.ok(!html.includes('Next') && !html.includes('Old'), 'October billing and August issue are left out');
   assert.ok(html.includes('<td>None</td>'), 'no variation or suspension orders');
   assert.ok(html.includes("<tr class='tot'><td colspan='3'>GRAND TOTAL</td><td class='n'>Php 1,000.00</td><td class='n'>10.00%</td><td class='n'>Php 9,000.00 (90.00%)</td></tr>"), 'payment grand total');
+});
+
+test('print: section V counts only the days the contractor declared, each contract month, with the month\'s remark', () => {
+  const project = { dateStarted: '2026-11-01', contractDurationDays: 100,
+    barChartJson: JSON.stringify([{ effective: '2026-11-01', items: [{ name: 'A', amount: 600, bars: [[1, 30]] }, { name: 'B', amount: 400, bars: [[1, 10]] }] }]) };
+  const declarations = [{ month: '2026-11', updatedAt: 1, declaredDaysJson: '[{"date":"2026-11-03","reason":"RAIN"},{"date":"2026-11-12","reason":"RAIN"},{"date":"2026-11-20","reason":"HEAT"}]' }];
+  const print = month => P.monthlyReportHtml({ project, month, weeks: [], docs: [], payments: [], issues: [], saved: {}, banner: '', signatories: P.monthlySignatories(project, {}), declarations });
+  const november = print('2026-11');
+  assert.ok(november.includes("<th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>% OF PLANNED WORK</th></tr>"));
+  assert.ok(!november.includes('DECLARED BY CONTRACTOR'));
+  assert.ok(november.includes("<td class='c'>1</td><td>November 2026</td><td class='n'>27</td><td class='n'>3</td><td class='n'>10.00%</td>"), november);
+  assert.ok(november.includes('Remark: The contractor declared 3 unworkable days for November 2026: Nov 3 (rain), Nov 12 (rain), Nov 20 (heat index), carrying 10.00% of planned work.'));
+  const december = print('2026-12');
+  assert.ok(december.includes("<td class='c'>2</td><td>December 2026</td><td class='n'>31</td><td class='n'>0</td><td class='n'>0.00%</td>"));
+  assert.ok(december.includes("<td colspan='2'>GRAND TOTAL</td><td class='n'>58</td><td class='n'>3</td><td class='n'>10.00%</td>"));
+  assert.ok(december.includes('Remark: The contractor declared no unworkable days for December 2026.'));
 });
 
 test('print: monthly balances follow the contract cost in date order, not the order the billings were entered', () => {
@@ -490,8 +504,28 @@ test('project profile: orders listed under their headings, revised cost only aft
   assert.match(vo, /Revised Contract Cost<\/td><td class='pc'>:<\/td><td>Php 1,500.00/);
   assert.match(html([{ documentName: 'Work Suspension Order No. 1', status: 'Approved', remarks: 'Effectivity: 2026-05-26 | Duration: 90 days | End: 2026-08-23 | Reason: EO 110' }]),
     /Work Suspension Order No. 1<\/td><td class='pc'>:<\/td><td>90 calendar days<br>May 26, 2026 to August 23, 2026<br>\(EO 110\)/);
+  // Whatever order the cloud gives them in, suspensions and resumptions list by date, time extensions and variation orders by number.
+  const s = (documentName, remarks) => ({ documentName, status: 'Approved', remarks });
+  const mixed = html([s('2nd Continuance of Work Suspension Order No. 1', 'Duration: 10 Days | Effectivity: 2026-03-01'), s('Work Suspension Order No. 1', 'Duration: 31 Days | Effectivity: 2026-01-01'),
+    s('1st Continuance of Work Suspension Order No. 1', 'Duration: 28 Days | Effectivity: 2026-02-01'), s('Work Suspension Order No. 2', 'Duration: 5 Days'),
+    s('Work Resumption Order No. 1', 'Effectivity: 2026-03-11'), s('Partial Work Resumption Order No. 1', 'Effectivity: 2026-02-10'),
+    s('Time Extension No. 2 - 30 Days', ''), s('Time Extension No. 1 - 69 Days', ''), s('Variation Order No. 2 (Deductive)', ''), s('Variation Order No. 1 - PHP 500', '')]);
+  const at = text => { const i = mixed.indexOf(text); assert.ok(i >= 0, text); return i; };
+  const listed = ['>Work Suspension Order No. 1<', '>1st Continuance of', '>2nd Continuance of', '>Work Suspension Order No. 2<', '>Partial Work Resumption Order No. 1<', '>Work Resumption Order No. 1<',
+    '>Time Extension No. 1<', '>Time Extension No. 2<', '>Variation Order No. 1<', '>Variation Order No. 2<'].map(at);
+  assert.deepEqual(listed, [...listed].sort((a, b) => a - b));
+  // Resumed halfway, the profile gives the days it ran, not the 90 approved.
+  assert.match(html([{ documentName: 'Work Suspension Order No. 1', status: 'Approved', remarks: 'Effectivity: 2026-05-26 | Duration: 90 days | End: 2026-08-23 | Reason: EO 110' },
+    { documentName: 'Work Resumption Order No. 1', status: 'Approved', remarks: 'Effectivity: 2026-07-10' }]),
+  /Work Suspension Order No. 1<\/td><td class='pc'>:<\/td><td>45 calendar days<br>May 26, 2026 to July 9, 2026<br>\(EO 110\)/);
   assert.match(html([{ documentName: 'Work Resumption Order No. 1', status: 'Pending', remarks: 'Effectivity: 2026-08-16' }]),
     /Work Resumption Order No. 1<\/td><td class='pc'>:<\/td><td>August 16, 2026 \(for approval\)/);
+  // A community facility has no beneficiaries, land area or units rows, even with values saved from when it was housing.
+  const housingRows = /Projected Beneficiaries|Land Area|Number of Units/;
+  assert.match(plain, housingRows);
+  const facility = P.projectProfileHtml({ project: { ...project, projectType: 'Community Facility', landArea: '5 Hectares', numberOfUnits: '400', projectedBeneficiaries: 'ISFs' }, docs: [], preparer, asOf: '2026-11-10' });
+  assert.doesNotMatch(facility, housingRows);
+  assert.match(facility, /Date Commenced.*Original Contract Amount/s);
 });
 
 test('billing abstract: each line as quantity, amount and share before, in this billing and to date, with subtotals and the grand total', () => {
@@ -506,7 +540,7 @@ test('billing abstract: each line as quantity, amount and share before, in this 
   const sheet = period => P.billingAbstractHtml({ project, docs: [], payments, abstract, period, units: 100, signatories });
   const html = sheet({ covered: ' February 1 - 28, 2025 ', lots: 0, development: 15.5, m1: 0, m2: 0 });
   const row = (...cells) => new RegExp(cells.map(c => `>${c.replace(/[.()%]/g, '\\$&')}</td>`).join('<td[^>]*'));
-  assert.match(html, /<div class='period'>Period covered: February 1 - 28, 2025<\/div>/);
+  assert.match(html, /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>\s*<div class='period'>Period covered: February 1 - 28, 2025<\/div>/);
   assert.match(sheet({ covered: ' ', lots: 0, development: 0, m1: 0, m2: 0 }), /<div class='period'>As of March 14, 2025<\/div>/); // no period typed
   assert.ok(!/equivalent/i.test(html)); // the billing format has no equivalent-units columns
   // Land acquisition: 40 of 100 lots billed before, nothing in this billing.
@@ -515,6 +549,9 @@ test('billing abstract: each line as quantity, amount and share before, in this 
   assert.match(html, row('2', 'LAND DEVELOPMENT', '100', 'LOT', '20,000.00', '2,000,000.00', '0', '0.00', '0.00%', '15.5', '310,000.00', '15.50%', '15.5', '310,000.00', '15.50%'));
   assert.match(html, row('3.1', 'MILESTONE 1 (80%)', '100', 'UNIT', '56,000.00', '5,600,000.00'));
   // Typed quantities become amounts: 2 units at Milestone 2 are 28,000.
+  // A billing of housing construction alone is an abstract of milestones; with lots typed too it stays a summary of work.
+  assert.match(sheet({ covered: '', lots: 0, development: 0, m1: 0, m2: 2 }), /<h1>ABSTRACT OF MILESTONE ACCOMPLISHMENT<\/h1>/);
+  assert.match(sheet({ covered: '', lots: 1, development: 0, m1: 3, m2: 0 }), /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>/);
   assert.match(sheet({ covered: '', lots: 0, development: 0, m1: 0, m2: 2 }), row('3.2', 'MILESTONE 2 (20%)', '100', 'UNIT', '14,000.00', '1,400,000.00', '0', '0.00', '0.00%', '2', '28,000.00', '2.00%'));
   assert.match(html, row('Subtotal (Housing Construction)', '', '', '70,000.00', '7,000,000.00'));
   // The advance payment has no type, so it is not in the abstract: 710,000 of 10,000,000 billed to date.
@@ -585,6 +622,39 @@ test('abstract of the actual work: the billing format\'s top with the tab\'s tar
   assert.match(html, row('2.2.1', 'Road Excavation', '1,234.5679', 'cu.m.', '', '1,600,000.00', '', '', '', '', '', '', '', '404,000.00', '25.25%'));
   assert.match(html, new RegExp(`<tr class='tot'><td class='c'></td><td${row('GRAND TOTAL', '', '', '', '10,000,000.00', '', '', '', '', '', '', '', '1,074,000.00', '10.73%').source}`));
   assert.match(html, /<div class='keep'><table class='sig'>.*Prepared by:.*Checked by:.*Approved by:/s);
+  // A community facility's billing abstract is this sheet, titled as a summary of work over the period, signed by the billing four.
+  const billing = covered => P.billingAbstractHtml({ project: { ...project, projectType: 'Community Facility' }, docs: [], payments: [], abstract,
+    period: { covered, lots: 5, development: 5, m1: 0, m2: 0 }, units: 1, signatories: P.billingSignatories(project, { name: 'Juan' }) });
+  const facility = billing(' May 1 - 25, 2025 ');
+  assert.match(facility, /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>\s*<div class='period'>Period covered: May 1 - 25, 2025<\/div>/);
+  assert.match(billing(''), /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>\s*<div class='period'>As of March 14, 2025<\/div>/);
+  assert.match(facility, row('2.1.1', 'Mobilization/Demobilization', '1', 'l.s.', '400,000.00', '400,000.00', '0', '0.00', '0.00%', '0.25', '100,000.00', '25.00%', '0.25', '100,000.00', '25.00%'));
+  assert.match(facility, /ACTUAL ACCOMPLISHMENT<\/td><td class='pc'>:<\/td><td>10.73%/);
+  assert.match(facility, /Prepared by:.*Checked by:.*Reviewed by:.*Recommending Approval/s);
+  assert.ok(!/LAND ACQUISITION COST|MILESTONE|Approved by/.test(facility)); // no billed lines, and the billing's signers
+  // An approved time extension and variation order: the contract's own figures stay, and the REVISED lines say what they made of them.
+  const orders = [{ documentName: 'Time Extension No. 1 - 30 Days', status: 'Approved' }, { documentName: 'Variation Order No. 1 - PHP 500.00', status: 'Approved' },
+    { documentName: 'Time Extension No. 2 - 15 Days', status: 'Pending' }];
+  const top = P.actualAbstractHtml({ project: { ...project, contractCostOriginal: 1000 }, docs: orders, abstract, signatories });
+  assert.match(top, /CONTRACT DURATION<\/td><td>: 360 C\.D\.<\/td>/);
+  assert.match(top, /COMPLETION DATE<\/td><td>: December 31, 2025<\/td>/);
+  assert.match(top, /CONTRACT COST<\/td><td class='pc'>:<\/td><td>Php 1,000\.00<\/td><td class='pl'>REVISED CONTRACT DURATION<\/td><td>: 360 C\.D\. \+ 30 C\.D\. \(T\.E\. 1\) = 390 C\.D\.<\/td>/);
+  assert.match(top, /REVISED CONTRACT COST<\/td><td class='pc'>:<\/td><td>Php 1,500\.00<\/td><td class='pl'>REVISED COMPLETION DATE<\/td><td>: January 30, 2026<\/td>/);
+  assert.ok(!html.includes('REVISED')); // nothing approved: no REVISED lines
+  // A time extension alone: no cost line beside the revised completion date.
+  assert.match(P.actualAbstractHtml({ project, docs: orders.slice(0, 1), abstract, signatories }), /<tr><td class='pl'><\/td><td class='pc'><\/td><td><\/td><td class='pl'>REVISED COMPLETION DATE<\/td>/);
+  // An abstract in terms of a variation order prints as its sheet: Original beside V.O.#1 under QTY, UNIT COST and AMOUNT.
+  const revised = P.actualAbstractHtml({ project, docs: [], signatories, abstract: { ...abstract, rowsJson: JSON.stringify([
+    { ...blank, kind: 'part', no: 'I', name: 'GENERAL REQUIREMENTS', was: [[null, null, null]] },
+    { ...blank, kind: 'item', no: 'A', name: 'Mobilization', qty: 1, unit: 'lot', unitCost: 400, amount: 400, toDate: [0.5, 200, 50], was: [[1, 300, 300]] },
+    { ...blank, kind: 'item', no: 'B', name: 'Extra work', qty: 2, unit: 'sets', unitCost: 50, amount: 100 }, // made after the upload: no `was`
+    { ...blank, kind: 'total', no: '', name: 'GRAND TOTAL', amount: 500, toDate: [null, 200, 40], was: [[null, null, 300]] },
+  ]) } });
+  assert.match(revised, /<th rowspan='2' colspan='2'>QTY<\/th><th rowspan='3'>UNIT<\/th><th rowspan='2' colspan='2'>UNIT COST<\/th><th rowspan='2' colspan='2'>AMOUNT<\/th>/);
+  assert.match(revised, /<tr>(<th>Original<\/th><th>V\.O\.#1<\/th>){3}<th>QTY<\/th>/);
+  assert.match(revised, row('A', 'Mobilization', '1', '1', 'lot', '300.00', '400.00', '300.00', '400.00', '', '', '', '', '', '', '0.5', '200.00', '50.00%'));
+  assert.match(revised, row('B', 'Extra work', '', '2', 'sets', '', '50.00', '', '100.00', '', '', '', '', '', '', '', '', ''));
+  assert.match(revised, row('GRAND TOTAL', '', '', '', '', '', '300.00', '500.00', '', '', '', '', '', '', '', '200.00', '40.00%'));
 });
 
 test('actual accomplishment tab: every pay item of an uploaded abstract in the sheet\'s columns, a part to a block, then the grand total', () => {
@@ -625,4 +695,112 @@ test('a part that is its own pay item shows its quantity and figures under its h
     { kind: 'part', no: '1', name: 'LAND ACQUISITION COST', qty: 520, unit: 'LOT', unitCost: 65250.5, amount: 33930260, prev: none, period: none, toDate: [420, 27405210, 80.77], balance: [100, 6525050], equiv: none },
     { kind: 'subtotal', no: '', name: 'Subtotal (Land Acquisition Cost)', qty: null, unit: '', unitCost: null, amount: 33930260, prev: none, period: none, toDate: [null, 27405210, 80.77], balance: [null, null], equiv: none }]);
   assert.match(html, /<tr class="apa-item"><td>1<\/td><td>LAND ACQUISITION COST<\/td><td class="num">520<\/td><td>LOT<\/td>/);
+});
+
+test('bar chart print: bars to the day, each month\'s share, the S-curve, the cash flow rows and five signers', () => {
+  // Two 30-day months share the 176 mm right of the 109 mm of columns: a month is 88 mm and a day 88/30; rows are 6 mm under a 9 mm head.
+  const version = { label: 'Revised No. 1', effective: '2026-06-01', items: [{ name: 'Roads & <drainage>', amount: 600, bars: [[1, 30]] }, { name: 'Housing', amount: 400, bars: [[21, 30], [36, 45]] }] };
+  const svg = P.barChartSvg(version, 40);
+  assert.match(svg, /<rect x='109' y='10' width='88' height='4' fill='#92D050'\/>/); // Roads: all of month 1
+  assert.match(svg, /<rect x='167\.67' y='16' width='29\.33' height='4'/); // Housing: days 21-30
+  assert.match(svg, /<rect x='211\.67' y='16' width='29\.33' height='4'/); // and days 36-45, between the 5-day cells
+  assert.ok(svg.includes('>Roads &amp; &lt;drainage&gt;</text>') && svg.includes('>1st Month</text>') && svg.includes('>2nd Month</text>'));
+  // Roads is 60% of the project in month 1; Housing 20% in each month, which is also month 2's accomplishment.
+  assert.equal(svg.split('>60.00%</text>').length - 1, 2); // its percent column and its share on the bar
+  assert.equal(svg.split('>20.00%</text>').length - 1, 3);
+  for (const figure of ['80.00%', '100.00%', '800.00', '200.00', '1,000.00', 'TOTAL COST', 'CUMULATIVE CASHFLOW (PHP)']) assert.ok(svg.includes(`>${figure}</text>`), figure);
+  assert.ok(svg.includes('>40</text>')); // the total's days are the contract duration handed in
+  assert.match(svg, /points='109,21 197,11\.4 285,9'/); // the S-curve: 0%, 80%, 100% from the bottom of the bars to the top
+  // Twenty-one months: 8.38 mm each, so a month is headed by its number and a cash figure is squeezed into its column.
+  const long = P.barChartSvg({ items: [{ name: 'Housing', amount: 73112000, bars: [[1, 630]] }] });
+  assert.ok(long.includes('>21</text>') && !long.includes('Month</text>'));
+  assert.match(long, /textLength='7\.38' lengthAdjust='spacingAndGlyphs'>73,112,000\.00</);
+  assert.match(P.barChartSvg({ items: [] }), /^<svg /); // nothing to draw is still a sheet
+
+  const project = { name: 'P & Q', location: 'L', contractor: 'C', contractDurationDays: 215, dateStarted: '2024-12-10', completionDateOriginal: '2025-07-12', completionDateRevised: '2026-01-15' };
+  const sheet = index => P.barChartPages({ project, docs: [], version, index, signatories: P.billingSignatories(project, { name: 'Juan' }) }).join('');
+  assert.match(sheet(1), /<div class='period'>Revised No\. 1 &#183; from June 1, 2026<\/div>/);
+  assert.match(sheet(0), /<div class='period'>Revised No\. 1<\/div>/);
+  assert.match(sheet(0), /CONTRACT PERIOD<\/td><td>: December 10, 2024 - July 12, 2025</);
+  assert.match(sheet(1), /CONTRACT PERIOD<\/td><td>: December 10, 2024 - January 15, 2026</);
+  assert.match(sheet(1), /PROJECT TITLE<\/td><td class='pc'>:<\/td><td>P &amp; Q<\/td><td class='pl'>CONTRACT COST<\/td><td>: Php 1,000\.00</);
+  assert.deepEqual(sheet(1).match(/(Prepared by|Checked by|Reviewed by|Recommending Approval|Approved by):/g), ['Prepared by:', 'Checked by:', 'Reviewed by:', 'Recommending Approval:', 'Approved by:']);
+  assert.match(sheet(1), /<b>JUAN<\/b>/);
+  assert.ok(sheet(0).includes('>215</text>') && !sheet(1).includes('>215</text>')); // the contract duration under the original's days only
+
+  // The chart's own colours: days 11-15 are a suspension (no work, off the bar), days 26-30 a variation order's work; the legend names them.
+  const coloured = { label: 'Revised No. 2', effective: '2026-07-01', colors: [{ name: 'Suspension <1>', color: '#FFD966', work: false }, { name: 'VO 1', color: '#FF7C80', work: true }],
+    items: [{ name: 'Roads', amount: 1000, bars: [[1, 10], [16, 30], [61, 70]], marks: [[11, 15, 0], [26, 30, 1]] }] };
+  const whole = P.barChartSvg(coloured);
+  assert.match(whole, /<rect x='128\.56' y='10' width='9\.78' height='4' fill='#FFD966'\/>/); // 3 months share 176 mm: a day is 1.956 mm
+  assert.match(whole, /width='9\.78' height='4' fill='#FF7C80'\/>/);
+  assert.ok(whole.includes('>Work</text>') && whole.includes('>Suspension &lt;1&gt; (no work)</text>') && whole.includes('>VO 1</text>'));
+  assert.ok(!svg.includes('>Work</text>')); // no legend on a chart without a colour
+  // One long sheet on two pages to tape side by side: 570 mm, and each page is its own 285 mm of the same sheet, so the project, every month and the signers run across both.
+  const pages = P.barChartPages({ project, docs: [], version: coloured, index: 1, pages: 2, signatories: P.billingSignatories(project, { name: 'Juan' }) });
+  assert.equal(pages.length, 2);
+  assert.ok(pages[0].includes("<div style='width:570mm;margin-left:0mm'>") && pages[1].includes("<div style='width:570mm;margin-left:-285mm'>"));
+  assert.equal(pages[0].replace('margin-left:0mm', 'margin-left:-285mm'), pages[1]);
+  assert.ok(pages[0].includes('PROJECT TITLE') && pages[0].includes('Prepared by:') && pages[0].includes('>1st Month</text>') && pages[0].includes('>3rd Month</text>'));
+  assert.match(pages[0], /viewBox='0 0 570 /);
+  assert.match(pages[0], /<rect x='416\.33' y='10' width='51\.22' height='4' fill='#92D050'\/>/); // 3 months share 461 mm: days 61-70
+  // A sheet too tall for the page is drawn wider, to be shrunk onto it: 300 mm pages of a 600 mm sheet.
+  const wider = P.barChartPages({ project, docs: [], version: coloured, index: 1, pages: 2, wide: 300, signatories: {} });
+  assert.ok(wider[1].includes("<div class='bc-slice' style='width:300mm'><div style='width:600mm;margin-left:-300mm'>") && wider[1].includes("viewBox='0 0 600 "));
+  // Left to itself: a page for every eight months.
+  assert.equal(P.barChartPages({ project, docs: [], version: coloured, index: 1, signatories: {} }).length, 1);
+  assert.equal(P.barChartPages({ project, docs: [], version: { items: [{ name: 'A', amount: 1, bars: [[1, 270]] }] }, index: 0, signatories: {} }).length, 2);
+});
+
+test('print: the monthly inspection report fills itself from the month\'s records', () => {
+  const project = { name: 'Phase 1', location: 'Bulacan', contractor: 'ARR', implementingOffice: 'Bulacan District Office', contractCostOriginal: 1000,
+    contractDurationDays: 100, dateStarted: '2026-07-01', completionDateOriginal: '2026-10-08' };
+  const hours = rainy => Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 8 + rainy ? 'RAINY' : 'CLOUDY')).join(',');
+  const week = (label, target, actual, extra = {}) => ({ reportingWeek: label, targetAccomplishmentPct: target, actualAccomplishmentPct: actual, ...extra });
+  const all = [
+    week('Aug 22, 2026 - Aug 28, 2026', 10, 9),
+    week('Aug 29, 2026 - Sep 4, 2026', 12, 11, { manpowerJson: '[{"designation":"Mason","count":4}]', activitiesJson: '[{"day":"Monday","description":"Formworks","remarks":"Blk 1"}]' }),
+    week('Sep 26, 2026 - Oct 2, 2026', 20, 21, { manpowerJson: '[{"designation":"mason","count":2},{"designation":"Labor","count":5}]',
+      equipmentJson: '[{"description":"Backhoe","count":1,"status":"Idle"}]', activitiesJson: '[{"day":"Monday","description":"formworks","remarks":"Blk 2"}]' }),
+  ];
+  const { weeks, previous } = P.inspectionWeeks(all, '2026-09');
+  assert.deepEqual(weeks.map(w => w.targetAccomplishmentPct), [12, 20]);
+  assert.equal(previous.targetAccomplishmentPct, 10);
+  const args = {
+    project, month: '2026-09', weeks, previous, docs: [], issues: [{ description: 'Flooding', date: '2026-09-04', actionTaken: 'Pumped', remarks: 'Done' }],
+    weather: [{ date: '2026-09-01', hourlyConditionsCsv: hours(0) }, { date: '2026-09-02', hourlyConditionsCsv: hours(5) }, { date: '2026-08-31', hourlyConditionsCsv: hours(9) }],
+    letters: [{ dateSent: '2026-09-10', subject: 'Site Instruction No. 3', dateReceived: '2026-09-11' }],
+    inspection: L.inspectionOf('{"planned":[{"description":"Pour Blk 3","target":"Oct 15"},{"description":" ","target":""}],"accidents":"0","lostTime":""}'),
+    photos: [{ src: 'a.jpg', title: 'Road', takenAt: 'Sep 3, 2026' }], banner: '',
+    declarations: [{ month: '2026-09', declaredDaysJson: '[{"date":"2026-09-02","reason":"RAIN"}]', updatedAt: 1 }],
+    signatories: P.monthlySignatories(project, { name: 'Juan' }),
+  };
+  const html = P.monthlyInspectionHtml(args);
+  for (const x of ["<td class='lab'>MIR NO.</td><td>3</td>", 'September 1, 2026 to September 30, 2026', '92 calendar days', '92.00%', '8 calendar days',
+    // Sep 1 cloudy, Sep 2 rainy and declared unworkable (29 of the month's 30 contract days left); August's log is left out.
+    "<td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>29</td><td class='c'>1</td>",
+    '<th>WEATHER</th><td>C</td><td>R</td><td></td>', '<th>NO WORK</th><td></td><td>&#10005;</td>',
+    "<td class='lab'>PLANNED</td><td class='n'>10.00%</td><td class='n'>10.00%</td><td class='n'>20.00%</td>",
+    "<td class='lab'>ACTUAL</td><td class='n'>9.00%</td><td class='n'>12.00%</td><td class='n'>21.00%</td>",
+    "<td class='n'>-1.00%</td><td class='n'>+2.00%</td><td class='n'>+1.00%</td>", '&#9746; Ahead of Schedule',
+    // Mason: 4 a day the first week (Sep 1-4 less Sep 2: 3 days), 2 the last (Sep 26-30: 5 days).
+    "<td>Mason</td><td class='n'>3</td><td class='n'>22</td><td>Backhoe</td><td class='n'>1</td><td class='c'></td><td class='c'>&#10003;</td>",
+    "<td>Labor</td><td class='n'>2.5</td><td class='n'>25</td>", "<td>TOTAL</td><td class='n'>5.5</td><td class='n'>47</td>",
+    '1. Formworks</td><td>Blk 1; Blk 2</td>', '1. Pour Blk 3</td><td>Oct 15</td>', '1. Flooding</td><td>Pumped; Done</td>',
+    'this month: <b>0</b>', 'Lost-time incidents: ________', '<td>September 10, 2026</td><td>Site Instruction No. 3</td><td>Received September 11, 2026</td>',
+    'Photo 1: Road</div><div>Date taken: Sep 3, 2026', 'Prepared by:', 'Noted by:', 'JUAN']) {
+    assert.ok(html.includes(x), x);
+  }
+  assert.ok(!html.includes('Checked by'), 'only Prepared and Noted by');
+  // The weather log alone marks nothing: Sep 2 rained, but undeclared it is a workable day.
+  const undeclared = P.monthlyInspectionHtml({ ...args, declarations: [] });
+  assert.ok(undeclared.includes("<td class='c'>30</td><td class='c'>0</td></tr>") && undeclared.includes('<th>NO WORK</th><td></td><td></td>'), 'nothing declared');
+  // Two a week for five weeks: all ten print, two to a row.
+  const ten = P.monthlyInspectionHtml({ ...args, photos: Array.from({ length: 10 }, (_, i) => ({ src: `${i}.jpg`, title: `P${i + 1}`, takenAt: '' })) });
+  assert.ok(ten.includes('Photo 10: P10'), 'all ten photos');
+  assert.equal(P.dayCode({ hourlyConditionsCsv: '' }), '');
+  assert.equal(L.inspectionJson({ planned: [{ description: ' A ', target: '' }, { description: '', target: '' }], accidents: ' 1', lostTime: '' }),
+    '{"planned":[{"description":"A","target":""}],"accidents":"1","lostTime":"","photos":[]}');
+  assert.deepEqual(L.inspectionOf('{"photos":["a","","a","b"]}'), { planned: [], accidents: '', lostTime: '', photos: ['a', 'b'], created: true });
+  assert.equal(L.inspectionOf('{}').created, false);
 });

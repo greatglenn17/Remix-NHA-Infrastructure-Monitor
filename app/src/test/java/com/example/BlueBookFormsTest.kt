@@ -5,6 +5,11 @@ import com.example.data.model.DeveloperRequest
 import com.example.data.model.PendingDocument
 import com.example.data.model.Project
 import com.example.data.model.WeeklyReport
+import com.example.data.model.DailyActivity
+import com.example.data.model.EquipmentItem
+import com.example.data.model.ManpowerItem
+import com.example.data.model.MonthlyInspection
+import com.example.data.model.PlannedActivity
 import com.example.util.BlueBookForms
 import com.example.util.ContractLogs
 import com.example.util.ContractorLetters
@@ -57,6 +62,33 @@ class BlueBookFormsTest {
     }
 
     @Test
+    fun orders_listInOrder_andASuspensionCutShortGivesTheDaysItRan() {
+        // As the cloud may give them: in no order.
+        val logs = ContractLogs.from(
+            project,
+            listOf(
+                doc("1st Continuance of Work Suspension Order No. 1", "Approved", "Duration: 90 Days | Effectivity: 2019-02-01 | End: 2019-05-01"),
+                doc("Work Suspension Order No. 1", "Approved", "Duration: 31 Days | Effectivity: 2019-01-01 | End: 2019-01-31 | Reason: Rain"),
+                doc("Work Resumption Order No. 1", "Approved", "Effectivity: 2019-03-18"),
+                doc("Partial Work Resumption Order No. 1", "Approved", "Effectivity: 2019-02-10"),
+                doc("Time Extension No. 2 - 30 Days", "Approved", ""), doc("Time Extension No. 1 - 76 Days", "Approved", ""),
+                doc("Variation Order No. 2 (Deductive)", "Approved", ""), doc("Variation Order No. 1 (Additive) - PHP 500", "Approved", "")
+            )
+        )
+        assertEquals(
+            listOf(
+                "Work Suspension Order No. 1" to "31 calendar days – January 1, 2019 to January 31, 2019",
+                // Approved for 90 days, resumed on March 18; the Partial resumption of February 10 leaves it on.
+                "1st Continuance of Work Suspension Order No. 1" to "45 calendar days – February 1, 2019 to March 17, 2019"
+            ),
+            logs.suspensions.map { it.label to it.value }
+        )
+        assertEquals(listOf("Partial Work Resumption Order No. 1" to "February 10, 2019", "Work Resumption Order No. 1" to "March 18, 2019"), logs.resumptions)
+        assertEquals(listOf("1", "2"), logs.extensions.map { it.no })
+        assertEquals(listOf("Variation Order No. 1", "Variation Order No. 2"), logs.variations.map { it.label })
+    }
+
+    @Test
     fun profile_putsReasonsUnderTheDaysOrAmount_andContinuancesCarryNone() {
         val continuance = doc("1st Continuance of Work Suspension Order No. 1", "Pending", "Duration: 30 Days | Effectivity: 2019-05-30 | End: 2019-06-28 | Reason: Road widening")
         val html = BlueBookForms.projectProfile(project, ContractLogs.from(project, docs + continuance), Preparer("", "", ""), LocalDate.of(2026, 5, 31))
@@ -75,15 +107,6 @@ class BlueBookFormsTest {
     }
 
     @Test
-    fun aDayIsUnworkable_whenMostWorkingHoursAreRainy() {
-        val counts = BlueBookForms.workableDays(
-            listOf(day("2026-07-01", hours(5)), day("2026-07-02", hours(4)), day("2026-08-01", hours(9)))
-        )
-        assertEquals(1 to 1, counts[YearMonth.of(2026, 7)])
-        assertEquals(0 to 1, counts[YearMonth.of(2026, 8)])
-    }
-
-    @Test
     fun profile_isA4AndEscapesText() {
         val html = BlueBookForms.projectProfile(project, ContractLogs.from(project, docs), Preparer("Glenn C. Aprovechado", "Principal Engineer C", "Bulacan District Office"), LocalDate.of(2026, 5, 31))
         assertTrue(html.contains("size: A4; margin: 12mm"))
@@ -91,6 +114,18 @@ class BlueBookFormsTest {
         assertFalse(html.contains("<Phase 1>"))
         assertTrue(html.contains("September 24, 2018"))
         assertTrue(html.contains("GLENN C. APROVECHADO"))
+    }
+
+    @Test
+    fun profile_ofACommunityFacility_hasNoBeneficiariesLandAreaOrUnits() {
+        val housingRows = listOf("Projected Beneficiaries", "Land Area", "Number of Units")
+        fun html(type: String) = BlueBookForms.projectProfile(
+            project.copy(projectType = type, landArea = "5 Hectares", numberOfUnits = "400", projectedBeneficiaries = "ISFs"),
+            ContractLogs.from(project, emptyList()), Preparer("", "", ""), LocalDate.of(2026, 5, 31)
+        )
+        housingRows.forEach { assertTrue(it, html("Housing Project").contains(">$it<")) }
+        // Left out even with values saved from when the project was housing.
+        housingRows.forEach { assertFalse(it, html("Community Facility").contains(">$it<")) }
     }
 
     @Test
@@ -128,15 +163,15 @@ class BlueBookFormsTest {
             project, YearMonth.of(2019, 3), null, emptyList(), listOf(billing),
             listOf(issue("Office", "Implementing Office"), issue("Contractor", "Contractor/Developer"), issue("Old", "")),
             ContractLogs.from(project, docs), emptyList(),
-            listOf(day("2019-01-05", hours(5)), day("2019-03-01", hours(0)), day("2019-03-02", hours(9)), day("2019-04-01", hours(9))),
             null, Signatories("", "", "", "", "", "")
         )
-        // October 2018 start: January is contract month 4, March month 6; February and April are left out.
-        assertTrue(html.contains("<tr><td class='c'>4</td><td>January 2019</td><td class='n'>0</td><td class='n'>1</td></tr>"))
-        assertTrue(html.contains("<tr><td class='c'>6</td><td>March 2019</td><td class='n'>1</td><td class='n'>1</td></tr>"))
-        assertFalse(html.contains("February 2019"))
+        // October 2018 start: every contract month to March (month 6), each a full month of contract days, none declared unworkable.
+        assertTrue(html.contains("<tr><td class='c'>1</td><td>October 2018</td><td class='n'>31</td><td class='n'>0</td><td class='n'></td></tr>"))
+        assertTrue(html.contains("<tr><td class='c'>5</td><td>February 2019</td><td class='n'>28</td><td class='n'>0</td><td class='n'></td></tr>"))
+        assertTrue(html.contains("<tr><td class='c'>6</td><td>March 2019</td><td class='n'>31</td><td class='n'>0</td><td class='n'></td></tr>"))
         assertFalse(html.contains("April 2019"))
-        assertTrue(html.contains("<tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>1</td><td class='n'>2</td></tr>"))
+        assertTrue(html.contains("<tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>182</td><td class='n'>0</td><td class='n'></td></tr>"))
+        assertTrue(html.contains("Remark: The contractor declared no unworkable days for March 2019."))
         assertTrue(html.contains("1. Office</td><td>March 10, 2019</td><td>Act on Office</td><td></td>"))
         assertTrue(html.contains("2. Contractor</td><td>March 10, 2019</td><td></td><td>Act on Contractor</td>"))
         assertTrue(html.contains("3. Old</td><td>March 10, 2019</td><td>Act on Old</td><td></td>"))
@@ -244,4 +279,55 @@ class BlueBookFormsTest {
         val order = listOf("<td class='day'>SATURDAY", "<td class='day'>MONDAY", "<td class='day'>TUESDAY", "<td class='day'>FRIDAY").map(html::indexOf)
         assertTrue(order.toString(), order.all { it >= 0 } && order == order.sorted())
     }
+    @Test
+    fun inspection_fillsItselfFromTheMonthsRecords_asTheWebsitePrintsIt() {
+        val p = Project(
+            name = "Phase 1", location = "Bulacan", implementingOffice = "Bulacan District Office", contractor = "ARR", scopeOfWork = "",
+            contractCostOriginal = 1000.0, contractCostRevised = 1000.0, contractDurationDays = 100,
+            dateStarted = "2026-07-01", completionDateOriginal = "2026-10-08", completionDateRevised = ""
+        )
+        fun week(label: String, target: Double, actual: Double) = WeeklyReport(
+            projectId = 1, reportingWeek = label, daysElapsed = 0, remainingDays = 0, targetAccomplishmentPct = target, actualAccomplishmentPct = actual,
+            manpowerJson = "[]", equipmentJson = "[]", activitiesJson = "[]", issuesJson = "[]", accomplishmentItemsJson = "[]",
+            documentsIssuedReceivedJson = "[]", attachedPhotoUrlsJson = "[]", submittedByStaff = ""
+        )
+        val all = listOf(week("Aug 22, 2026 - Aug 28, 2026", 10.0, 9.0), week("Aug 29, 2026 - Sep 4, 2026", 12.0, 11.0), week("Sep 26, 2026 - Oct 2, 2026", 20.0, 21.0))
+        val (weeks, previous) = BlueBookForms.inspectionWeeks(all, YearMonth.of(2026, 9))
+        assertEquals(listOf(12.0, 20.0), weeks.map { it.targetAccomplishmentPct })
+        assertEquals(10.0, previous!!.targetAccomplishmentPct, 0.0)
+        fun cloudy(rainy: Int) = List(24) { h -> if (h in 8 until 8 + rainy) "RAINY" else "CLOUDY" }.joinToString(",")
+        val html = BlueBookForms.monthlyInspection(
+            p, YearMonth.of(2026, 9),
+            listOf(
+                BlueBookForms.InspectionWeek(weeks[0], listOf(ManpowerItem("Mason", 4)), emptyList(), listOf(DailyActivity("Monday", "Formworks", "Blk 1"))),
+                BlueBookForms.InspectionWeek(weeks[1], listOf(ManpowerItem("mason", 2), ManpowerItem("Labor", 5)), listOf(EquipmentItem("Backhoe", 1, "Idle")),
+                    listOf(DailyActivity("Monday", "formworks", "Blk 2")))
+            ),
+            previous,
+            listOf(day("2026-09-01", cloudy(0)), day("2026-09-02", cloudy(5)), day("2026-08-31", cloudy(9))),
+            listOf(com.example.data.model.ProjectIssue(projectId = 1, date = "2026-09-04", description = "Flooding", actionTaken = "Pumped", remarks = "Done", loggedBy = "")),
+            listOf(com.example.data.model.ContractorLetter(projectId = 1, dateSent = "2026-09-10", subject = "Site Instruction No. 3", dateReceived = "2026-09-11")),
+            ContractLogs.from(p, emptyList()),
+            MonthlyInspection(listOf(PlannedActivity("Pour Blk 3", "Oct 15")), "0", ""),
+            // Two a week for five weeks: all ten print.
+            listOf(BlueBookForms.InspectionPhoto("a.jpg", "Road", "Sep 3, 2026")) + List(9) { BlueBookForms.InspectionPhoto("$it.jpg", "P${it + 2}", "") },
+            Signatories("Juan", "Site Engineer", "Ana", "District Manager", "Ben", "Regional Manager")
+        )
+        listOf(
+            "<td class='lab'>MIR NO.</td><td>3</td>", "September 1, 2026 to September 30, 2026", "92 calendar days", "92.00%", "8 calendar days",
+            // Sep 2 rained, but nothing was declared: all 30 contract days are workable (the declared days: UnworkableDaysTest).
+            "<td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>1</td><td class='c'>0</td><td class='c'>30</td><td class='c'>0</td>",
+            "<th>WEATHER</th><td>C</td><td>R</td><td></td>", "<th>NO WORK</th><td></td><td></td><td></td>",
+            "<td class='lab'>PLANNED</td><td class='n'>10.00%</td><td class='n'>10.00%</td><td class='n'>20.00%</td>",
+            "<td class='lab'>ACTUAL</td><td class='n'>9.00%</td><td class='n'>12.00%</td><td class='n'>21.00%</td>",
+            "<td class='n'>-1.00%</td><td class='n'>+2.00%</td><td class='n'>+1.00%</td>", "&#9746; Ahead of Schedule",
+            "<td>Mason</td><td class='n'>3</td><td class='n'>26</td><td>Backhoe</td><td class='n'>1</td><td class='c'></td><td class='c'>&#10003;</td>",
+            "<td>Labor</td><td class='n'>2.5</td><td class='n'>25</td>", "<td>TOTAL</td><td class='n'>5.5</td><td class='n'>51</td>",
+            "1. Formworks</td><td>Blk 1; Blk 2</td>", "1. Pour Blk 3</td><td>Oct 15</td>", "1. Flooding</td><td>Pumped; Done</td>",
+            "this month: <b>0</b>", "Lost-time incidents: ________", "<td>September 10, 2026</td><td>Site Instruction No. 3</td><td>Received September 11, 2026</td>",
+            "Photo 1: Road</div><div>Date taken: Sep 3, 2026", "Photo 10: P10", "Prepared by:", "Noted by:", "JUAN", "BEN"
+        ).forEach { assertTrue(it, html.contains(it)) }
+        assertFalse(html.contains("Checked by"))
+    }
 }
+

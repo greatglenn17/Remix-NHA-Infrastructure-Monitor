@@ -811,6 +811,12 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         if (id == null) flowOf(emptyList()) else projectDao.getProjectAbstractsForProject(id)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** The contractor's declared unworkable days (Weather tab), one record a month. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val unworkableDeclarations: StateFlow<List<UnworkableDeclaration>> = _selectedProjectId.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else projectDao.getUnworkableDeclarationsForProject(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val pendingDocuments: StateFlow<List<PendingDocument>> = _selectedProjectId.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else repository.getPendingDocuments(id)
@@ -835,6 +841,12 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
     @OptIn(ExperimentalCoroutinesApi::class)
     val projectPayments: StateFlow<List<ProjectPayment>> = selectedProjectId.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else repository.getProjectPaymentsForProject(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** A community facility's advance payment, kept apart from [projectPayments]. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val projectAdvances: StateFlow<List<ProjectPayment>> = selectedProjectId.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repository.getAdvancePayments(id)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     @OptIn(ExperimentalCoroutinesApi::class)
     val projectIssues: StateFlow<List<ProjectIssue>> = _selectedProjectId.flatMapLatest { id ->
@@ -1991,6 +2003,18 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         if (updated != project) updateProjectMaster(updated)
     }
 
+    /** The bar chart in force today (BlueBookForms.barChart); null without one. Its period ends on the revised completion for a revised chart. */
+    suspend fun barChartForm(project: Project): String? {
+        val versions = com.example.util.BarChart.parse(project.barChartJson)
+        val version = com.example.util.BarChart.versionOn(versions, LocalDate.now()) ?: return null
+        val index = versions.indexOf(version)
+        val completion = if (index == 0) project.completionDateOriginal
+            else com.example.util.ProjectSchedule.revisedCompletion(project.dateStarted, project.contractDurationDays, repository.getPendingDocuments(project.id).first())
+                ?: project.completionDateOriginal
+        val writer = getApplication<Application>().assets.open("export.js").bufferedReader().use { it.readText() }
+        return com.example.util.BlueBookForms.barChart(project, version, index, completion, billingSignatoriesFor(project), writer, blueBookBanner)
+    }
+
     suspend fun projectProfileForm(project: Project): String {
         val user = currentUserAccount.value
         return com.example.util.BlueBookForms.projectProfile(
@@ -2018,7 +2042,7 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
             com.example.ui.detail.tabs.parseActivitiesList(report.activitiesJson),
             // Only the report's own construction issues; the Issues tab's are the project's and go on the monthly form.
             com.example.ui.detail.tabs.parseIssuesList(report.issuesJson),
-            com.example.ui.detail.tabs.parseAccomplishmentItemsList(report.accomplishmentItemsJson),
+            com.example.ui.detail.tabs.parseAccomplishmentItemsList(report.accomplishmentItemsJson, com.example.data.model.isCommunityFacility(project.projectType)),
             repository.getDailyWeather(project.id).first().filter { it.weeklyReportId == report.id },
             photos,
             contractLogs(project),
@@ -2038,16 +2062,73 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         val lastWeekly = monthWeeklyReports.maxWithOrNull(com.example.ui.dialogs.WeekRange.byWeek)
         return com.example.util.BlueBookForms.monthlyReport(
             project, ym, lastWeekly,
-            lastWeekly?.let { com.example.ui.detail.tabs.parseAccomplishmentItemsList(it.accomplishmentItemsJson) }.orEmpty(),
+            lastWeekly?.let { com.example.ui.detail.tabs.parseAccomplishmentItemsList(it.accomplishmentItemsJson, com.example.data.model.isCommunityFacility(project.projectType)) }.orEmpty(),
             repository.getProjectPaymentsForProject(project.id).first(),
             repository.getProjectIssues(project.id).first(),
             contractLogs(project),
             repository.getPendingDocuments(project.id).first(),
-            repository.getDailyWeather(project.id).first(),
             repository.getMonthlyReports(project.id).first().firstOrNull { it.reportingMonth.trim().equals(month.trim(), ignoreCase = true) },
             signatories,
-            blueBookBanner
+            blueBookBanner,
+            projectDao.getUnworkableDeclarationsForProject(project.id).first()
         )
+    }
+
+    /** The Monthly Inspection Report for [month] ("July 2026"); null when it can't be read. Its photos are the ones chosen on the Monthly tab. */
+    suspend fun monthlyInspectionForm(project: Project, month: String, signatories: com.example.util.Signatories): String? {
+        val ym = com.example.util.BlueBookForms.parseMonth(month) ?: return null
+        val context = getApplication<Application>()
+        val (weeks, previous) = com.example.util.BlueBookForms.inspectionWeeks(repository.getWeeklyReports(project.id).first(), ym)
+        val saved = repository.getMonthlyReports(project.id).first().firstOrNull { it.reportingMonth.trim().equals(month.trim(), ignoreCase = true) }
+        val inspection = com.example.data.model.MonthlyInspection.parse(saved?.inspectionJson.orEmpty())
+        // The chosen photos, titled from the weekly reports; one that will not open is left out.
+        val details = weeks.fold(emptyMap<String, com.example.data.files.PhotoDetail>()) { acc, w -> acc + com.example.data.files.PhotoDetails.parse(w.photoDetailsJson) }
+        val photos = mutableListOf<com.example.util.BlueBookForms.InspectionPhoto>()
+        for (ref in inspection.photos) {
+            val src = if (!com.example.data.files.Attachments.isRef(ref)) ref.takeIf { it.startsWith("http") }
+            else com.example.data.files.Attachments.ensureLocal(context, ref)?.let { file ->
+                "data:image/jpeg;base64," + android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+            }
+            src?.let { photos += com.example.util.BlueBookForms.InspectionPhoto(it, details[ref]?.title.orEmpty(), details[ref]?.takenAt.orEmpty()) }
+        }
+        return com.example.util.BlueBookForms.monthlyInspection(
+            project, ym,
+            weeks.map {
+                com.example.util.BlueBookForms.InspectionWeek(
+                    it, com.example.ui.detail.tabs.parseManpowerList(it.manpowerJson), com.example.ui.detail.tabs.parseEquipmentList(it.equipmentJson),
+                    com.example.ui.detail.tabs.parseActivitiesList(it.activitiesJson)
+                )
+            },
+            previous,
+            repository.getDailyWeather(project.id).first(),
+            repository.getProjectIssues(project.id).first(),
+            com.example.util.ContractorLetters.merged(projectDao.getContractorLettersForProject(project.id).first(), repository.getPendingDocuments(project.id).first()),
+            contractLogs(project),
+            inspection,
+            photos,
+            signatories,
+            blueBookBanner,
+            repository.getPendingDocuments(project.id).first(),
+            projectDao.getUnworkableDeclarationsForProject(project.id).first()
+        )
+    }
+
+    /**
+     * Saves [month]'s typed parts of the inspection report on its monthly record [saved], making the record (as the
+     * website's Recommendations does) when the month has none. [weeks] are the month's weekly reports in week order.
+     */
+    fun saveMonthlyInspection(projectId: Long, month: String, saved: MonthlyReport?, weeks: List<WeeklyReport>, inspection: com.example.data.model.MonthlyInspection) {
+        val role = currentUserAccount.value.role
+        if (!role.hasPermission(Permission.SUBMIT_REPORT) && !role.hasPermission(Permission.EDIT_REPORT)) return
+        val json = inspection.toJson()
+        if (saved != null) {
+            // Saved unchanged only once created: Create with nothing typed still marks the report made.
+            val before = com.example.data.model.MonthlyInspection.parse(saved.inspectionJson)
+            if (!before.created || before.copy(created = false) != inspection.copy(created = false)) updateMonthlyReportFull(saved.copy(inspectionJson = json))
+        } else {
+            val last = weeks.lastOrNull()
+            submitMonthlyReport(projectId, month, 100.0, last?.targetAccomplishmentPct ?: 0.0, last?.actualAccomplishmentPct ?: 0.0, 0, 0, "", "[]", inspectionJson = json)
+        }
     }
 
     /**
@@ -2580,6 +2661,18 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Saves the days the contractor declared unworkable in [month] and how they said so: the month's record, edited once it exists. */
+    fun saveUnworkableDeclaration(projectId: Long, month: java.time.YearMonth, days: List<com.example.util.UnworkableDays.Day>, notice: String) {
+        viewModelScope.launch(missingProjectGuard) {
+            val old = com.example.util.UnworkableDays.declarationOf(projectDao.getUnworkableDeclarationsForProject(projectId).first(), month)
+            val json = com.example.util.UnworkableDays.daysJson(days)
+            if (old == null) projectDao.insertUnworkableDeclaration(UnworkableDeclaration(projectId = projectId, month = month.toString(), declaredDaysJson = json, notice = notice.trim()))
+            else projectDao.updateUnworkableDeclaration(old.copy(declaredDaysJson = json, notice = notice.trim(), updatedAt = System.currentTimeMillis()))
+            val (details, was, now) = com.example.util.UnworkableDays.audit(month, days, notice.trim(), old)
+            logAuditAction(projectId = projectId, actionType = "Unworkable Days", details = details, oldValue = was, newValue = now)
+        }
+    }
+
     fun deleteAbstract(record: ProjectAbstract) {
         viewModelScope.launch(missingProjectGuard) {
             projectDao.deleteProjectAbstract(record.id)
@@ -2619,7 +2712,8 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         workableDays: Int,
         recommendations: String,
         paymentsJson: String,
-        accomplishmentItemsJson: String = "[]"
+        accomplishmentItemsJson: String = "[]",
+        inspectionJson: String = "{}"
     ) {
         viewModelScope.launch(missingProjectGuard) {
             val report = MonthlyReport(
@@ -2635,7 +2729,8 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
                 recommendations = recommendations,
                 preparedByName = currentUserAccount.value.name,
                 preparedByStatus = "Reviewed",
-                accomplishmentItemsJson = accomplishmentItemsJson
+                accomplishmentItemsJson = accomplishmentItemsJson,
+                inspectionJson = inspectionJson
             )
             reportDao.insertMonthlyReport(report)
             logAuditAction(

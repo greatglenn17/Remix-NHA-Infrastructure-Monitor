@@ -2,7 +2,7 @@
 
 A web version of the NHA Monitor app. It reads the same Firestore data as the phones
 (`projects` and `records` on `nha-monitor-bulacan-2026`). Its record writes are logging, editing and deleting issues (Progress → Issues → Log issue / Edit), adding and editing a billing (Payments → Add billing / Edit), adding and editing a developer request or a letter to the contractor
-(Documents → Developer Requests / Letters to Contractor), adding an order and updating its status, adding a related file and its scanned copy (Documents), uploading a subdivision plan, drawing a lot on it, naming or removing a lot, setting a plan's scale, turning or deleting it, picking the revision in use, and updating a lot's progress and billing (Progress → Lots), adding, editing and deleting a weekly report (Progress → Weekly) and a weekly report's 24-hour weather (Progress → Weather → Edit weather), uploading, replacing and deleting an abstract of the actual work (Actual Accomplishment),
+(Documents → Developer Requests / Letters to Contractor), adding an order and updating its status, adding a related file and its scanned copy (Documents), uploading a subdivision plan, drawing a lot on it, naming or removing a lot, setting a plan's scale, turning or deleting it, picking the revision in use, and updating a lot's progress and billing (Progress → Lots), adding, editing and deleting a weekly report with its 24-hour weather (Progress → Weekly), uploading, replacing and deleting an abstract of the actual work (Actual Accomplishment),
 for the people the app lets edit: approved Engineer Admins and Field Engineers assigned to the project, and the Super
 Admin. It also adds a project (**New project** on the dashboard, for the Super Admin and Engineer Admins) and edits one (**Edit** on the Project profile card, and **Signatories** on a weekly or monthly report's print page, for the people who can edit the project). A new issue is written as the phones upload one (revision 1, logged by the signed-in name); an edit as the phones
 write a change (revision up by one, a new edit time, every other field kept) together with an audit log entry with "Website" as the device, so phones take it like another phone's change.
@@ -60,7 +60,9 @@ is read only.
   quantity, unit cost and amount, what was billed before, in this billing and to date as quantity, amount and share,
   subtotals and the grand total. It has neither BALANCE nor equivalent-units columns. It is signed by its own four
   (`P.billingSignatories`, the project's `billing*` fields): Prepared by, Checked by, Reviewed by and Recommending
-  Approval. Its figures (`L.billingAbstract`,
+  Approval. A community facility has no lots or units to bill by: its billing abstract is Print abstract's sheet (the
+  abstract's own rows, target and actual) under SUMMARY OF WORK ACCOMPLISHED and the period covered, with these four
+  signers, and only the period is typed. Its figures (`L.billingAbstract`,
   the phone's `BillingAbstract.of`):
   - **The part amounts** are the uploaded abstract's own, its parts' contract amounts by accomplishment line
     (`L.abstractLineAmounts`), not the bar chart's or the Scope of Works'. A line without an amount is left out.
@@ -72,7 +74,7 @@ is read only.
     else its saleable lots), at 2 decimals. A blank, unreadable or negative figure is 0. Only
     the sheet redraws as they are typed, and they survive a redraw for an arriving record (kept on the page), but not
     leaving the page.
-  - **The heading** says "Period covered: ..." when one is typed, else "As of October 30, 2026". The target is the
+  - **The heading** is "SUMMARY OF WORK ACCOMPLISHED", or "ABSTRACT OF MILESTONE ACCOMPLISHMENT" when only Milestone 1 or 2 units are typed (a housing construction billing), as on the phone; under it, "Period covered: ..." when one is typed, else "As of October 30, 2026". The target is the
     bar chart's plan on the "As of" date, else the project's stored target, and the actual is the abstract's own
     overall actual, both as on Print abstract (it is not what is billed to date; that is the grand total's TO DATE).
     Prepared, Checked and Approved by are the monthly report's signatories.
@@ -213,13 +215,14 @@ is read only.
   order guard puts back an approved order a Field Engineer deleted, and it must still find its file. storage.rules
   lets only the Super Admin delete a file, and lets an assigned writer overwrite one only with the same bytes (a
   retried upload). A file uploaded for a record that then fails to save stays too.
-- **New weekly report** (Progress → Weekly) is the app's weekly report form without its photo and weather steps:
+- **New weekly report** (Progress → Weekly) is the app's weekly report form without its weather step:
   the week (7 days from the first day picked, the Saturday of this week to start), the three accomplishment lines,
-  manpower, equipment, activities and issues. With an approved bar chart the targets are its plan for the week's last
+  manpower, equipment, activities, issues and **Add photos** (a title for each photo picked). With an approved bar chart the targets are its plan for the week's last
   day and have no boxes; without one they are typed, weighted by the Scope of Works. Save adds the `weekly_reports`
   record (`L.newWeeklyReport`), sets the project's target and actual accomplishment, and writes the
-  app's "Report Creation" audit entry. The new report has no photos and no weather log: add them with **Add photos**
-  and **Edit weather**. Rows without a name or description are not saved. Unlike the phone, the form keeps no draft.
+  app's "Report Creation" audit entry. Photos picked in the form are uploaded, then saved with the report, and the
+  first becomes the project's card photo; picked on **Edit**, they go after the report's own. The form has the week's 24-hour
+  **Weather** too, saved with the report in the same Save. Rows without a name or description are not saved. Unlike the phone, the form keeps no draft.
   A new report's Actual % boxes, where it has them, start from the report of the latest week
   (`L.carriedActuals`).
 - **A week takes its Actual % from the latest abstract on or before its last day** (`L.abstractForWeek`,
@@ -229,6 +232,21 @@ is read only.
   as the report's. A week before the first abstract is typed as before. The report's overall is each line by its
   weight, so it can differ from the sheet's by 0.01 (the sheet adds two rounded figures). The form no longer reads an
   Excel file itself: the abstract is uploaded on the Actual Accomplishment tab.
+- **A Community Facility's weekly accomplishment is its abstract's works**, not the three housing lines
+  (`L.weeklyLines`; the phone's `AddWeeklyReportDialog`). With an abstract on or before the week's last day, each
+  work of the abstract (its parts: I. General Requirements, II. ...) is a line: its weight is the work's amount of
+  all works', its Actual % the work's own Sub-Total to date, and its Target % the approved bar chart's plan for the
+  chart items that belong to the work, by their amounts. A chart item belongs to the work whose name, or one of
+  whose rows' names, it is most like (`L.workOf`, `L.nameLikeness`), so "Construction of Guard House" on the chart
+  counts under Architectural Works, where the abstract has it; a work with no chart item has a target of 0. Before
+  the first abstract the lines are the chart's own items (the Scope of Works' without a chart) and the actuals are
+  typed. Its reports are read back as saved (`L.accomplishmentOf(json, true)`), on the Weekly tab and both printed
+  forms. The Actual Accomplishment tab's Target / Actual table lists the same works (`L.abstractStanding`; the
+  phone's `ProjectAbstracts.standing`). A Housing Project is unchanged.
+- **The abstract reader takes the office-building layout too** (`apa-excel.js`; the phone's `AbstractExcel`): works
+  numbered I, II, III instead of 1, 2, 3, "Sub-Total (...)" and "GRAND TOTAL" written in the item no. column,
+  "Original" and "V.O.#1" columns under QUANTITY, UNIT COST and AMOUNT (the last one is read), and a sub-item's
+  number ("6.1.") where its description starts.
 - **A figure that is automatic has no box** in the form's Weekly accomplishment part. A line has a Target % box only
   when the week has no approved bar chart plan, and an Actual % box only when no abstract is filed on or before the
   week's last day; with both, the line is not shown at all. The part keeps its heading, the bar chart and abstract
@@ -267,7 +285,8 @@ is read only.
     line's amount over N (the billing abstract's units), the Contract (N), Done to date, Billed and Can still bill
     (whole) of Land acquisition, Land development and Milestone 1 (80%) and 2 (20%), the housing to date filling
     Milestone 1 first. Billed is every saved billing of that type for the latest abstract, those dated up to its "As
-    of" for an older one. A line without an amount is left out. The file's name and who uploaded it follow, then every pay item in the sheet's columns (`P.abstractItemsHtml`): each part
+    of" for an older one. A line without an amount is left out. A Community Facility has no such table: it is for a
+    Housing Project only. The file's name and who uploaded it follow, then every pay item in the sheet's columns (`P.abstractItemsHtml`): each part
     folds, groups are headings, subtotals are bold, and the grand total comes last. The table ends at TO DATE, as the
     printed abstracts do: the BALANCE and equivalent-units columns are read and kept on the record but not shown
     (the phone's table ends at TO DATE too). On a laptop or wider (a window of about 1,180px or more) the 15 columns
@@ -296,9 +315,13 @@ is read only.
     actual work, the detailed one, made every week and at month end: `#/p/<id>/print/abstract-<as-of date>`
     (`P.actualAbstractHtml`, the phone's `BlueBookForms.actualAbstract`), a landscape A4 sheet with the same top as
     the billing format (project, contract, target, actual, advance/slippage; the target is the tab's Overall target
-    for the "As of" date and the actual the abstract's own), then every row of the abstract in its columns up to TO
+    for the "As of" date and the actual the abstract's own; the contract's own cost, duration and completion date,
+    with REVISED CONTRACT COST / DURATION / COMPLETION DATE lines once a variation order or time extension is
+    approved, the duration as "360 C.D. + 291 C.D. (T.E. 1) = 651 C.D."), then every row of the abstract in its columns up to TO
     DATE (neither printed abstract has BALANCE columns, nor has the tab's table), the header rows repeating on each
-    page, and the Prepared by / Checked by / Approved by signatures (the monthly
+    page. An abstract in terms of a variation order prints as its sheet: "Original" beside "V.O.#1" under QTY, UNIT
+    COST and AMOUNT (each row's `was`, read from an upload made since this was added; the tab's own table shows the
+    V.O. figures only). Then the Prepared by / Checked by / Approved by signatures (the monthly
     report's signatories). **Print billing abstract**, made when the contractor asks for a billing, is described
     under the billings above. "Save as PDF" names them "Abstract of Physical Accomplishment - As of <date>" and
     "Billing Abstract - As of <date>".
@@ -336,16 +359,75 @@ is read only.
   form's to change. **Mark as completed** (shown until work done reaches 100%) sets the target and actual to the
   final accomplishment and the revised completion date to the actual completion date. There is no duplicate name
   check on an edit, as on the phone.
-- **Edit** on the Approved bar chart card (Summary), for the Super Admin and an Engineer Admin who can edit the
-  project (the app's MANAGE_BAR_CHART roles and the rules: `L.canEditChart`), is the app's bar chart form
-  (`barChartForm`): a tab per chart and **Revised chart** to add one, and per Scope of Works item its bar(s) as From
-  month and cell, To month and cell. The errors that keep Save off are the app's (`L.chartErrors`): a name, the
-  contract total, a revised chart's date, and bars that read. Save writes `barChartJson` in the phone's shape
+- **Bar chart** (`#/p/<id>/chart`, the section after Progress; website only, where the phone has a form) is the
+  approved bar chart as the contractor's sheet (`chartBody`, `chartSheet`): a tab per chart, and per item its
+  Description, Cost, % and Days, then each month's 30 day cells (a line and a label every five), and under them the
+  total and each month's and the cumulative accomplishment (%) and cash flow, which follow every change at once.
+  Anyone who can open the project sees it. The Super Admin and an Engineer Admin who can edit the project (the app's
+  MANAGE_BAR_CHART roles and the rules: `L.canEditChart`) edit it there, and **Edit** on the Summary's Approved bar
+  chart card opens it: **Paint with** picks Work, one of the chart's colours or Erase, and a click on a day, or a
+  drag across an item's row, paints the days from the one pressed to the one under the pointer, or clears them when
+  the first already had what is picked (`L.paintDays`; a touch paints on a tap only, so a finger can scroll the
+  sheet); an item's **Days** opens its bar(s) as From month and day, To month and day (a month is 30 days from the
+  start date); **Add month** draws one more month (Undo takes it back), **−**, **+** and **Fit** under the sheet zoom it (Fit: the whole chart across the screen; for viewers too), and **Revised chart** adds a chart. A revised chart's items also
+  take a name and a cost in the sheet, with **Add item** and a remove button on each, for a revision that changes
+  the money; the original keeps the Scope of Works' (or the Excel file's).
+  **Colours** are the chart's own (`colors` on a version, `marks` of [from day, to day, colour] on an item, saved
+  only where there are any; the phone keeps them through its own saves and does not draw them). **Add colour** makes
+  one, to be named by whoever draws the chart (a suspension, a time extension, a variation order), recoloured, and
+  said to be days of work or not: an item's cost is spread over its bar, so the days of a colour with no work leave
+  the bar and those of a colour of work join it (`L.dayFills` is what each day shows, `L.colorWork` and
+  `L.dropColor` the tick and the removal). A revised chart starts with the colours and coloured days of the chart
+  before it. Nothing about them is read from the Documents. The legend is under the sheet and on the print.
+  **A suspension** is drawn once on the **Whole project** row above the items (editors only): dragged with a colour
+  of no work, those days are put into every item that still has work on or after them (`L.suspendDays`,
+  `L.insertDays`), an item under way being cut there and its later work, like the items not started, moving later by
+  as many days, so no day of work is lost and the months follow. The row shows the days of no work that an item has
+  (`L.suspendedFills`); the same days dragged there again, or with Erase, are taken out and the work moves back
+  (`L.removeDays`, never from an item that works on them). On one item's row it does the same for that item, while
+  **Days with no work move the later work** is ticked; unticked, such days only take the item's work off them.
+  **Add column**, among the tools, puts an empty day where a day is clicked: clicked on the Whole project row, into
+  every item that still has work from there on; on an item's row, into that item only (`L.suspendDays` with no
+  colour), the later work moving a day. One click is one column, so they are counted by hand. **Remove column**
+  takes the clicked day out the same way and moves the work back, unless there is work on it. **Undo** takes back
+  the presses on the sheet one at a time (a column, or days painted; the page keeps the last 50), until anything
+  else on the chart is changed. Pointing at a day shows it and the project's planned % by the end of it
+  (`L.chartPctOn`, the S-curve to the day), for viewers too. The sheet's headings are dates counted from the
+  start date (`L.chartDayDate`): each month's 30 days as a range, and every fifth day as the date it falls on. The
+  print keeps the office form's 1st Month and 5 to 30.
+  The errors that keep Save off are the app's (`L.chartErrors`): a name, the contract total, a revised chart's date,
+  bars that read, on a revised chart a name of its own for every item (a Partial suspension and the item targets go
+  by name), and a name for every colour. The original chart totals the original contract, a revised one the original
+  or the current, and the latest revised one the current: with an approved Variation Order the chart in force must
+  total the revised contract (the phone's form has the same rule). The line under the sheet says how the open
+  chart's total stands against it (`L.chartTotalNote`). Save writes `barChartJson` in the phone's shape
   (`L.chartJson`), one revision up, with the app's "Bar Chart" audit entry; deleting the only chart removes it.
+  Until Save or **Discard changes**, an edit is kept in the browser (`L.chartKept`, for the chart it was made from
+  only), so it survives a reload, and Print waits for the save, as it draws the saved chart.
   **Import from Excel (.xlsx)** is the app's import (`chart-excel.js`, the port of `util/BarChartExcel.kt`; change
   both together): it reads the contractor's workbook in the browser, nothing is uploaded, and replaces the open
-  chart's items with the sheet's items and their bars from the coloured cells. A workbook with several chart sheets
-  asks which one, and an item whose bars do not cover its Duration column is named. A chart with no items is refused.
+  chart's items with the sheet's items and their bars from the coloured cells. The headings vary by project, so it
+  takes "ITEM NO.", "ITEMS" or a bare "NO." on DESCRIPTION's row ("ITEM DESCRIPTION" too), "Amount" or "COST (PHP)", "Duration", "NO. OF DAYS" or "DAYS", "Month 1" or "1st Month", and
+  stops at the total's row. A month is 6 cells of 5 days, or as many cells as lie from the "Month 1" heading to "Month 2"
+  (30 in a sheet drawn a day to a cell, whose bars then come in to the day). A legend above the header, a coloured cell
+  with "<name> (no work)" in the cell after it, names a colour no work is done on (a suspension): its cells on an item's
+  row come in as that colour's days and the chart takes the legend's colours (the phone app leaves them out of the bar). Where a bar's stretches hold the month's share of the item, as the office's sheet does, a
+  stretch's days are its part of the item's days (21 days are drawn as 4 cells), ending with the month where the bar goes
+  on from the next month's first cell, and the other colours on the row, the
+  suspensions, are not bars; without the shares every coloured cell is 5 days. A workbook with several chart sheets
+  asks which one, and an item whose bars do not cover its Duration column is named. A chart with no items is refused. A first chart not saved yet starts from the Scope of Works items and says the import replaces them; the project's Scope of Works is never changed by the chart.
+- **Print** on that page and on the Summary's card, for anyone who can open the project, opens `#/p/<id>/print/chart-<n>` (0 the original;
+  the chart in force first, the others by the chips above the sheet): the office's bar chart / S-curve with cash
+  flow (`P.barChartPages`; website only), without its PERT/CPM network, which the app has no data
+  for. It is one long sheet cut into landscape pages to tape side by side, as a poster is: the title, the project's
+  details, the chart and the signers run across the whole length, and each page is its own slice. **Pages to join**
+  (1 to 6; a page for every eight months unless picked) sets the length, **Paper** A3 (the A4 page enlarged) or A4;
+  both are kept in the browser. A sheet taller than the page (many items) is drawn wider and shrunk onto it. On the screen the whole sheet is
+  shrunk to fit, the cuts as dashed lines; **Full size** shows it as printed, scrolled sideways. The
+  chart is one SVG (`P.barChartSvg`): each item's cost, share and days, its days of work in green and its
+  coloured days in the chart's colours on 30-day months of 5-day cells with each month's share of the project on
+  them, the S-curve over the bars, the monthly and cumulative accomplishment and cash flow under the total, and the
+  legend of the colours. Its signers are the billing abstract's four (**Signatories**) and an Approved by line.
 - **Delete project** in that form, for the Super Admin and an Engineer Admin who can edit the project (the app's
   DELETE_PROJECT roles, on a project that is not view-only: `L.canDeleteProject`). It asks first, then marks the
   project document deleted the way a phone uploads a delete (`L.deletedProject`); the document and its records stay
@@ -388,13 +470,24 @@ is read only.
   weekly figures, prepared by the signed-in name), a later one changes only the text; each writes the app's audit
   entry (`L.monthlyAudit`). The phone's own monthly form (`AddMonthlyReportDialog`) has no button that opens it and
   no recommendations box, and its workable-day counts are printed nowhere, so the rest of that form is not here.
-- **Edit photos** / **Add photos** on a weekly report (Progress → Weekly reports → Report details, and each album under
+- **Monthly inspection report** on the Monthly view (`inspectionView`): **Create inspection report** until the month's
+  report is saved once, then a one-line summary with **Edit** and **Print inspection report** (Print waits for Create,
+  so it never goes out with no photos chosen). Create and Edit open the form: next month's planned activities (an empty
+  row to type in is always last), the month's accident and lost-time counts, and **Photos to print**, the month's
+  weekly reports with their photos to tick (none ticked to start; saved in week order). The open form waits in
+  `page.mir` until Save, so a sync's redraw keeps it; it is saved as `inspectionJson` (`L.inspectionJson`, read back
+  with `L.inspectionOf`, whose `created` says it was saved once) on the month's `monthly_reports` record, made as
+  Recommendations makes it when there is none. The phone's Monthly tab does the same (`MonthlyInspectionDialog`).
+  Print opens `#/p/<id>/print/mir-<yyyy-mm>` (`P.monthlyInspectionHtml`, `BlueBookForms.monthlyInspection`); left
+  blank, the typed parts print as lines to write on.
+- **Edit photos** / **Add photos** on a weekly report (Progress → Weekly reports → a row's Details, and each album under
   Photos) is the app's photo strip for a report already saved: a title for each photo, take one off, add more (stored
   as the phone stores a site photo, a JPEG no larger than 2048 px). Save rewrites the report's two photo columns with
   the app's "Edited Weekly Report" audit entry and, in the same transaction, points the project's card photo
   (`latestUpdatePhotoUrl` on `projects/{id}`, one revision up) at the newest report photo left, as the app's
-  `refreshSitePhoto` does. This is the site's only write to a project document. A photo added here has no time or GPS
-  (the site does not read EXIF) and no geo-tag stamp.
+  `refreshSitePhoto` does. A photo added here, or in the report's form, takes
+  its time and GPS from the file's EXIF as the phone does (`L.exifDetail`, read before the photo is shrunk, which drops
+  it; neither when the file holds none) and has no geo-tag stamp.
 - **Photos** opens with a notice when a weekly report lists a photo Storage cannot give (`loadMissingPhotos`,
   `L.missingPhotos`): how many, and each report by its week, with **Edit photos** for the people who can edit, to take
   the photo off and add it again. It reads the addresses the gallery already asks for, so it costs no extra request. A
@@ -404,11 +497,25 @@ is read only.
   say which projects have any.
 - **Delete request** and **Delete letter**, in those forms, ask first, then mark the record `isDeleted` (one revision up)
   as a phone's delete is uploaded, with the app's audit entry for that deletion.
-- **Edit weather** changes a weekly report's weather the way the app's weekly report form does: the report's record
-  gets the new `_weather` rows (revision up by one), with the app's "Edited Weekly Report" audit entry. Only the days
-  changed are rewritten; the other stored days stay exactly as they were.
+- **Weather is in the weekly report form** (`weatherPad`), as on the phone, and saved with the report's `_weather`
+  rows in the one Save; the Weather tab shows it, and takes only the contractor's declared unworkable days (below), which do not depend on it. A new report saves all 7 days, Fair unless painted. An edit
+  rewrites only the days painted, with the app's "Modified report and weather" audit entry; the other stored days
+  stay exactly as they were. A day with no log shows as Fair in the form, so painting it (a preset, Whole day or an
+  hour, Fair included) counts as a change and saves it. Weather painted follows its date when the week is changed.
+- **Unworkable days** (Weather, Monthly view; `unworkableBlock`, the phone's UnworkableDaysCard): a day is unworkable
+  only when the contractor declared it, by letter or only by telling the engineer, for **rain** or **heat index**;
+  the weather log is not used for it. Each declared day's planned work is the approved bar chart's, as `planOn`
+  counts it (`L.plannedWorkOn`): that day's cumulative % less the day before's, by item. `L.unworkableMonth` gives
+  the summary, the planned work by item, the month's contract days less the declared ones (workable) and the note
+  ("The contractor declared no unworkable days for …", or which days, carrying what % of planned work). Writers
+  click a day to cycle it rain (✓), heat index (HI), none, say how the contractor told them, and Save: one
+  `unworkable_declarations` record a month (`L.newDeclarationRecord`): `month` (yyyy-MM), `declaredDaysJson`
+  ([{ date, reason: RAIN | HEAT }]) and `notice`; saving again edits it (`saveEdits`). The audit entry is
+  "Unworkable Days" (`L.declarationAudit`). The monthly report's section V lists every contract month to the
+  report's: workable days (its contract days not declared), unworkable days (declared), % OF PLANNED WORK on them,
+  and the month's note as a remark.
 - **Sidebar** (`drawSide`, drawn by `route` and again when the open project's name loads): from 768px wide the
-  window has a sidebar under the header with **All projects**, the open project's five sections under its name, its
+  window has a sidebar under the header with **All projects**, the open project's six sections under its name, its
   **Audit log** (for those who may read it; the address is still `#/p/<id>/documents/audit-log`, and the Documents chip
   for it shows only under 768px), and **Users** for the Super Admin. It takes the place of the project's tab row, which stays under 768px (phones). It is
   an 80px rail of icons over short names up to 1439px and 208px with full names from 1440px, chosen by the window's
@@ -432,7 +539,7 @@ is read only.
   "See all projects" see every project. Everyone else sees only the projects assigned to them.
   Unassigned projects are tagged **View only**, except for Super Viewers (same as the app).
 - Screens: the dashboard (project count, total cost, status pills, attention filters, search, project cards with their own
-  Work done and Billed; portfolio averages are deliberately not shown) and five project sections (tabs on a phone, sidebar links from 768px):
+  Work done and Billed; portfolio averages are deliberately not shown) and six project sections (tabs on a phone, sidebar links from 768px):
   - **Summary**: profile, key dates with the revised completion from approved orders, contract
     cost, latest weekly report, open issues, status of payment, and the lots status card (the six
     `SdpSummary` bands) for housing projects.
@@ -443,6 +550,8 @@ is read only.
     status, billing and photos. The filters dim the lots that do not match; billed lots have a dashed blue edge. **Weather** shows each logged day as the phone's 24-hour clock, by weekly report
     (7 days) or by month. **Issues** lists the logged site issues newest first, with the phone's search and
     its All / Critical / Pending / Overdue / Resolved chips.
+  - **Bar chart**: the approved bar chart as a sheet, items down and a cell a day across, with the chart's own
+    colours and the monthly and cumulative % and cash flow; those who manage the chart edit it there (above).
   - **Actual Accomplishment**: the uploaded abstracts of the actual work, every pay item as in Excel (see above).
   - **Payments**: the billing list with retention, housing units and the attached files.
   - **Documents**: suspension/resumption orders, time extensions, variation orders, letters to
@@ -452,12 +561,25 @@ is read only.
 - **Print** (from a weekly report, or a month on the Monthly view): the A4 weekly or monthly
   Project Engineer's Report laid out as the phone prints it (`BlueBookPrint.kt`,
   `BlueBookForms.kt`). Choose "Save as PDF" in the print window to keep it.
+- **Monthly Inspection Report** print (Print inspection report on the Monthly view): MIR No. (the contract month), the
+  contract figures as of month end, the month's weather by day (each day's most common 8 AM–4 PM condition; NO WORK on
+  the days the contractor declared unworkable; workable days are the month's other contract days), planned and actual against the last weekly report before the month, manpower averaged over
+  the month's weekly reports (man-days: each week's count times its days in the month not marked no work), equipment
+  from the last one that lists any, their activities, the month's issues and letters to the contractor (reference
+  numbers left to write), the photos ticked on the Monthly view, and Prepared by / Noted by from the monthly signatories.
 - **Project Profile** print (Print on the Summary's profile card): the A4 Project Profile sheet as the phone prints it,
   with the orders under their headings and the person printing as "Prepared By".
 - **Status of Construction** print (Print on the Lots view): the plan PDF's first page inside its frame, each lot
   coloured by progress, and the legend of units per band, for one site or all sites on one landscape or portrait
   page, as the phone prints it. The PDF is drawn by pdf.js 4.10.38, bundled in `web/vendor/pdfjs/` (Apache 2.0, see
   `licenses/pdfjs-Apache-2.0.txt`; its standard fonts carry their own licences).
+- **Downloads** on the print pages, besides Print: **Excel** for the abstract, the billing abstract and the bar
+  chart, **Word** for the weekly and monthly reports, the Monthly Inspection Report and the Project Profile, and
+  **PDF** for all of them. PDF is the print window's "Save as PDF" (a page cannot write a PDF itself). Excel and Word
+  are made in the browser by `shared/export.js`. The Excel is the sheet as laid out, with merged cells, bold, fills
+  and borders, and the figures as numbers. The bar chart's Excel is an item a row with its bars as filled 5-day cells,
+  which Import from Excel reads back. The Word file is a single-file web page Word opens as a document, with its
+  pictures. The phone's print preview runs the same file (the app's assets take `web/shared`), so change it once.
 
 The layouts, type and components follow the Android app (`app/src/main/java/com/example/ui/`).
 The colours are a dark "command center" palette (a #0B0F17 canvas with a faint dot grid, #111827

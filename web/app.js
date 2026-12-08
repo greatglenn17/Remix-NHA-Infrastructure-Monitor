@@ -7,7 +7,7 @@ import {
   createUserWithEmailAndPassword,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
-  getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, onSnapshot, runTransaction, writeBatch,
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, terminate, clearIndexedDbPersistence, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, onSnapshot, runTransaction, writeBatch,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { getStorage, connectStorageEmulator, ref, getDownloadURL, getBytes, uploadBytes } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js';
 import { firebaseConfig, driveClientId } from './firebase-config.js';
@@ -16,6 +16,7 @@ import * as L from './logic.js';
 import * as P from './print.js';
 import { readChartWorkbook } from './chart-excel.js';
 import { readAbstractWorkbook } from './apa-excel.js';
+import './shared/export.js'; // sets globalThis.SheetExport: the Excel and Word downloads of the print pages
 
 // `?emulator` on localhost talks to `firebase emulators:start --project demo-nha` instead of the live project.
 const emulator = new URLSearchParams(location.search).has('emulator') && ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -25,7 +26,8 @@ const app = initializeApp(emulator
 // getAuth() without its popup/redirect helper: email and password only, so no Google sign-in iframe or
 // script loads and the Content-Security-Policy in firebase.json can block frames and other script hosts.
 const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
-const db = getFirestore(app);
+// Records kept in the browser, as Room keeps them on the phone: a page shows them at once, and the server sends only what changed.
+const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 const storage = getStorage(app);
 if (emulator) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
@@ -290,7 +292,13 @@ onAuthStateChanged(auth, async user => {
     ${s.claims.role === 'SUPER_ADMIN' ? `<a class="text-btn who-users" href="#/users">${icon('manage_accounts', 'sm')}<span class="lbl">Users</span></a>` : ''}
     <button id="profile" class="text-btn">${icon('person', 'sm')}<span class="lbl">Profile</span></button>
     <button id="out" class="text-btn">${icon('logout', 'sm')}<span class="lbl">Sign out</span></button>`;
-  document.getElementById('out').onclick = () => signOut(auth);
+  document.getElementById('out').onclick = async () => {
+    await signOut(auth);
+    // A shared office computer: the next person must not see this account's kept records and plans.
+    // shortcut: with this site open in another tab the records stay until the last tab signs out; fine for one tab a desk.
+    await Promise.allSettled([terminate(db).then(() => clearIndexedDbPersistence(db)), globalThis.caches?.delete(PLAN_CACHE)]);
+    location.reload();
+  };
   document.getElementById('profile').onclick = editProfile;
   s.unsub.push(onSnapshot(scoped('projects'), snap => {
     s.projectsError = null;
@@ -306,8 +314,8 @@ onAuthStateChanged(auth, async user => {
 
 window.addEventListener('hashchange', () => s.user && route());
 
-// #/p/<project>[/progress|/actual[/<as-of date>|/monthly[/<date>]]|/payments|/documents|/print/<weekly report>|/drive]
-const PAGE = /^#\/p\/([\w-]+)(?:\/(progress|actual|payments|documents|print|drive)(?:\/(monthly\/[\d-]*|[\w-]+))?)?$/;
+// #/p/<project>[/progress|/chart|/actual[/<as-of date>|/monthly[/<date>]]|/payments|/documents|/print/<weekly report>|/drive]
+const PAGE = /^#\/p\/([\w-]+)(?:\/(progress|chart|actual|payments|documents|print|drive)(?:\/(monthly\/[\d-]*|[\w-]+))?)?$/;
 
 function route() {
   const m = PAGE.exec(location.hash);
@@ -620,7 +628,7 @@ function itemOf(project) {
   const docs = s.docs.get(project.projectUuid) || [];
   // Without the orders the chart's plan would drop approved suspensions: keep the target and status the phone saved.
   const p = typeof s.loaded.pending_documents === 'string' ? project : L.withSchedule(project, docs, today());
-  const billed = L.billedTotal(s.payments.get(p.projectUuid) || []);
+  const billed = L.billedTotal((s.payments.get(p.projectUuid) || []).filter(x => !L.isAdvance(x)));
   const cost = L.currentCost(p, docs);
   const lastUpdate = L.latestReportDay(s.weekly.get(p.projectUuid) || []);
   const flags = L.flagsWithout(L.attentionFlags(p, docs, billed, today(), s.requests.get(p.projectUuid) || [], lastUpdate, s.issues.get(p.projectUuid) || []), failedTypes());
@@ -735,7 +743,7 @@ function projectForm(c = null) {
     ${text('Contractor name', 'contractor', ' required')}
     <label class="field">Project type<select name="type">${[...L.PROJECT_TYPES, 'Custom...'].map(t => opt(t, custom ? 'Custom...' : start.projectType)).join('')}</select></label>
     <label class="field" id="pj-custom" hidden>Custom project type<input name="customType" value="${custom ? v('projectType') : ''}"></label>
-    <div class="wk-row">
+    <div class="wk-row" id="pj-housing">
       ${text('Land area (optional)', 'landArea', ' inputmode="decimal"')}
       <label class="field">Unit<select name="landUnit">${L.LAND_UNITS.map(u => opt(u, start.landUnit)).join('')}</select></label>
       ${text('No. of units (optional)', 'numberOfUnits', ' inputmode="numeric"')}
@@ -778,6 +786,10 @@ function projectForm(c = null) {
   const draw = () => {
     const f = values(), end = L.projectEnd(f);
     d.querySelector('#pj-custom').hidden = el.type.value !== 'Custom...';
+    // Hidden, not cleared: what a housing project had comes back if the type is switched back.
+    const facility = L.isCommunityFacility(f.projectType);
+    d.querySelector('#pj-housing').hidden = facility;
+    if (el.projectedBeneficiaries) el.projectedBeneficiaries.closest('label').hidden = facility;
     d.querySelector('#pj-cost').textContent = `Original contract cost: ${L.formatPhp(f.scope.reduce((t, r) => t + (L.parseAmount(r.amount) || 0), 0))}`;
     d.querySelector('#pj-end').textContent = end ? `Completion date: ${L.displayDate(end)}` : '';
     if (!el.completed) return;
@@ -1141,7 +1153,7 @@ const fileLink = (refText, label) => (L.storagePathOf(refText)
   ? `<a class="file" data-file="${esc(refText)}" target="_blank" rel="noopener">${icon(L.isPdf(refText) ? 'picture_as_pdf' : 'attach_file', 'sm')}${esc(label)}</a>`
   : `<span class="file gone">${icon('attach_file', 'sm')}${esc(label)} not uploaded yet</span>`);
 /** ProjectSection: the project screen's five sections. */
-const SECTIONS = [['summary', 'Summary', 'dashboard'], ['progress', 'Progress', 'trending_up'], ['actual', 'Actual<span class="tab-long"> Accomplishment</span>', 'assignment'], // the long half shows where the row has room (style.css)
+const SECTIONS = [['summary', 'Summary', 'dashboard'], ['progress', 'Progress', 'trending_up'], ['chart', '<span class="tab-long">Bar chart</span><span class="tab-short">Chart</span>', 'stacked_line_chart'], ['actual', 'Actual<span class="tab-long"> Accomplishment</span>', 'assignment'], // the long half shows where the row has room (style.css)
   ['payments', 'Payments', 'payments'], ['documents', 'Documents', 'folder_open']];
 /** SectionChips: the views inside Progress (Lots only for housing) and Documents. */
 const CHIPS = {
@@ -1170,12 +1182,13 @@ function drawProject(page) {
   const of = type => (type === 'audit_logs' ? page.audits || [] : records.filter(r => r.type === type));
   const documents = of('pending_documents');
   const project = L.withSchedule(stored, documents, today());
-  const payments = L.byBillingDate(of('project_payments'));
+  // A community facility's advance payment is not work billed: it stays out of every billed total and balance.
+  const allPayments = L.byBillingDate(of('project_payments')), payments = allPayments.filter(p => !L.isAdvance(p)), advances = allPayments.filter(L.isAdvance);
   // The phone lists weekly reports newest added first.
   const weekly = of('weekly_reports').sort((a, b) => (b.createdAtTimestamp || 0) - (a.createdAtTimestamp || 0));
   const cost = L.currentCost(project, documents);
   const billed = L.billedTotal(payments);
-  const c = { page, project, records, of, documents, payments, weekly, cost, billed, now: today() };
+  const c = { page, project, records, of, documents, payments, advances, weekly, cost, billed, now: today() };
   if (page.section === 'print') {
     const drawn = drawPrint(c);
     settle();
@@ -1200,12 +1213,14 @@ function drawProject(page) {
     : (page.section === 'documents' && chips.find(x => counts[x])) || chips[0]);
   // The opening chip stays put once shown, so a count clearing on a redraw does not switch the view.
   if (chips) { page.chips[page.section] = chip; drawSide(); } // the view just settled, marked in the sidebar
-  const body ={ progress: progressBody, actual: actualBody, payments: paymentsBody, documents: documentsBody }[page.section] || summaryBody;
+  const body ={ progress: progressBody, chart: chartBody, actual: actualBody, payments: paymentsBody, documents: documentsBody }[page.section] || summaryBody;
   const focused = document.activeElement?.dataset?.chip;
   // The heading, back link or tab that had focus stays focused through a live redraw.
   const onHead = document.activeElement?.matches?.('main h1') ? 'h1' : document.activeElement?.matches?.('main .back') ? '.back' : document.activeElement?.matches?.('nav.tabs a') ? `nav.tabs a[href="${CSS.escape(document.activeElement.getAttribute('href'))}"]` : null;
   // The New abstract quantity being typed in, when a record arrives mid-typing: it keeps the cursor after the redraw.
   const typing = document.activeElement?.dataset?.next ? document.activeElement : null;
+  // The same for the Bar chart sheet's box or button (data-bc).
+  const charting = document.activeElement?.dataset?.bc ? document.activeElement : null;
   // A lot on the plan that had focus: the plan, drawn again once its picture loads, takes it back (bindLots).
   if (document.activeElement?.closest?.('#lot-stage') && page.lots) page.lots.refocus = true;
   // The full header (town, large figures) is the Summary's; the other tabs get a slim one, so their work starts higher.
@@ -1248,8 +1263,17 @@ function drawProject(page) {
   keepInView(main.querySelector('.chips.scroll-row'));
   land();
   const month = document.getElementById('month');
-  if (month) month.onchange = () => { page.month = month.value; drawProject(page); };
+  if (month) month.onchange = async () => {
+    // What is typed on another month's inspection report goes when this month's is typed into; ask first.
+    if (page.mir && page.mir.month !== month.value) {
+      if (inspectionChanged(c, page.mir) && !await ask('Discard your changes to the inspection report?', DISCARD)) { month.value = page.mir.month; return; }
+      page.mir = null;
+    }
+    page.month = month.value; drawProject(page);
+  };
+  if (main.querySelector('.mir')) bindInspection(c);
   main.querySelectorAll('[data-wx]').forEach(el => { el[el.tagName === 'SELECT' ? 'onchange' : 'onclick'] = () => { page.wx[el.dataset.wx] = el.value; drawProject(page); }; });
+  bindUnworkable(c);
   if (document.getElementById('site-photo')) showPhoto(project.latestUpdatePhotoUrl, document.getElementById('site-photo'));
   if (document.getElementById('lot-results')) bindLots(c);
   else if (page.lots) page.lots.refocus = false; // no plan drawn: a flag left by an unfinished one must not steal focus later
@@ -1269,12 +1293,12 @@ function drawProject(page) {
     document.getElementById('monthly-items').innerHTML = items;
   };
   if (typing) { const again = main.querySelector(`[data-next="${typing.dataset.next}"]`); again?.focus(); again?.setSelectionRange(typing.selectionStart, typing.selectionEnd); }
+  if (charting) { const again = main.querySelector(`[data-bc="${CSS.escape(charting.dataset.bc)}"]`); again?.focus(); if (again?.type === 'text') again.setSelectionRange(charting.selectionStart, charting.selectionEnd); }
   // The critical-issue alert opens Issues filtered to the ones past their target date.
   main.querySelectorAll('[data-issues]').forEach(a => { a.onclick = () => { page.issues = { query: '', filter: a.dataset.issues }; }; });
   const projectEdit = document.getElementById('project-edit');
   if (projectEdit) projectEdit.onclick = () => projectForm(c);
-  const chartEdit = document.getElementById('chart-edit');
-  if (chartEdit) chartEdit.onclick = () => barChartForm(c);
+  if (document.getElementById('bc-page')) bindChart(c);
   main.querySelectorAll('details[data-fold]').forEach(f => { f.ontoggle = () => { page.folds = { ...page.folds, [f.id]: f.open }; }; });
   const moreAlerts = document.getElementById('more-alerts');
   if (moreAlerts) moreAlerts.ontoggle = () => { page.moreAlerts = moreAlerts.open; };
@@ -1286,12 +1310,14 @@ function drawProject(page) {
   if (projectDrive) projectDrive.onclick = () => driveForm(c);
   const weeklyAdd = document.getElementById('weekly-add');
   if (weeklyAdd) weeklyAdd.onclick = () => weeklyForm(c);
+  // Details shows the row under its report, and the page remembers it across a redraw.
+  main.querySelectorAll('[data-rep-details]').forEach(b => { b.onclick = () => { const row = b.closest('tr').nextElementSibling; row.hidden = !row.hidden; b.setAttribute('aria-expanded', !row.hidden); page.openWeekly = { ...page.openWeekly, [b.dataset.repDetails]: !row.hidden }; }; });
   main.querySelectorAll('[data-edit-weekly]').forEach(b => { b.onclick = () => { const r = c.weekly.find(x => x.uuid === b.dataset.editWeekly); if (r) weeklyForm(c, r); }; });
   const billingAdd = document.getElementById('billing-add');
   if (billingAdd) billingAdd.onclick = () => billingForm(c);
   main.querySelectorAll('[data-bill-request]').forEach(b => { b.onclick = () => { const r = c.of('developer_requests').find(x => x.uuid === b.dataset.billRequest); if (r) billingForm(c, null, r); }; });
   // The saved billing, not the card's net one: an edit starts from what is stored.
-  main.querySelectorAll('[data-edit-billing]').forEach(b => { b.onclick = () => { const p = payments.find(x => x.uuid === b.dataset.editBilling); if (p) billingForm(c, p); }; });
+  main.querySelectorAll('[data-edit-billing]').forEach(b => { b.onclick = () => { const p = allPayments.find(x => x.uuid === b.dataset.editBilling); if (p) billingForm(c, p); }; });
   const letterAdd = document.getElementById('letter-add');
   if (letterAdd) letterAdd.onclick = () => editLetter(c, null);
   const requestAdd = document.getElementById('request-add');
@@ -1304,8 +1330,6 @@ function drawProject(page) {
   main.querySelectorAll('[data-edit-photos]').forEach(b => { b.onclick = () => { const r = c.weekly.find(x => x.uuid === b.dataset.editPhotos); if (r) editPhotos(c, r); }; });
   main.querySelectorAll('[data-edit-letter]').forEach(b => { b.onclick = () => { const l = c.of('contractor_letters').find(x => x.uuid === b.dataset.editLetter); if (l) editLetter(c, l); }; });
   main.querySelectorAll('[data-edit-request]').forEach(b => { b.onclick = () => { const r = c.of('developer_requests').find(x => x.uuid === b.dataset.editRequest); if (r) editRequest(c, r); }; });
-  const editWx = main.querySelector('[data-edit-weather]');
-  if (editWx) editWx.onclick = () => { const r = c.weekly.find(x => x.uuid === editWx.dataset.editWeather); if (r) editWeather(c, r); };
   if (document.getElementById('audit-results')) bindAudit(c);
   loadFiles(main);
   loadMissingPhotos(c);
@@ -1361,7 +1385,7 @@ function summaryBody({ page, project, records, of, documents, payments, weekly, 
       ${housing ? kv('Land area', project.landArea) + kv('No. of units', project.numberOfUnits) : ''}
     </div>
     ${(() => { const items = L.scopeItems(project.scopeOfWork); return items.length ? fold(page, 'fold-scope', `Scope of works (${items.length})`, items.map((x, i) => `
-      <div class="scope"><b>${i + 1}. ${esc(x.name)}</b>${kv('Amount', x.amount > 0 ? L.formatPhp(x.amount) : '-')}${kv('Weight', `${x.weightPct.toFixed(2)}%`)}</div>`).join('')) : ''; })()}
+      <div class="scope"><b>${i + 1}. ${esc(x.name)}</b><span class="num" title="Amount">${x.amount > 0 ? L.formatPhp(x.amount) : '-'}</span><span class="num" title="Weight">${x.weightPct.toFixed(2)}%</span></div>`).join('')) : ''; })()}
     ${L.canAssign(s.claims) ? `<button class="text-btn foot-btn" id="project-drive">${icon('cloud_upload', 'sm')}Copy files to Google Drive</button>` : ''}`,
     '', `${L.canAssign(s.claims) ? `<button class="text-btn" id="project-assign">${icon('person', 'sm')}Assign</button>` : ''}
       ${L.canEdit(project, s.user.uid, s.claims) ? `<button class="text-btn" id="project-edit">${icon('edit', 'sm')}Edit</button>` : ''}
@@ -1383,7 +1407,7 @@ function summaryBody({ page, project, records, of, documents, payments, weekly, 
     ${kv('Contract duration', `${project.contractDurationDays ?? 0} days`)}
     ${kv('Revised duration', revisedDays == null ? '-' : `${revisedDays} days`)}
     <div class="kv"><span>Days left</span><b><span class="badge ${daysLeft.startsWith('Overdue') ? 'lv-behind' : finished ? 'lv-ok' : 'lv-neutral'}">${esc(daysLeft)}</span></b></div>
-    ${orders.length ? fold(page, 'fold-orders', `Time extensions &amp; suspensions (${orders.length})`, orders.map(d => `<div class="log"><b>${esc(L.orderLabel(d.documentName))}${orderBadge(d)}</b>${d.remarks ? `<span>${esc(L.remarksText(d.remarks))}</span>` : ''}</div>`).join(''))
+    ${orders.length ? fold(page, 'fold-orders', `Time extensions &amp; suspensions (${orders.length})`, orders.map(d => `<div class="log"><b>${esc(L.orderLabel(d.documentName))}${orderBadge(d)}</b>${d.remarks ? `<span>${esc(L.remarksText(L.inEffect(d, documents)))}</span>` : ''}</div>`).join(''))
       : `<p class="none-note">${icon('info', 'sm')}No time extension or suspension orders.</p>`}`);
   const costCard = section('Contract cost', 'payments', `<div class="money">
     <div><span>${icon('work', 'sm')}Original cost</span><b>${esc(L.formatPhp(L.originalCost(project)))}</b></div>
@@ -1434,145 +1458,9 @@ function summaryBody({ page, project, records, of, documents, payments, weekly, 
 const curveTable = version => table(['Month', { text: 'Monthly', num: true }, { text: 'Cumulative', num: true }], L.chartMonths(version).map(m =>
   `<tr><td>${m.no}</td><td class="num">${m.monthlyPct.toFixed(2)}%</td><td class="num">${m.cumulativePct.toFixed(2)}%</td></tr>`).join(''));
 
-/**
- * BarChartDialog: the approved bar chart, per Scope of Works item the bar(s) from month and cell to month and cell. A
- * revised chart is added with the date it takes effect; the earlier ones stay. Save writes the project's barChartJson,
- * one revision up, with the app's "Bar Chart" audit entry.
- * Import from Excel fills the selected chart's items and bars from the contractor's workbook (chart-excel.js), as the app does.
- */
-function barChartForm(c) {
-  const { project, documents } = c;
-  const drafts = L.chartDrafts(project);
-  if (!drafts) { tell('Set the start date first', 'The bar chart counts its days from the project\'s start date.'); return; }
-  let selected = drafts.length - 1, notes = [], sheets = []; // what the last import said; the chart sheets of a workbook with several
-  const initial = L.chartJson(drafts);
-  const d = document.createElement('dialog');
-  d.className = 'help edit-form wk-form';
-  d.innerHTML = `<form novalidate>
-    <h2>Approved bar chart</h2>
-    <div class="chips" role="group" aria-label="Chart" data-tabs></div>
-    <p class="muted small">Import the contractor's Excel file, or enter each item's bar as drawn: From month and cell, To month and cell. A month is 30 days;
-      its cells are 5, 10, 15, 20, 25 and 30, counted from the start date. The chart must total the contract amount. The target % then follows this chart every day.</p>
-    <label class="field" data-import>Import from Excel (.xlsx)<input type="file" data-file accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
-    <ul class="bc-errors" data-notes aria-live="polite"></ul>
-    <div data-sheets></div>
-    <ul class="bc-errors" data-errors aria-live="polite"></ul>
-    <div class="bc-body" data-body></div>
-    <div class="form-foot"><p class="error" role="alert"></p>
-    <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn">Save</button></div></div>
-  </form>`;
-  const form = d.querySelector('form'), tabs = d.querySelector('[data-tabs]'), body = d.querySelector('[data-body]'), errs = d.querySelector('[data-errors]');
-  const err = d.querySelector('p.error'), save = d.querySelector('.actions .btn');
-  const total = items => items.reduce((t, x) => t + x.amount, 0);
-  const tabName = i => drafts[i].label.trim() || `Chart ${i + 1}`;
-  const cells = cur => ['', 5, 10, 15, 20, 25, 30].map(n => `<option${String(n) === cur ? ' selected' : ''}>${n}</option>`).join('');
-  const barRow = (b, key, many) => `<div class="wk-row" data-bar="${key}">
-    <label class="field n">From month<input data-k="sm" inputmode="numeric" value="${esc(b.sm)}"></label>
-    <label class="field n">Cell<select data-k="sc">${cells(b.sc)}</select></label>
-    <label class="field n">To month<input data-k="em" inputmode="numeric" value="${esc(b.em)}"></label>
-    <label class="field n">Cell<select data-k="ec">${cells(b.ec)}</select></label>
-    ${many ? `<button type="button" class="icon-btn" data-drop-bar aria-label="Remove this bar">${icon('close', 'sm')}</button>` : ''}</div>`;
-  // What typing changes: the errors, each item's line, the S-curve and the tab's name. The boxes are left alone, so the cursor stays.
-  const drawNumbers = () => {
-    const errors = L.chartErrors(drafts, project, documents);
-    errs.innerHTML = errors.map(e => `<li>${esc(e)}</li>`).join('');
-    save.disabled = errors.length > 0;
-    const v = drafts[selected];
-    if (!v) return;
-    const made = L.draftVersion(v), total = v.items.reduce((t, x) => t + x.amount, 0);
-    body.querySelectorAll('[data-item]').forEach((el, i) => {
-      const days = made.items[i].bars.reduce((n, [a, b]) => n + b - a + 1, 0);
-      el.querySelector('[data-sum]').textContent = `${L.formatPhp(v.items[i].amount)} · ${(total > 0 ? v.items[i].amount / total * 100 : 0).toFixed(3)}% · ${days} c.d.`;
-    });
-    body.querySelector('[data-curve]').innerHTML = curveTable(made);
-    tabs.querySelector(`[data-tab="${selected}"]`).textContent = tabName(selected);
-  };
-  const draw = () => {
-    tabs.innerHTML = drafts.map((_, i) => `<button type="button" data-tab="${i}" aria-pressed="${i === selected}">${esc(tabName(i))}</button>`).join('')
-      + `<button type="button" data-add-chart>${icon('add_circle', 'sm')}${drafts.length ? 'Revised chart' : 'Add the chart'}</button>`;
-    const v = drafts[selected];
-    d.querySelector('[data-import]').hidden = !v;
-    // What was read is a plain note; what went wrong, or a bar that is not its Duration, is in the errors' red.
-    d.querySelector('[data-notes]').innerHTML = notes.map(n => `<li${n.startsWith('Read ') ? ' class="muted"' : ''}>${esc(n)}</li>`).join('');
-    d.querySelector('[data-sheets]').innerHTML = !sheets.length ? '' : `<fieldset class="bc-item"><legend>Which sheet?</legend>
-      ${sheets.map((sh, i) => `<button type="button" class="text-btn" data-sheet="${i}">${esc(`${sh.name} · ${sh.items.length} items · ${L.formatPhp(total(sh.items))}`
-        + (L.chartTotalMatches(selected, total(sh.items), project, documents) ? ' · matches the contract' : ''))}</button>`).join('')}
-      <button type="button" class="text-btn" data-sheet="-1">Cancel</button></fieldset>`;
-    body.innerHTML = !v ? '<p class="muted">No bar chart. Saving removes it, and the target % is typed in each weekly report again.</p>' : `
-      <label class="field">Name<input data-label value="${esc(v.label)}"></label>
-      ${selected === 0 ? `<p class="wk-total">Takes effect: start date · ${esc(L.displayDate(project.dateStarted))}</p>`
-        : `<label class="field">Takes effect on<input type="date" data-effective value="${esc(v.effective)}"></label>
-          <p class="muted small">Draw the revised chart from the start date, with suspended months left empty, as approved.</p>`}
-      ${v.items.map((item, i) => `<fieldset class="bc-item" data-item="${i}"><legend>${esc(item.name)}</legend>
-        <p class="muted small" data-sum></p>
-        ${item.bars.map((b, j) => barRow(b, `${i}:${j}`, item.bars.length > 1)).join('')}
-        <button type="button" class="text-btn wk-add" data-add-bar>${icon('add_circle', 'sm')}Another bar</button></fieldset>`).join('')}
-      <p class="sub">S-curve</p><div data-curve></div>
-      <button type="button" class="text-btn danger" data-drop-chart>${icon('delete', 'sm')}${drafts.length === 1 ? 'Remove the bar chart' : 'Delete this chart'}</button>`;
-    drawNumbers();
-  };
-  body.oninput = e => {
-    const v = drafts[selected], t = e.target;
-    if (t.matches('[data-label]')) v.label = t.value;
-    else if (t.matches('[data-effective]')) v.effective = t.value;
-    else if (t.dataset.k) { const [i, j] = t.closest('[data-bar]').dataset.bar.split(':'); v.items[i].bars[j][t.dataset.k] = t.value; }
-    drawNumbers();
-  };
-  const useSheet = sheet => { drafts[selected].items = L.draftItems(sheet.items); notes = L.importNotes(sheet); sheets = []; };
-  form.onchange = async e => {
-    const input = e.target, file = input.matches('[data-file]') && input.files[0], v = drafts[selected];
-    if (!file) return;
-    let found = null;
-    try { if (file.size <= 20 * 1024 * 1024) found = await readChartWorkbook(await file.arrayBuffer()); } catch { /* not a workbook: the note below says so */ }
-    input.value = ''; // so the same file, saved again, can be picked again
-    if (drafts[selected] !== v) return; // another chart was opened meanwhile
-    sheets = [];
-    if (!found) notes = ['That file could not be read. Pick the bar chart saved as an Excel workbook (.xlsx).'];
-    else if (!found.length) notes = ['No sheet in that file has the ITEM NO. / DESCRIPTION / Amount header with a Month 1 row.'];
-    else if (found.length === 1) useSheet(found[0]);
-    else { notes = []; sheets = found; }
-    draw();
-  };
-  form.onclick = e => {
-    const on = sel => e.target.closest(sel), tab = on('[data-tab]'), drop = on('[data-drop-bar]'), sheet = on('[data-sheet]'), was = drafts[selected];
-    if (tab) selected = +tab.dataset.tab;
-    else if (sheet) { if (sheets[sheet.dataset.sheet]) useSheet(sheets[sheet.dataset.sheet]); else sheets = []; }
-    else if (on('[data-add-chart]')) { drafts.push(drafts.length ? L.revisedDraft(drafts) : L.chartDrafts({ ...project, barChartJson: '' })[0]); selected = drafts.length - 1; }
-    else if (on('[data-add-bar]')) drafts[selected].items[on('[data-item]').dataset.item].bars.push(L.emptyBar());
-    else if (drop) { const [i, j] = drop.closest('[data-bar]').dataset.bar.split(':'); drafts[selected].items[i].bars.splice(j, 1); }
-    // The first chart left always runs from the start date.
-    else if (on('[data-drop-chart]')) { drafts.splice(selected, 1); selected = Math.max(selected - 1, 0); if (drafts[0]) drafts[0].effective = project.dateStarted; }
-    else return;
-    if (drafts[selected] !== was) { notes = []; sheets = []; } // the notes are about the chart that was open
-    draw();
-  };
-  draw();
-  const done = () => { d.close(); d.remove(); };
-  const close = async () => (L.chartJson(drafts) === initial || await ask('Discard your changes to the bar chart?', DISCARD)) && done();
-  d.querySelector('[data-cancel]').onclick = close;
-  d.addEventListener('cancel', e => { e.preventDefault(); close(); });
-  form.onsubmit = async e => {
-    e.preventDefault();
-    if (L.chartErrors(drafts, project, documents).length) return;
-    const json = L.chartJson(drafts);
-    if (json === initial) { done(); return; }
-    if (!navigator.onLine) { err.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
-    save.disabled = true; err.textContent = '';
-    try {
-      await addRecords(c, [[ids => L.auditRecord({ ...ids, user: s.profile.name || s.user.email, ...L.chartAudit(json) }), []]], { barChartJson: json });
-      done(); savedNote();
-    } catch (x) {
-      err.textContent = L.errorText(x, 'This account cannot change this project\'s bar chart.', 'Could not save. Try again.');
-      save.disabled = false;
-    }
-  };
-  document.body.append(named(d));
-  d.showModal();
-}
-
-/** BarChartCard: the chart in force, today's planned % and its S-curve by month; Edit for those who manage the chart. */
+/** BarChartCard: the chart in force, today's planned % and its S-curve by month; Edit, for those who manage the chart, opens the Bar chart page. */
 function barChartCard(project, documents, now, curveOpen) {
-  const edit = L.canEditChart(project, s.user.uid, s.claims) ? `<button class="text-btn" id="chart-edit">${icon('edit', 'sm')}Edit</button>` : '';
+  const edit = L.canEditChart(project, s.user.uid, s.claims) ? `<a class="text-btn" href="#/p/${esc(project.projectUuid)}/chart">${icon('edit', 'sm')}Edit</a>` : '';
   const plan = L.planOn(project, documents, now);
   if (!plan) return section('Approved bar chart', 'stacked_line_chart', emptyLine('No bar chart yet. The target % is typed in each weekly report.'), '', edit);
   const { version, day } = plan, last = L.chartLastDay(version), [month, cell] = L.cellOf(Math.min(Math.max(day, 1), last));
@@ -1582,7 +1470,8 @@ function barChartCard(project, documents, now, curveOpen) {
     ${kv('Planned as of today', `${plan.plannedPct.toFixed(2)}%${day >= 1 && day <= last ? ` · Month ${month}, cell ${cell}` : ''}`)}
     ${kv('Chart length', `${last} calendar days`)}
     ${plan.versions.filter(v => v !== version).map(v => kv('Also on file', inForce(v))).join('')}
-    <details class="curve" id="chart-curve"${curveOpen ? ' open' : ''}><summary>${icon('expand_more', 'sm')}S-curve · ${plural(L.chartMonths(version).length, 'month')}</summary>${curveTable(version)}</details>`, '', edit);
+    <details class="curve" id="chart-curve"${curveOpen ? ' open' : ''}><summary>${icon('expand_more', 'sm')}S-curve · ${plural(L.chartMonths(version).length, 'month')}</summary>${curveTable(version)}</details>`, '',
+    `<a class="text-btn" href="#/p/${esc(project.projectUuid)}/print/chart-${plan.versions.indexOf(version)}">${icon('print', 'sm')}Print</a>${edit}`);
 }
 
 /** ConstructionCard: saleable lots by progress band in the lot map's colours; nothing without saleable lots. */
@@ -1605,6 +1494,427 @@ function billingStatusCard(summary, payments, units) {
     ${word === 'lot' ? '' : `<p class="muted small">Counted against the profile's ${plural(units, 'unit')}, not the ${plural(summary.saleable, 'saleable lot')} drawn.</p>`}`);
 }
 
+/* ---------- Bar chart (the Approved bar chart as a sheet: items down, a cell a day across) ---------- */
+
+const MONTH_CELLS = 30; // a month is 30 day cells, with a line and a label every five
+const WORK_GREEN = '#92D050'; // the print sheet's green
+const chartTabName = (st, i) => st.drafts[i].label.trim() || `Chart ${i + 1}`;
+const dayColor = (f, colors) => (f == null ? '' : f === 'work' ? WORK_GREEN : colors[f].color);
+const swatch = color => `<i class="bc-sw" style="background:${color}"></i>`;
+const colorName = x => x.name.trim() || 'New colour';
+/**
+ * A row's days as one strip, as BarChartCard draws them on the phone: a run of days alike is one stop of a gradient
+ * (the cell lines are drawn over it, style.css), so a long chart is a few dozen cells, not one a day.
+ */
+function dayStrip(fills, colors) {
+  const at = x => `${(x / fills.length * 100).toFixed(4)}%`, stops = [];
+  for (let a = 0, b; a < fills.length; a = b) {
+    for (b = a + 1; b < fills.length && fills[b] === fills[a];) b++;
+    stops.push(`${fills[a] == null ? 'transparent' : dayColor(fills[a], colors)} ${at(a)} ${at(b)}`);
+  }
+  return `linear-gradient(to right,${stops.join(',') || 'transparent 0 0'})`;
+}
+const dayCells = (fills, colors) => `<td class="bc-days" colspan="${fills.length}" style="--fill:${esc(dayStrip(fills, colors))}"></td>`;
+const chartAmount = n => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** The page's drafts (page.chart): the saved charts, or what this browser kept of an unsaved edit of them; null without a start date. */
+function chartState(c) {
+  const base = c.project.barChartJson || '', st = c.page.chart;
+  // The saved chart arriving again (this page's save, or another screen's) is drawn from, unless an edit is open.
+  if (st) { const changed = st.seen !== base; st.seen = base; if (!changed || L.chartJson(st.drafts) !== st.initial) return st; }
+  const saved = L.chartDrafts(c.project);
+  if (!saved) return (c.page.chart = null);
+  const drafts = (L.canEditChart(c.project, s.user.uid, s.claims) && L.keptChart(kept(c, 'chart-draft'), base)) || saved;
+  return (c.page.chart = { seen: base, initial: L.chartJson(saved), count: L.chartVersions(base).length, drafts, selected: Math.min(st?.selected ?? Infinity, drafts.length - 1), notes: [], sheets: [], open: {}, months: 0, tool: 'work', push: true, colNote: '', undo: [], help: false, zoom: st?.zoom ?? 1 });
+}
+
+function chartBody(c) {
+  const st = chartState(c), can = L.canEditChart(c.project, s.user.uid, s.claims);
+  const none = !st ? 'Set the project\'s start date first: the bar chart counts its days from it.' : !can && !st.count ? 'No bar chart yet. The target % is typed in each weekly report.' : '';
+  return section('Approved bar chart', 'stacked_line_chart', none ? emptyLine(none) : `<div id="bc-page">${chartPage(c, st, can)}</div>`);
+}
+
+/**
+ * What a click on the sheet paints: Work (the plain bar), one of the chart's own colours, or Erase. The colour picked
+ * is named, recoloured, said to be days of work or of none, or removed on the line under the row.
+ */
+function chartPalette(st, v) {
+  const tool = (value, body) => `<button type="button" class="bc-tool" data-bc="tool:${value}" data-tool="${value}" aria-pressed="${st.tool === value}">${body}</button>`;
+  const picked = v.colors[st.tool];
+  return `<div class="bc-tools"><b>Paint with</b><div class="chips" role="group" aria-label="Paint with">${tool('work', `${swatch(WORK_GREEN)}Work`)}
+      ${v.colors.map((x, k) => tool(k, `${swatch(x.color)}<span>${esc(colorName(x))}</span>`)).join('')}${tool('erase', `${icon('close', 'sm')}Erase`)}
+      ${tool('column', `${icon('add_circle', 'sm')}Add column`)}${tool('uncolumn', `${icon('delete', 'sm')}Remove column`)}
+      <button type="button" data-bc="undo" data-undo${st.undo.length ? '' : ' disabled'}>${icon('history', 'sm')}Undo</button></div>
+      <div class="bc-more"><button type="button" class="text-btn" data-bc="add-color" data-add-color>${icon('add_circle', 'sm')}Add colour</button>
+        <label class="check"><input type="checkbox" data-bc="push" data-push${st.push ? ' checked' : ''}>Days with no work move the later work</label>
+        <span class="small" data-col-note aria-live="polite">${esc(st.colNote)}</span></div></div>
+    ${picked ? `<div class="bc-fields"><label class="field">Name of this colour<input data-bc="cname" data-cname placeholder="e.g. Suspension No. 1" value="${esc(picked.name)}"></label>
+      <label class="field">Colour<input type="color" data-bc="ccolor" data-ccolor value="${esc(picked.color)}"></label>
+      <label class="check"><input type="checkbox" data-bc="cwork" data-cwork${picked.work ? ' checked' : ''}>Work is done on these days</label>
+      <button type="button" class="text-btn danger" data-drop-color>${icon('delete', 'sm')}Remove this colour</button></div>` : ''}`;
+}
+
+/** Under the sheet: what the green and each of the chart's colours stand for. Nothing without a colour. */
+const chartLegend = v => (v.colors.length ? `<span>${swatch(WORK_GREEN)}Work</span>${v.colors.map(x => `<span>${swatch(x.color)}${esc(colorName(x))}${x.work ? '' : ' (no work)'}</span>`).join('')}` : '');
+
+/** Under the sheet, for anyone: the sheet smaller or larger, back to 100%, or the whole chart across the screen (Fit). */
+const chartZoom = st => `<div class="chips bc-zoom" role="group" aria-label="Zoom"><button type="button" data-bc="zoom:out" data-zoom="out" aria-label="Zoom out" title="Zoom out">−</button>
+  <button type="button" data-bc="zoom:1" data-zoom="1" data-zoom-at title="Back to 100%">${Math.round(st.zoom * 100)}%</button>
+  <button type="button" data-bc="zoom:in" data-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>
+  <button type="button" data-bc="zoom:fit" data-zoom="fit" title="The whole chart across the screen">Fit</button></div>`;
+
+/** The page under its heading: a tab per chart, Import, Print and Save, the open chart's name and date, what to paint with, and its sheet. */
+function chartPage(c, st, can) {
+  const { project } = c, v = st.drafts[st.selected], revised = st.selected > 0;
+  // A first chart not saved yet still holds the Scope of Works items until an import or an edit changes them.
+  const scope = L.draftItems(L.scopeItems(project.scopeOfWork));
+  const fromScope = can && v && !st.count && !revised && scope.length > 0 && scope.length === v.items.length && scope.every((x, k) => x.name === v.items[k].name && x.amount === v.items[k].amount);
+  const total = items => items.reduce((t, x) => t + x.amount, 0);
+  const legend = '<p class="bc-legend" data-legend></p>', sum = '<p class="bc-total" data-total aria-live="polite"></p>';
+  return `<div class="bc-tools"><div class="chips" role="group" aria-label="Chart">${st.drafts.map((_, i) => `<button type="button" data-tab="${i}" aria-pressed="${i === st.selected}">${esc(chartTabName(st, i))}</button>`).join('')}
+      ${can ? `<button type="button" data-add-chart>${icon('add_circle', 'sm')}${st.drafts.length ? 'Revised chart' : 'Add the chart'}</button>` : ''}</div>
+      ${can ? `<button type="button" class="text-btn" data-bc="help" data-help aria-expanded="${st.help}">${icon('info', 'sm')}How to use</button>` : ''}
+      ${can && v ? `<button type="button" class="text-btn" data-import>${icon('upload_file', 'sm')}Import Excel</button><input type="file" data-file hidden accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">` : ''}
+      <a class="text-btn" data-print href="#/p/${esc(project.projectUuid)}/print/chart-${st.selected}">${icon('print', 'sm')}Print</a>
+      ${can ? `<button type="button" class="btn" data-save>${icon('check_circle', 'sm')}Save</button><button type="button" class="text-btn danger" data-discard>${icon('delete', 'sm')}Discard changes</button>` : ''}</div>
+    ${can ? `<p class="muted small" data-help-text${st.help ? '' : ' hidden'}>A cell is a day, and a month is 30 days from the start date. Pick what to paint with, then click a day or drag across an item's row; click a day
+      again to clear it. Add a colour for each reason the chart was revised and name it yourself. For a suspension, pick a colour with no work and drag the suspended days on the
+      Whole project row: every item's work after them moves later by as many days, and the months are added. On one item's row it moves that item only.
+      Clicking those days again takes them out and moves the work back. To put an empty column in, pick Add column and click the day where it goes: on the Whole project row
+      every item gets an empty day there, on an item's row that item only, and the later work moves a day. Click once for each column you need. Remove column takes a day out
+      the same way, where nothing works on it. Undo takes back the last column added or removed, the last days painted or the last month added, one at a time.
+      Point at a day to see where the project is planned to be by the end of it. Under the sheet, − and + make it smaller or larger and Fit shows the whole chart across the screen. An item's cost is spread over its days of work, so the percentages and the
+      cash flow under the sheet follow at once. To type a bar's days, press the item's days. What you change is kept in this browser until you save or discard it.</p>` : ''}
+    <ul class="bc-errors" data-notes aria-live="polite">${st.notes.map(n => `<li${n.startsWith('Read ') ? ' class="muted"' : ''}>${esc(n)}</li>`).join('')}</ul>
+    ${st.sheets.length ? `<div class="bc-tools" role="group" aria-label="Which sheet?"><b>Which sheet?</b>${st.sheets.map((sh, i) => `<button type="button" class="text-btn" data-pick="${i}">${esc(`${sh.name} · ${sh.items.length} items · ${L.formatPhp(total(sh.items))}`
+      + (L.chartTotalMatches(st.selected, total(sh.items), project, c.documents) ? ' · matches the contract' : ''))}</button>`).join('')}<button type="button" class="text-btn" data-pick="-1">Cancel</button></div>` : ''}
+    <ul class="bc-errors" data-errors aria-live="polite"></ul>
+    <p class="error" role="alert" data-failed></p>
+    ${!v ? '<p class="muted">No bar chart. Saving removes it, and the target % is typed in each weekly report again.</p>'
+      : !can ? `<p class="wk-total">${esc(`${v.label} · from ${L.displayDate(v.effective)}`)}</p><div class="scroll" data-sheet>${chartSheet(c, st, can)}</div>${legend}<div class="bc-tools">${sum}${chartZoom(st)}</div>` : `
+      <div class="bc-fields"><label class="field">Name<input data-bc="label" data-label value="${esc(v.label)}"></label>
+        ${revised ? `<label class="field">Takes effect on<input type="date" data-bc="effective" data-effective value="${esc(v.effective)}"></label>`
+          : `<p class="wk-total">Takes effect: start date · ${esc(L.displayDate(project.dateStarted))}</p>`}
+        ${revised ? `<p class="muted small">Draw the revised chart from the start date, as approved. Where the approved revision changes the money, change an item's cost, or add and
+          remove items: with a Variation Order the chart must total the revised contract.</p>`
+          : '<p class="muted small">' + (fromScope ? '<b data-from-scope>These items are from the Scope of Works. Import Excel replaces them with the items in the file; the Scope of Works on the Summary stays as it is.</b> ' : '') + 'The original chart totals the original contract. For a suspension, a time extension or a Variation Order, add a Revised chart and change that one.</p>'}</div>
+      <div class="bc-palette" data-palette>${chartPalette(st, v)}</div>
+      <div class="scroll" data-sheet>${chartSheet(c, st, can)}</div>${legend}
+      <div class="bc-tools">${sum}${chartZoom(st)}${revised ? `<button type="button" class="text-btn" data-bc="add-item" data-add-item>${icon('add_circle', 'sm')}Add item</button>` : ''}
+        <button type="button" class="text-btn" data-bc="add-month" data-add-month>${icon('add_circle', 'sm')}Add month</button>
+        <button type="button" class="text-btn danger" data-drop-chart>${icon('delete', 'sm')}${st.drafts.length === 1 ? 'Remove the bar chart' : 'Delete this chart'}</button></div>`}`;
+}
+
+/** Under the items: the chart's total, then each month's and the cumulative accomplishment (%) and cash flow, which follow the bars and the costs. */
+function chartFoot(v, months) {
+  const total = v.items.reduce((t, x) => t + x.amount, 0), curve = L.chartMonths(L.draftVersion(v));
+  const line = (label, of) => `<tr><th scope="row" class="bc-name">${label}</th><td colspan="3"></td>${Array.from({ length: months }, (_, m) => `<td class="num m" colspan="${MONTH_CELLS}">${curve[m] ? of(curve[m]) : ''}</td>`).join('')}</tr>`;
+  return `<tr><th scope="row" class="bc-name">Total</th><td class="num">${esc(L.formatPhp(total))}</td><td class="num">${total > 0 ? '100.000' : ''}</td><td></td><td class="m" colspan="${months * MONTH_CELLS}"></td></tr>
+    ${line('Monthly %', m => m.monthlyPct.toFixed(2))}${line('Cumulative %', m => m.cumulativePct.toFixed(2))}
+    ${line('Monthly cash flow (₱)', m => chartAmount(m.monthlyPct / 100 * total))}${line('Cumulative cash flow (₱)', m => chartAmount(m.cumulativePct / 100 * total))}`;
+}
+
+/**
+ * The open chart as the contractor's sheet: Description, Cost, % and Days, then each month's 30 day cells, a day of
+ * work green and a coloured day in its colour. Editors get the days as a button that opens the item's bars as From
+ * and To month and day, and on a revised chart the name and cost as boxes.
+ */
+function chartSheet(c, st, can) {
+  const v = st.drafts[st.selected], revised = st.selected > 0, months = L.sheetMonths(v, c.project.contractDurationDays, st.months), cells = months * MONTH_CELLS;
+  const made = L.draftVersion(v), total = v.items.reduce((t, x) => t + x.amount, 0);
+  const edge = k => (k % MONTH_CELLS ? (k % 5 ? '' : ' f') : ' m'); // where a month, or five days, start
+  // The headings are dates: day 1 is the start date, so a month is headed by its 30 days and every fifth day by the date it falls on.
+  const date = day => L.chartDayDate(c.project.dateStarted, day), short = day => L.displayDate(date(day)).replace(/, \d{4}$/, ''), dated = date(1) != null;
+  const barRow = (b, i, j, many) => `<div class="wk-row" data-bar="${j}">${[['sm', 'From month'], ['sd', 'Day'], ['em', 'To month'], ['ed', 'Day']].map(([k, label]) =>
+    `<label class="field n">${label}<input data-bc="bar:${i}:${j}:${k}" data-k="${k}" inputmode="numeric" value="${esc(b[k])}"></label>`).join('')}
+    ${many ? `<button type="button" class="icon-btn" data-drop-bar aria-label="Remove this bar">${icon('close', 'sm')}</button>` : ''}</div>`;
+  // A suspension of every item is drawn on this row; it shows the days of no work that an item has.
+  const whole = can ? `<tr data-all><th scope="row" class="bc-name">Whole project<small>Every item: suspend or add a column here</small></th><td></td><td></td><td></td>
+      ${dayCells(L.suspendedFills(made, v.colors, cells), v.colors)}</tr>` : '';
+  const row = (item, i) => {
+    const days = made.items[i].bars.reduce((n, [a, b]) => n + b - a + 1, 0), name = made.items[i].name || 'New item';
+    return `<tr data-item="${i}"><th scope="row" class="bc-name">${can && revised ? `<span class="bc-edit"><input data-bc="name:${i}" data-name placeholder="Item name" aria-label="Item name" value="${esc(item.name)}">
+        <button type="button" class="icon-btn" data-drop-item aria-label="Remove ${esc(name)}">${icon('delete', 'sm')}</button></span>` : esc(item.name)}</th>
+      <td class="num">${can && revised ? `<input data-bc="amount:${i}" data-amount inputmode="decimal" placeholder="0.00" aria-label="Cost of ${esc(name)}" value="${item.amount || ''}">` : esc(L.formatPhp(item.amount))}</td>
+      <td class="num" data-pct>${(total > 0 ? item.amount / total * 100 : 0).toFixed(3)}</td>
+      <td class="num">${can ? `<button type="button" class="text-btn" data-bc="days:${i}" data-days aria-expanded="${Boolean(st.open[i])}" title="Type the bars to the day" aria-label="${days} days of ${esc(name)}: type the bars to the day">${days}</button>` : days}</td>
+      ${dayCells(L.dayFills(made.items[i], v.colors, cells), v.colors)}</tr>
+      ${can && st.open[i] ? `<tr class="bc-exact" data-item="${i}"><td colspan="${4 + cells}"><div class="bc-exact-in"><b>${esc(name)}</b>${item.bars.map((b, j) => barRow(b, i, j, item.bars.length > 1)).join('')}
+        <button type="button" class="text-btn" data-bc="add-bar:${i}" data-add-bar>${icon('add_circle', 'sm')}Another bar</button></div></td></tr>` : ''}`;
+  };
+  return `<table class="grid-table bc-grid${can ? ' can' : ''}" data-months="${months}" style="--months:${months}">
+    <thead><tr><th rowspan="2" class="bc-name">Description</th><th rowspan="2" class="num">Cost (₱)</th><th rowspan="2" class="num">%</th><th rowspan="2" class="num">Days</th>
+      ${Array.from({ length: months }, (_, m) => `<th class="m" colspan="${MONTH_CELLS}">Month ${m + 1}${dated ? ` · ${short(m * MONTH_CELLS + 1)} – ${L.displayDate(date((m + 1) * MONTH_CELLS))}` : ''}</th>`).join('')}</tr>
+      <tr>${Array.from({ length: cells / 5 }, (_, k) => `<th class="bc-day${edge(k * 5)}" colspan="5">${dated ? short((k + 1) * 5) : (k % 6 + 1) * 5}</th>`).join('')}</tr></thead>
+    <tbody>${whole}${v.items.map(row).join('')}</tbody>
+    <tbody class="bc-scroll" data-scroll-row hidden><tr><td colspan="${4 + cells}"><div class="bc-scrollbar" data-scrollbar><div></div></div></td></tr></tbody><tfoot>${chartFoot(v, months)}</tfoot></table>`;
+}
+
+/**
+ * The page's controls. Typing and painting change the drafts and redraw only the figures, so the boxes keep the
+ * cursor; a tab, an import or a row added redraws the page. Save writes `barChartJson` in the phone's shape with the
+ * app's "Bar Chart" audit entry, as the phone's form does; until then the drafts are kept in this browser.
+ */
+function bindChart(c) {
+  const { project, documents, page } = c, st = page.chart, el = document.getElementById('bc-page');
+  const can = L.canEditChart(project, s.user.uid, s.claims), open = () => st.drafts[st.selected];
+  // `bars`, while a drag paints, redraws only the days: the figures follow when the button is let go (onmouseup), as
+  // writing them lays out the whole sheet again.
+  const numbers = bars => {
+    const v = open();
+    if (!bars) {
+      const errors = can ? L.chartErrors(st.drafts, project, documents) : [], dirty = L.chartJson(st.drafts) !== st.initial;
+      el.querySelector('[data-errors]').innerHTML = errors.map(e => `<li>${esc(e)}</li>`).join('');
+      el.querySelector('[data-print]').hidden = dirty || st.selected >= st.count; // the print page draws the saved chart
+      if (v) {
+        const note = L.chartTotalNote(st.selected, v.items.reduce((t, x) => t + x.amount, 0), project, documents), line = el.querySelector('[data-total]');
+        line.textContent = v.items.length ? note.text : '';
+        line.classList.toggle('warn', !note.ok);
+        el.querySelector('[data-legend]').innerHTML = chartLegend(v);
+      }
+      if (!can) { scrollbar(); return; }
+      el.querySelector('[data-save]').disabled = errors.length > 0 || !dirty;
+      el.querySelector('[data-discard]').hidden = !dirty;
+      keep(c, 'chart-draft', dirty ? L.chartKept(project.barChartJson || '', st.drafts) : null);
+    }
+    if (!v) return;
+    const table = el.querySelector('.bc-grid'), months = L.sheetMonths(v, project.contractDurationDays, st.months);
+    if (Number(table.dataset.months) !== months) { sheet(); return; } // a bar typed past the last month drawn, or taken back
+    const made = L.draftVersion(v), total = v.items.reduce((t, x) => t + x.amount, 0), hues = v.colors.map(x => x.color).join();
+    // Text is written only where it changed: any write in the sheet makes the browser lay out its thousands of cells again.
+    const put = (node, text) => { if (node.textContent !== String(text)) node.textContent = text; };
+    const days = (tr, fills) => {
+      const drawn = `${fills.join()}|${hues}`;
+      if (tr.dataset.drawn === drawn) return;
+      tr.dataset.drawn = drawn;
+      tr.children[4].style.setProperty('--fill', dayStrip(fills, v.colors));
+    };
+    table.querySelectorAll('tbody tr[data-item]:not(.bc-exact)').forEach((tr, i) => {
+      if (!bars) {
+        put(tr.querySelector('[data-pct]'), (total > 0 ? v.items[i].amount / total * 100 : 0).toFixed(3));
+        put(tr.querySelector('[data-days]'), made.items[i].bars.reduce((n, [a, b]) => n + b - a + 1, 0));
+      }
+      // A row whose days did not change is left alone.
+      days(tr, L.dayFills(made.items[i], v.colors, months * MONTH_CELLS));
+    });
+    const whole = table.querySelector('tr[data-all]');
+    if (whole) days(whole, L.suspendedFills(made, v.colors, months * MONTH_CELLS));
+    if (bars) return;
+    const foot = chartFoot(v, months);
+    if (table.tFoot.drawn !== foot) table.tFoot.innerHTML = table.tFoot.drawn = foot;
+    put(el.querySelector(`[data-tab="${st.selected}"]`), chartTabName(st, st.selected));
+    el.querySelector('[data-undo]').disabled = !st.undo.length;
+    v.colors.forEach((x, k) => { const b = el.querySelector(`[data-tool="${k}"]`); b.firstElementChild.style.background = x.color; put(b.lastElementChild, colorName(x)); });
+    scrollbar();
+  };
+  // The sheet's scroll bar, above the figures under the items (style.css hides the box's own): shown only when the
+  // sheet is wider than the box, and as long as the sheet is wide.
+  const scrollbar = () => {
+    const box = el.querySelector('[data-sheet]'), row = box?.querySelector('[data-scroll-row]');
+    if (!row) return;
+    row.hidden = box.scrollWidth <= box.clientWidth;
+    if (row.hidden) return;
+    const bar = row.querySelector('[data-scrollbar]');
+    bar.firstElementChild.style.width = `${box.scrollWidth - box.clientWidth + bar.clientWidth}px`; // the same distance to scroll
+    bar.scrollLeft = box.scrollLeft;
+  };
+  // Moving either one moves the other (scroll does not bubble, so it is caught on the way down).
+  el.addEventListener('scroll', e => {
+    const box = el.querySelector('[data-sheet]'), bar = box?.querySelector('[data-scrollbar]');
+    if (e.target === box && bar) bar.scrollLeft = box.scrollLeft;
+    else if (e.target === bar) box.scrollLeft = bar.scrollLeft;
+  }, true);
+  // Drawn again, the box or button that had focus keeps it (they are named by data-bc).
+  const again = draw => {
+    const a = document.activeElement, key = el.contains(a) && a.dataset.bc, at = key && a.type === 'text' ? [a.selectionStart, a.selectionEnd] : null;
+    draw();
+    const b = key && el.querySelector(`[data-bc="${CSS.escape(key)}"]`);
+    if (b) { b.focus(); if (at) b.setSelectionRange(...at); }
+    numbers();
+  };
+  const sheet = () => again(() => { el.querySelector('[data-sheet]').innerHTML = chartSheet(c, st, can); });
+  const palette = () => again(() => { el.querySelector('[data-palette]').innerHTML = chartPalette(st, open()); });
+  const redraw = focus => { again(() => { el.innerHTML = chartPage(c, st, can); }); if (focus) el.querySelector(focus)?.focus(); };
+  const leave = () => { st.notes = []; st.sheets = []; st.open = {}; st.months = 0; st.tool = 'work'; st.colNote = ''; st.undo = []; }; // they are about the chart that was open
+  numbers();
+
+  // The sheet's zoom, 5% to 200%, kept while the page is open. Fit measures the sheet at 100% and rounds down, so nothing is left to scroll.
+  const zoomTo = z => { st.zoom = Math.min(2, Math.max(0.05, Math.round(z * 1000) / 1000)); el.style.setProperty('--bc-zoom', st.zoom); const at = el.querySelector('[data-zoom-at]'); if (at) at.textContent = `${Math.round(st.zoom * 100)}%`; scrollbar(); };
+  const fitZoom = () => { el.style.setProperty('--bc-zoom', 1); const box = el.querySelector('[data-sheet]'); return Math.min(1, Math.floor(box.clientWidth / box.firstElementChild.getBoundingClientRect().width * 1000) / 1000); };
+  zoomTo(st.zoom);
+  document.fonts.ready.then(() => { if (el.isConnected) scrollbar(); }); // the sheet widens a little when its font arrives
+
+  // The day pointed at, read from where the pointer is on its row's strip: the row (`i`, an item or 'all'), the day
+  // (`k`, from 0) and its box on the screen (`at`). It is read before a drag paints, so a move lays the sheet out once.
+  const dayAt = e => {
+    const td = e.target.closest?.('.bc-days');
+    if (!td) return null;
+    const r = td.getBoundingClientRect(), w = r.width / td.colSpan, k = Math.min(td.colSpan - 1, Math.max(0, Math.floor((e.clientX - r.left) / w)));
+    return { td, i: td.parentElement.dataset.item ?? 'all', k, at: { left: r.left + k * w, top: r.top, width: w, height: r.height } };
+  };
+  // Each move of the pointer: the day pointed at when it is another one than before (null off the days), else undefined.
+  let pointed = null, last = null; // last: where the pointer is, for repoint
+  const moved = e => { last = [e.clientX, e.clientY]; const hit = dayAt(e), key = hit && `${hit.i}:${hit.k}`; if (key === pointed) return undefined; pointed = key; return hit; };
+  // Pointing at a day shows where the project is planned to be by the end of it: the cumulative %, to the day; where
+  // the chart can be painted, the day is outlined too.
+  const tipAt = hit => {
+    const v = open(), made = (cls, show) => { let x = el.querySelector(`.${cls}`); if (!x && show) { x = el.appendChild(document.createElement('div')); x.className = cls; } if (x) x.hidden = !show; return x; };
+    const tip = made('bc-tip', Boolean(hit && v)), mark = made('bc-at', Boolean(hit && v && can));
+    if (!hit || !v) return;
+    const day = hit.k + 1, date = L.chartDayDate(project.dateStarted, day), { at } = hit;
+    tip.textContent = `${date ? `${L.displayDate(date)} · ` : ''}Month ${Math.ceil(day / MONTH_CELLS)}, day ${(day - 1) % MONTH_CELLS + 1} · Project at ${L.chartPctOn(L.draftVersion(v), day).toFixed(2)}%`;
+    // Over the day, but kept inside the window at the chart's two ends (it is centred on `left`). Boxes are read in
+    // screen pixels, and a zoomed page (big screens, .zoomable) multiplies what is set, so it is set divided by the zoom.
+    const z = el.currentCSSZoom || 1, px = n => `${n / z}px`;
+    const half = tip.getBoundingClientRect().width / 2, room = document.documentElement.clientWidth;
+    tip.style.left = px(Math.max(half + 4, Math.min(room - half - 4, at.left + at.width / 2)));
+    tip.style.top = px(at.top);
+    if (mark) Object.assign(mark.style, { left: px(at.left), top: px(at.top), width: px(at.width), height: px(at.height) });
+  };
+  const untip = () => { pointed = last = null; tipAt(null); };
+  // A scroll or zoom moves the days under a pointer that stays still, and no mousemove says so: the outline and tip
+  // are put on the day now under it. Bound on the document, as the page scrolls too; it lets go once the sheet is gone.
+  const repoint = () => {
+    const target = last && document.elementFromPoint(...last), hit = target && el.contains(target) ? dayAt({ target, clientX: last[0] }) : null;
+    pointed = hit && `${hit.i}:${hit.k}`;
+    tipAt(hit);
+  };
+  const onScroll = () => { if (!el.isConnected) document.removeEventListener('scroll', onScroll, true); else if (last) repoint(); };
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  el.onmousemove = e => { const hit = moved(e); if (hit !== undefined) tipAt(hit); };
+  el.onmouseleave = untip;
+
+  el.onclick = async e => {
+    const on = sel => e.target.closest(sel), tab = on('[data-tab]'), v = open(), i = on('[data-item]')?.dataset.item;
+    if (tab) { st.selected = Number(tab.dataset.tab); leave(); redraw(`[data-tab="${st.selected}"]`); return; }
+    const zoom = on('[data-zoom]')?.dataset.zoom;
+    if (zoom) { zoomTo(zoom === 'fit' ? fitZoom() : zoom === '1' ? 1 : st.zoom + (zoom === 'in' ? 0.1 : -0.1)); if (last) repoint(); return; }
+    if (!can) return;
+    // Undo holds the items and the months asked for as they were before each press on the sheet (a column, or days painted) and each Add month. Any other change to
+    // the chart empties it, here and where a box is typed in, so it never takes back more than those presses.
+    if (on('[data-pick], [data-drop-color], [data-add-item], [data-drop-item], [data-add-bar], [data-drop-bar]')) st.undo = [];
+    if (on('[data-undo]')) { const was = st.undo.pop(); if (was) { v.items = was.items; st.months = was.months; el.querySelector('[data-col-note]').textContent = st.colNote = 'Took back the last change on the sheet.'; sheet(); } }
+    else if (on('[data-help]')) { st.help = !st.help; on('[data-help]').setAttribute('aria-expanded', st.help); el.querySelector('[data-help-text]').hidden = !st.help; }
+    else if (on('[data-import]')) el.querySelector('[data-file]').click();
+    else if (on('[data-save]')) save();
+    else if (on('[data-discard]')) { if (await ask('Discard your changes to the bar chart?', DISCARD)) { keep(c, 'chart-draft', null); page.chart = null; if (page === s.page) drawProject(page); } }
+    else if (on('[data-pick]')) { const sh = st.sheets[on('[data-pick]').dataset.pick]; st.sheets = []; if (sh) { v.items = L.draftItems(sh.items); if (sh.colors) { v.colors = L.chartColors(sh); st.tool = 'work'; } st.notes = L.importNotes(sh); st.open = {}; } redraw('[data-import]'); }
+    else if (on('[data-add-chart]')) { st.drafts.push(st.drafts.length ? L.revisedDraft(st.drafts) : L.chartDrafts({ ...project, barChartJson: '' })[0]); st.selected = st.drafts.length - 1; leave(); redraw(`[data-tab="${st.selected}"]`); }
+    // The first chart left always runs from the start date.
+    else if (on('[data-drop-chart]')) { st.drafts.splice(st.selected, 1); st.selected = Math.max(st.selected - 1, 0); if (st.drafts[0]) st.drafts[0].effective = project.dateStarted; leave(); redraw(st.drafts.length ? `[data-tab="${st.selected}"]` : '[data-add-chart]'); }
+    else if (on('[data-tool]')) { const t = on('[data-tool]').dataset.tool; st.tool = /^\d+$/.test(t) ? Number(t) : t; palette(); }
+    else if (on('[data-add-color]')) { v.colors.push(L.newColor(v.colors)); st.tool = v.colors.length - 1; palette(); el.querySelector('[data-cname]').focus(); }
+    else if (on('[data-drop-color]')) { st.drafts[st.selected] = L.dropColor(v, st.tool); st.tool = 'work'; palette(); el.querySelector('[data-tool="work"]').focus(); }
+    else if (on('[data-add-month]')) { undoable(v.items); st.months = L.sheetMonths(v, project.contractDurationDays, st.months) + 1; sheet(); }
+    else if (on('[data-add-item]')) { v.items.push(L.emptyItem()); sheet(); el.querySelector(`[data-bc="name:${v.items.length - 1}"]`).focus(); }
+    else if (on('[data-drop-item]')) { v.items.splice(i, 1); st.open = {}; sheet(); el.querySelector('[data-add-item]').focus(); }
+    else if (on('[data-days]')) { st.open[i] = !st.open[i]; sheet(); }
+    else if (on('[data-add-bar]')) { v.items[i].bars.push(L.emptyBar()); sheet(); el.querySelector(`[data-bc="bar:${i}:${v.items[i].bars.length - 1}:sm"]`).focus(); }
+    else if (on('[data-drop-bar]')) { v.items[i].bars.splice(on('[data-bar]').dataset.bar, 1); sheet(); el.querySelector(`[data-bc="days:${i}"]`).focus(); }
+  };
+  if (!can) return;
+
+  el.oninput = e => {
+    const v = open(), t = e.target, i = t.closest('[data-item]')?.dataset.item;
+    if (t.matches('[data-label]')) v.label = t.value;
+    else if (t.matches('[data-effective]')) v.effective = t.value;
+    else if (t.matches('[data-name]')) v.items[i].name = t.value;
+    // A cost that does not read counts as nothing, which the item's % and the contract total then show.
+    else if (t.matches('[data-amount]')) v.items[i].amount = L.parseAmount(t.value) ?? 0;
+    else if (t.matches('[data-cname]')) v.colors[st.tool].name = t.value;
+    else if (t.matches('[data-ccolor]')) v.colors[st.tool].color = t.value;
+    else if (t.matches('[data-cwork]')) st.drafts[st.selected] = L.colorWork(v, st.tool, t.checked);
+    else if (t.matches('[data-push]')) { st.push = t.checked; return; }
+    else if (t.dataset.k) v.items[i].bars[t.closest('[data-bar]').dataset.bar][t.dataset.k] = t.value;
+    else return;
+    st.undo = []; // Undo is for presses on the sheet only (see onclick)
+    if (t.matches('[data-cwork]') && Object.values(st.open).some(Boolean)) sheet(); else numbers(); // the bars typed to the day changed with it
+  };
+
+  // Painting: the day pressed takes what is picked above the sheet, or is cleared if it already had it, and so do the
+  // days of that item dragged across, from the day pressed to the one the pointer is over. Each move of the pointer
+  // paints again from the items as they were when the button went down, so dragging back gives the days back.
+  // mousedown, not click: a touch sends it only for a tap, so scrolling the sheet with a finger paints nothing.
+  let paint = null;
+  const paintAt = hit => {
+    const v = open();
+    if (!hit || (paint && paint.i !== hit.i)) return;
+    const { i } = hit, day = hit.k + 1;
+    if (!paint) {
+      const made = L.draftVersion(v), had = (i === 'all' ? L.suspendedFills(made, v.colors, day) : L.dayFills(made.items[i], v.colors, day))[day - 1];
+      const idle = k => v.colors[k]?.work === false, erase = st.tool === 'erase' || had === st.tool;
+      // Days of no work are put in, or taken out, with the later work moved (where that is ticked); the Whole project row does nothing else.
+      const move = (st.push || i === 'all') && idle(erase ? had : st.tool);
+      if (i === 'all' && !move) return;
+      paint = { i, from: day, items: v.items, tool: erase ? 'erase' : st.tool, move };
+    }
+    const a = Math.min(paint.from, day), b = Math.max(paint.from, day), { tool, move } = paint;
+    const one = item => (!move ? L.paintDays(item, a, b, tool, v.colors) : tool === 'erase' ? L.removeDays(item, a, b) ?? L.paintDays(item, a, b, tool, v.colors) : L.insertDays(item, a, b, tool));
+    v.items = i === 'all' ? L.suspendDays(paint.items, a, b, tool) : paint.items.map((item, j) => (j === Number(i) ? one(item) : item));
+    if (i === 'all' ? Object.values(st.open).some(Boolean) : st.open[i]) sheet(); else numbers(true);
+  };
+  // Add column and Remove column: a press is one day, put in empty where there is still work from there on (the later work a
+  // day later), or taken out where nothing works on it. On the Whole project row that is every item; on an item's row, that
+  // item only. One at a time, so the columns are counted by hand.
+  const undoable = items => { st.undo = [...st.undo.slice(-49), { items, months: st.months }]; el.querySelector('[data-undo]').disabled = false; };
+  const columnAt = hit => {
+    const v = open(), day = hit.k + 1, was = v.items, at = `month ${Math.ceil(day / MONTH_CELLS)} day ${(day - 1) % MONTH_CELLS + 1}`;
+    const i = hit.td.parentElement.dataset.item, who = i == null ? 'every item' : was[i].name || 'this item';
+    const mine = (_, j) => i == null || j === Number(i), each = tool => was.map((x, j) => (mine(x, j) ? L.suspendDays([x], day, day, tool)[0] : x));
+    if (st.tool === 'column') {
+      v.items = each(null);
+      st.colNote = v.items.some((x, j) => x !== was[j]) ? `Added an empty column to ${who} at ${at}: the later work moved a day.` : `No work on or after ${at} there, so nothing moved.`;
+    } else if (was.filter(mine).some(x => L.removeDays(x, day, day) === null)) st.colNote = `There is work on ${at} there, so that column stays.`;
+    else { v.items = each('erase'); st.colNote = `Removed the column from ${who} at ${at}: the later work moved back a day.`; }
+    el.querySelector('[data-col-note]').textContent = st.colNote;
+    if (v.items.some((x, j) => x !== was[j])) undoable(was);
+    sheet();
+  };
+  el.onmousedown = e => {
+    paint = null;
+    const hit = e.button === 0 && dayAt(e);
+    if (!hit) return;
+    e.preventDefault();
+    if (st.tool === 'column' || st.tool === 'uncolumn') columnAt(hit); else { paintAt(hit); if (paint) undoable(paint.items); }
+  };
+  el.onmousemove = e => { const hit = moved(e); if (hit === undefined) return; if (paint && e.buttons === 1) paintAt(hit); tipAt(hit); };
+  el.onmouseup = () => { if (paint) numbers(); paint = null; };
+  el.onmouseleave = () => { if (paint) numbers(); paint = null; untip(); };
+
+  el.onchange = async e => {
+    const input = e.target, file = input.matches('[data-file]') && input.files[0], v = open();
+    if (!file) return;
+    let found = null;
+    try { if (file.size <= 20 * 1024 * 1024) found = await readChartWorkbook(await file.arrayBuffer()); } catch { /* not a workbook: the note below says so */ }
+    input.value = ''; // so the same file, saved again, can be picked again
+    if (page.chart !== st || open() !== v || !el.isConnected) return; // another chart was opened, or the page drawn again, meanwhile
+    st.sheets = [];
+    if (!found) st.notes = ['That file could not be read. Pick the bar chart saved as an Excel workbook (.xlsx).'];
+    else if (!found.length) st.notes = ['No sheet in that file has the ITEMS / DESCRIPTION / COST header with a 1st Month row.'];
+    else if (found.length === 1) { v.items = L.draftItems(found[0].items); if (found[0].colors) { v.colors = L.chartColors(found[0]); st.tool = 'work'; } st.notes = L.importNotes(found[0]); st.open = {}; st.undo = []; }
+    else { st.notes = []; st.sheets = found; }
+    redraw('[data-import]');
+  };
+
+  const save = async () => {
+    const failed = el.querySelector('[data-failed]'), button = el.querySelector('[data-save]');
+    if (L.chartErrors(st.drafts, project, documents).length) return;
+    const json = L.chartJson(st.drafts);
+    if (!navigator.onLine) { failed.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
+    button.disabled = true; failed.textContent = '';
+    try {
+      await addRecords(c, [[ids => L.auditRecord({ ...ids, user: s.profile.name || s.user.email, ...L.chartAudit(json) }), []]], { barChartJson: json });
+      Object.assign(st, { initial: json, count: st.drafts.length });
+      keep(c, 'chart-draft', null);
+      savedNote();
+      if (page === s.page && page.section === 'chart') drawProject(page);
+    } catch (x) {
+      failed.textContent = L.errorText(x, 'This account cannot change this project\'s bar chart.', 'Could not save. Try again.');
+      button.disabled = false;
+    }
+  };
+}
+
 /* ---------- Progress (WeeklyReportsTab, MonthlyReportsTab, PhotoGalleryTab) ---------- */
 
 function progressBody(c, chip) {
@@ -1616,7 +1926,9 @@ function progressBody(c, chip) {
   const editable = L.canEdit(c.project, s.user.uid, s.claims);
   const add = editable ? `<button class="btn weekly-add" id="weekly-add">${icon('add_circle', 'sm')}New weekly report</button>` : '';
   if (!c.weekly.length) return `${add}<div class="card empty">${icon('event_note')}<p>No weekly engineer reports submitted yet</p></div>`;
-  return `${add}<h2 class="list-title">NHA weekly project engineer's report</h2><div class="stack">${c.weekly.map(r => reportCard(r, c.weekly, c.page.id, editable)).join('')}</div>`;
+  return `<section class="card section weekly-list"><div class="list-head">${add}<h2 class="list-title">NHA weekly project engineer's report</h2></div>
+    ${table(['Reporting week', 'Submitted by', { text: 'Day', num: 1 }, { text: 'Days left', num: 1 }, { text: 'Target %', num: 1 }, { text: 'Actual %', num: 1 }, { text: 'Variance %', num: 1 }, { text: 'From previous', num: 1 }, { text: 'Photos', num: 1 }, ''],
+      c.weekly.map(r => reportRows(r, c.weekly, c.page.id, editable, c.page.openWeekly?.[r.uuid], L.isCommunityFacility(c.project.projectType))).join(''))}</section>`;
 }
 
 const table = (head, rows, foot = '') => `<div class="scroll"><table class="grid-table"><thead><tr>${head.map(h => `<th${h.num ? ' class="num"' : ''}>${esc(h.text ?? h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
@@ -1626,25 +1938,21 @@ const equipmentLevel = status => (/^operational$/i.test(status.trim()) ? 'ok' : 
 /** varianceColor as a text colour class; small slips stay grey. */
 const noteLevel = v => { const lv = L.varianceLevel(Math.round(v * 100) / 100); return lv === 'neutral' ? 'muted' : lv; };
 
-/** WeeklyReportCard: week, who and when, actual against target; the report's five tables and photos under "Report details". */
-function reportCard(r, all, pid, editable = false) {
+/** WeeklyReportCard as a table row: week, who and when, actual against target; the report's five tables and photos in the row under it, shown by Details. */
+function reportRows(r, all, pid, editable = false, open = false, facility = false) {
   const target = Number(r.targetAccomplishmentPct) || 0, actual = Number(r.actualAccomplishmentPct) || 0;
   const prev = L.previousReport(all, r);
-  const acc = L.accomplishmentOf(r.accomplishmentItemsJson);
+  const acc = L.accomplishmentOf(r.accomplishmentItemsJson, facility);
   const activities = L.activitiesOf(r.activitiesJson), manpower = L.manpowerOf(r.manpowerJson), equipment = L.equipmentOf(r.equipmentJson), issues = L.issuesOf(r.issuesJson);
   const photos = L.attachmentList(r.attachedPhotoUrlsJson);
   const vCell = (v, tag = 'td') => `<${tag} class="num n-${noteLevel(v)}">${signedPct(v)}</${tag}>`;
   const crew = manpower.reduce((t, m) => t + m.count, 0);
-  return `<article class="card report">
-    <div class="rep-head">
-      <div><h3>${esc(r.reportingWeek)}</h3><p class="muted">${esc(r.submittedByStaff || '-')} · Day ${esc(r.daysElapsed ?? 0)}, ${esc(r.remainingDays ?? 0)} days left</p></div>
-      <div class="rep-actions">${editable ? `<button class="text-btn" data-edit-weekly="${esc(r.uuid)}">${icon('edit', 'sm')}Edit</button>` : ''}
-        <a class="text-btn" href="#/p/${esc(pid)}/print/${esc(r.uuid)}">${icon('print', 'sm')}Print</a></div>
-    </div>
-    <p class="rep-figures"><span class="badge lv-${L.varianceLevel(Math.round((actual - target) * 100) / 100)}">Actual ${pct(actual)}</span>
-      <span class="muted">Filed against ${pct(target)}${prev ? ` · ${signedPct(actual - (Number(prev.actualAccomplishmentPct) || 0))} from previous report` : ''}</span></p>
-    <details>
-      <summary>${icon('expand_more', 'sm')}Report details${photos.length ? ` · ${plural(photos.length, 'photo')}` : ''}</summary>
+  return `<tr class="rep-row"><td><b>${esc(r.reportingWeek)}</b></td><td>${esc(r.submittedByStaff || '-')}</td><td class="num">${esc(r.daysElapsed ?? 0)}</td><td class="num">${esc(r.remainingDays ?? 0)}</td>
+      <td class="num">${pct(target)}</td><td class="num"><b>${pct(actual)}</b></td>${vCell(actual - target)}<td class="num">${prev ? signedPct(actual - (Number(prev.actualAccomplishmentPct) || 0)) : '-'}</td><td class="num">${photos.length}</td>
+      <td><div class="rep-actions"><button class="text-btn" data-rep-details="${esc(r.uuid)}" aria-expanded="${!!open}">${icon('expand_more', 'sm')}Details</button>
+        ${editable ? `<button class="text-btn" data-edit-weekly="${esc(r.uuid)}">${icon('edit', 'sm')}Edit</button>` : ''}
+        <a class="text-btn" href="#/p/${esc(pid)}/print/${esc(r.uuid)}">${icon('print', 'sm')}Print</a></div></td></tr>
+    <tr class="rep-detail"${open ? '' : ' hidden'}><td colspan="10">
       <div class="rep-body">
         <h4>1. Weekly accomplishment status</h4>
         ${table(['Item', { text: 'Target', num: 1 }, { text: 'Actual', num: 1 }, { text: 'Variance', num: 1 }],
@@ -1666,8 +1974,7 @@ function reportCard(r, all, pid, editable = false) {
         ${photos.length ? photoGrid(photos, L.photoDetails(r.photoDetailsJson)) : ''}
         ${editable ? photosButton(r, photos.length) : ''}
       </div>
-    </details>
-  </article>`;
+    </td></tr>`;
 }
 
 /** Opens editPhotos for a weekly report. */
@@ -1685,7 +1992,8 @@ function photoGrid(refs, details) {
 }
 
 /** MonthlyReportSingleTableCard: the month's weekly figures; the month stands at its last week. */
-function monthlyView({ page, weekly, of, now }) {
+function monthlyView(c) {
+  const { page, weekly, of, now } = c;
   const months = L.reportMonths(weekly, of('monthly_reports'), now);
   const month = months.includes(page.month) ? page.month : months[0];
   const rows = L.monthReports(weekly, month);
@@ -1697,15 +2005,136 @@ function monthlyView({ page, weekly, of, now }) {
     <div class="month-head">
       <label class="field">Month <select id="month">${months.map(m => `<option${m === month ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
       ${key ? `<a class="text-btn" href="#/p/${esc(page.id)}/print/${key}">${icon('print', 'sm')}Print</a>` : ''}
+      <h2>Monthly accomplishment report – ${esc(month)}</h2>
+      <span class="badge lv-${level}">${v >= 0 ? `Ahead (${signedPct(v)})` : `Slippage (${signedPct(v)})`}</span>
     </div>
-    <h2>Monthly accomplishment report – ${esc(month)}</h2>
-    <p><span class="badge lv-${level}">${v >= 0 ? `Ahead (${signedPct(v)})` : `Slippage (${signedPct(v)})`}</span></p>
     ${rows.length ? table(['Reporting week', { text: 'Target %', num: 1 }, { text: 'Actual %', num: 1 }, { text: 'Variance %', num: 1 }],
       rows.map(r => { const rv = (Number(r.actualAccomplishmentPct) || 0) - (Number(r.targetAccomplishmentPct) || 0);
         return `<tr><td>${esc(r.reportingWeek)}</td><td class="num">${pct(r.targetAccomplishmentPct)}</td><td class="num">${pct(r.actualAccomplishmentPct)}</td><td class="num n-${noteLevel(rv)}"><b>${signedPct(rv)}</b></td></tr>`; }).join(''),
       `<tfoot><tr><th>As of month end</th><th class="num">${pct(t)}</th><th class="num">${pct(a)}</th><th class="num n-${noteLevel(v)}">${signedPct(v)}</th></tr></tfoot>`)
       : emptyLine(`No weekly reports found for ${month}.`)}
+  </section>${inspectionView(c, month)}`;
+}
+
+/**
+ * MonthlyInspectionCard: Create until the month's inspection report is saved once, then what it holds with Edit and Print.
+ * Create and Edit open the form (MonthlyInspectionDialog): the planned activities, with one empty row to type in, the
+ * safety counts, and the photos to print, chosen from the month's weekly reports (none chosen to start). The open form
+ * is page.mir until saved, so a redraw from a sync keeps it.
+ */
+function inspectionView(c, month) {
+  const { page } = c;
+  const key = P.monthKey(month);
+  const can = L.canEdit(c.project, s.user.uid, s.claims);
+  const done = L.inspectionOf(savedInspection(c, month)?.inspectionJson);
+  const v = page.mir?.month === month ? page.mir : null;
+  const head = actions => `<div class="month-head"><h2>Monthly inspection report – ${esc(month)}</h2>${actions}</div>`;
+  if (!v && !done.created) {
+    return `<section class="card section month mir">${head(can ? `<button class="btn" id="mir-open">${icon('add_circle', 'sm')}Create inspection report</button>` : '')}
+      ${can ? '' : emptyLine('Not created yet.')}</section>`;
+  }
+  if (!v) {
+    const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    return `<section class="card section month mir">${head(`${can ? `<button class="text-btn" id="mir-open">${icon('edit', 'sm')}Edit</button>` : ''}
+      ${key ? `<a class="text-btn" href="#/p/${esc(page.id)}/print/mir-${key}">${icon('print', 'sm')}Print inspection report</a>` : ''}`)}
+      <p class="mir-sum">${n(done.planned.length, 'planned activity', 'planned activities')} · Accidents ${esc(done.accidents || '–')} · Lost-time ${esc(done.lostTime || '–')} · ${n(done.photos.length, 'photo', 'photos')}</p>
+    </section>`;
+  }
+  const rows = [...v.planned];
+  if (!rows.length || rows.at(-1).description || rows.at(-1).target) rows.push({ description: '', target: '' });
+  const hint = { description: 'Type an activity', target: 'Target date or remarks' };
+  const cell = (i, k, label) => `<input data-mir="${k}" data-i="${i}" value="${esc(rows[i][k])}" placeholder="${hint[k]}" aria-label="${esc(label)}">`;
+  const count = (k, label) => `<input data-mir="${k}" value="${esc(v[k])}" inputmode="numeric" aria-label="${esc(label)}">`;
+  const weeks = key ? P.inspectionWeeks(c.weekly, key).weeks : [];
+  const withPhotos = weeks.map(w => ({ w, refs: L.attachmentList(w.attachedPhotoUrlsJson).filter(x => !L.isPdf(x)), details: L.photoDetails(w.photoDetailsJson) }))
+    .filter(x => x.refs.length);
+  const pick = (w, details) => (ref, i) => {
+    const title = details[ref]?.title || '';
+    if (!L.storagePathOf(ref)) return `<li><span class="thumb gone">${icon('photo_camera')}<small>Not uploaded yet</small></span></li>`;
+    return `<li><label class="pick"><input type="checkbox" data-mir-photo value="${esc(ref)}"${v.photos.includes(ref) ? ' checked' : ''} aria-label="${esc(`${title || `Photo ${i + 1}`}, ${w.reportingWeek}`)}">`
+      + `<span class="thumb" data-file="${esc(ref)}" data-alt="">${icon('photo_camera')}</span>${title ? `<small>${esc(title)}</small>` : ''}</label></li>`;
+  };
+  return `<section class="card section month mir">${head('')}
+    <div class="scroll"><table class="grid-table mir-sheet">
+      <thead><tr><th colspan="3">Planned activities for next month</th></tr><tr><th class="no"></th><th>Description</th><th>Target date / remarks</th></tr></thead>
+      <tbody>${rows.map((r, i) => `<tr><td class="no">${i + 1}.</td><td>${cell(i, 'description', `Activity ${i + 1} description`)}</td><td>${cell(i, 'target', `Activity ${i + 1} target date or remarks`)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <div class="scroll"><table class="grid-table mir-sheet">
+      <thead><tr><th colspan="4">Safety / accident report</th></tr></thead>
+      <tbody><tr><th>No. of accidents / incidents this month</th><td class="num">${count('accidents', 'Accidents or incidents this month')}</td><th>Lost-time incidents</th><td class="num">${count('lostTime', 'Lost-time incidents')}</td></tr></tbody>
+    </table></div>
+    <h3 class="mir-photos-head">Photos to print <span class="muted" id="mir-count">· ${v.photos.length} chosen</span></h3>
+    ${withPhotos.length ? withPhotos.map(({ w, refs, details }) => `<div class="mir-week">
+      <p>${esc(w.reportingWeek)} <span class="muted" data-week-count>· ${refs.filter(r => v.photos.includes(r)).length} of ${refs.length}</span></p>
+      <ul class="photos picks">${refs.map(pick(w, details)).join('')}</ul></div>`).join('') : emptyLine("No photos in this month's weekly reports.")}
+    <div class="form-foot"><p class="error" role="alert" id="mir-error"></p><div class="actions">
+      <button class="text-btn" id="mir-cancel">Cancel</button><button class="btn" id="mir-save">Save</button></div></div>
   </section>`;
+}
+
+/** The month's monthly record, which holds its inspection report. */
+const savedInspection = (c, month) => c.of('monthly_reports').find(r => (r.reportingMonth || '').trim().toLowerCase() === month.toLowerCase());
+/** Whether the open inspection form differs from what is saved. */
+const inspectionChanged = (c, mir) => !!mir && L.inspectionJson(mir) !== L.inspectionJson(L.inspectionOf(savedInspection(c, mir.month)?.inspectionJson));
+
+/** Create/Edit open the form; each keystroke and tick goes into page.mir; Save stores it on the month's record (making it when there is none). */
+function bindInspection(c) {
+  const { page } = c;
+  const month = document.querySelector('.mir h2')?.textContent.replace(/^Monthly inspection report – /, '');
+  const sheet = main.querySelector('.mir');
+  if (!month) return;
+  const open = document.getElementById('mir-open');
+  if (open) open.onclick = () => { page.mir = { month, ...L.inspectionOf(savedInspection(c, month)?.inspectionJson) }; drawProject(page); };
+  if (!sheet.querySelector('#mir-save')) return;
+  const draft = page.mir;
+  // Ticked photos in the form's order (week order); one in two weeks counts once.
+  const ticks = () => [...new Set([...sheet.querySelectorAll('[data-mir-photo]:checked')].map(x => x.value))];
+  sheet.onchange = e => {
+    if (!e.target.matches('[data-mir-photo]')) return;
+    sheet.querySelectorAll('[data-mir-photo]').forEach(x => { if (x.value === e.target.value) x.checked = e.target.checked; });
+    draft.photos = ticks();
+    document.getElementById('mir-count').textContent = `· ${draft.photos.length} chosen`;
+    sheet.querySelectorAll('.mir-week').forEach(wk => {
+      const on = [...wk.querySelectorAll('[data-mir-photo]')].filter(x => x.checked).length;
+      wk.querySelector('[data-week-count]').textContent = `· ${on} of ${wk.querySelectorAll('li').length}`;
+    });
+  };
+  sheet.oninput = e => {
+    const k = e.target.dataset.mir;
+    if (!k) return;
+    if (k === 'accidents' || k === 'lostTime') { draft[k] = e.target.value; return; }
+    const i = Number(e.target.dataset.i);
+    draft.planned[i] ||= { description: '', target: '' };
+    draft.planned[i][k] = e.target.value;
+    // A row typed into last gets an empty one after it.
+    if (i === sheet.querySelectorAll('[data-mir="description"]').length - 1 && e.target.value.trim()) {
+      const active = { k, i, at: e.target.selectionStart };
+      drawProject(page);
+      const again = main.querySelector(`.mir [data-mir="${active.k}"][data-i="${active.i}"]`);
+      again?.focus(); again?.setSelectionRange(active.at, active.at);
+    }
+  };
+  document.getElementById('mir-cancel').onclick = async () => {
+    if (inspectionChanged(c, page.mir) && !await ask('Discard your changes to the inspection report?', DISCARD)) return;
+    page.mir = null; drawProject(page);
+  };
+  document.getElementById('mir-save').onclick = async () => {
+    const btn = document.getElementById('mir-save'), err = document.getElementById('mir-error');
+    const rec = savedInspection(c, month);
+    draft.photos = ticks(); // a tick for a photo since taken out of its weekly report goes
+    if (L.inspectionOf(rec?.inspectionJson).created && !inspectionChanged(c, draft)) { page.mir = null; drawProject(page); return; }
+    if (!navigator.onLine) { err.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
+    btn.disabled = true; err.textContent = '';
+    const json = L.inspectionJson(draft), weeks = L.monthReports(c.weekly, month);
+    try {
+      await (rec ? saveEdit(c, rec, { inspectionJson: json }, 'monthly report', L.monthlyAudit(month, weeks, true))
+        : addRecord(c, ids => L.newMonthlyRecord({ ...ids, preparedBy: s.profile.name || s.user.email }, month, weeks, '', json), L.monthlyAudit(month, weeks, false)));
+      page.mir = null; savedNote(); drawProject(page);
+    } catch (x) {
+      err.textContent = L.errorText(x, 'This account cannot edit this project.', 'Could not save. Try again.');
+      btn.disabled = false;
+    }
+  };
 }
 
 /* ---------- Lots (SubdivisionPlanTab) ---------- */
@@ -2822,13 +3251,13 @@ async function bindLots(c) {
 /* ---------- Weather (WeatherChartTab); writers edit a weekly report's 24-hour weather (AddWeeklyReportDialog) ---------- */
 
 /** WeatherChartTab: each logged day as a 24-hour clock, by weekly report (7 days) or by month. */
-function weatherView({ page, weekly, project }) {
+function weatherView({ page, weekly, ...c }) {
   // Only logs saved with a weekly report reach the cloud, which matches the phone's submittedWeatherLogs.
   const logs = weekly.flatMap(r => (Array.isArray(r._weather) ? r._weather : []));
   if (!logs.length && !weekly.length) return `<div class="card empty">${icon('sunny')}<p>No Weather Logs Recorded Yet</p><small>Field staff can submit daily 24h weather logs when submitting weekly reports.</small></div>`;
   const st = (page.wx ||= { mode: weekly.length ? 'week' : 'month', report: '', month: '' });
   // label is HTML built from the date only.
-  const clock = (log, day, label = '') => `<figure class="wx-day">${label ? `<figcaption>${label}</figcaption>` : ''}${P.weatherClock(log, day)}</figure>`;
+  const clock = (log, day, label = '', mark = false) => `<figure class="wx-day">${label ? `<figcaption>${label}</figcaption>` : ''}${P.weatherClock(log, day)}${mark ? `<span class="wx-dec">Declared, ${esc(L.UNWORKABLE_REASONS[mark].toLowerCase())}</span>` : ''}</figure>`;
   let body;
   if (st.mode === 'week') {
     const report = weekly.find(r => r.uuid === st.report) || weekly[0];
@@ -2837,7 +3266,6 @@ function weatherView({ page, weekly, project }) {
     body = !report ? emptyLine('No weekly reports submitted yet.') : `
       <label class="field">Report<select data-wx="report">${weekly.map((r, i) => `<option value="${esc(r.uuid)}"${r === report ? ' selected' : ''}>Week ${weekly.length - i}: ${esc((r.reportingWeek || '').replace(/^Week \d+: /, ''))}</option>`).join('')}</select></label>
       <h2 class="wx-title">Weekly report weather mapping <span class="muted">7 days</span></h2>
-      ${days.length && L.canEdit(project, s.user.uid, s.claims) ? `<button class="text-btn wx-edit-btn" data-edit-weather="${esc(report.uuid)}">${icon('edit', 'sm')}Edit weather</button>` : ''}
       <p class="muted small">Reporting period: ${esc(report.reportingWeek)}</p>
       ${days.length ? `<div class="wx-grid">${days.map(d => {
         const t = new Date(`${d}T00:00:00Z`), fmt = o => t.toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
@@ -2848,9 +3276,10 @@ function weatherView({ page, weekly, project }) {
     const month = months.includes(st.month) ? st.month : months[0];
     body = !month ? emptyLine('No weather logs submitted with weekly reports yet.') : `
       <label class="field">Month<select data-wx="month">${months.map(m => `<option value="${m}"${m === month ? ' selected' : ''}>${esc(P.monthName(m))}</option>`).join('')}</select></label>
+      ${unworkableBlock({ page, ...c }, month, logs)}
       <div class="wx-grid month">${Array.from({ length: L.daysInMonth(month) }, (_, i) => {
         const d = `${month}-${String(i + 1).padStart(2, '0')}`;
-        return clock(logs.find(w => (w.date || '').trim() === d), i + 1);
+        return clock(logs.find(w => (w.date || '').trim() === d), i + 1, '', st.dec.days.find(x => x.date === d)?.reason);
       }).join('')}</div>`;
   }
   const mode = (key, label, ic) => `<button data-wx="mode" value="${key}" aria-pressed="${st.mode === key}">${icon(ic, 'sm')}${label}</button>`;
@@ -2858,8 +3287,102 @@ function weatherView({ page, weekly, project }) {
     <div class="chips views" role="group" aria-label="Weather view">${mode('week', 'Weekly report range', 'date_range')}${mode('month', 'Monthly view', 'calendar_month')}</div>
     ${body}
     <p class="wx-legend">${P.WEATHER.map(([, label, hex]) => `<span><i style="background:${hex}"></i>${esc(L.shownWord(label))}</span>`).join('')}</p>
-    <p class="muted small">Inner ring 12 AM to 11 AM, outer ring 12 PM to 11 PM. A day with no log stays blank.</p>
+    <p class="muted small">Inner ring 12 AM to 11 AM, outer ring 12 PM to 11 PM. A day with no log stays blank. Weather is logged in the weekly report's form (Weekly).</p>
   </section>`;
+}
+
+/**
+ * UnworkableDaysCard: the days the contractor declared unworkable in the month (in a letter or only by telling the
+ * engineer), for rain or for heat index, with the planned work of the approved bar chart on them; a day is unworkable
+ * only when declared. Writers mark the declared days and save them (an unworkable_declarations record, one a month);
+ * the figures follow the marks before they are saved.
+ */
+function unworkableBlock(c, month, logs) {
+  const st = c.page.wx, rec = L.declarationOf(c.of('unworkable_declarations'), month);
+  const editable = L.canEdit(c.project, s.user.uid, s.claims);
+  // The marks being made stay until saved; otherwise they follow the saved declaration, live.
+  if (!st.dec || st.dec.month !== month || !st.dec.dirty) st.dec = { month, days: L.declaredDays(rec), notice: rec?.notice || '', dirty: false };
+  const dec = st.dec;
+  const m = L.unworkableMonth({ project: c.project, docs: c.documents, declaration: L.declarationFields(dec), month });
+  const name = P.monthName(month);
+  const f2 = v => (v == null ? '-' : `${(Math.round(v * 100) / 100).toFixed(2)}%`);
+  const sumRow = (label, r) => `<tr><th>${label}</th><td class="num">${r.days}</td><td class="num">${f2(r.pct)}</td><td class="num">${f2(r.time)}</td></tr>`;
+  const days = Array.from({ length: L.daysInMonth(month) }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
+  const logOf = d => logs.find(w => (w.date || '').trim() === d);
+  const on = new Set(m.declared.dates), why = d => dec.days.find(x => x.date === d)?.reason;
+  const cells = f => days.map(f).join('');
+  const weekday = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+  const planned = d => { const p = L.plannedWorkOn(c.project, c.documents, d); return p ? (Math.round(p.total * 100) / 100).toFixed(2).replace(/^0(?=\.)/, '') : ''; };
+  const short = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const mark = d => (why(d) === 'HEAT' ? 'HI' : why(d) ? '✓' : '');
+  return `<div class="ud card-in">
+    <div class="section-head">${icon('event_busy')}<h2>Unworkable days, ${esc(name)}</h2></div>
+    <p class="alert stale" id="ud-note">${esc(m.note)}</p>
+    <div class="ud-pair">
+      <div class="scroll"><table class="grid-table ud-sum">
+        <thead><tr><th></th><th class="num">Days</th><th class="num">Of planned work</th><th class="num">Of contract time</th></tr></thead>
+        <tbody>${sumRow('Declared by contractor', m.declared)}${sumRow('&nbsp;&nbsp;for rain', m.rain)}${sumRow('&nbsp;&nbsp;for heat index', m.heat)}
+          <tr><th>Workable days</th><td class="num">${m.workable}</td><td></td><td></td></tr></tbody>
+      </table></div>
+      ${m.items.length ? `<div class="scroll"><table class="grid-table ud-sum">
+        <thead><tr><th>Planned work on the declared days, by item</th><th class="num">Of the project</th></tr></thead>
+        <tbody>${m.items.map(i => `<tr><th>${esc(i.name)}</th><td class="num">${f2(i.pct)}</td></tr>`).join('')}<tr class="tot"><th>Total</th><td class="num">${f2(m.declared.pct)}</td></tr></tbody>
+      </table></div>` : ''}
+    </div>
+    <p class="muted small">A day is unworkable only when the contractor declares it.
+      ${m.declared.days && m.declared.pct == null ? 'No approved bar chart covers this month, so planned work is not shown.' : 'Its planned work is what the approved bar chart in force that day spreads over it: each item\'s amount over its bar\'s days.'}
+      ${m.duration ? `Contract time: ${m.duration} c.d.` : ''}</p>
+    ${editable ? `<div class="ud-tools">
+      <label class="field">How the contractor told you<input id="ud-notice" value="${esc(dec.notice)}" placeholder="e.g. Letter dated ${esc(short(`${month}-${String(L.daysInMonth(month)).padStart(2, '0')}`))}, or a text to the PE" autocomplete="off"></label>
+      <button class="btn" id="ud-save"${dec.dirty ? '' : ' disabled'}>Save declaration</button>
+      <span class="muted small" id="ud-failed" role="alert"></span>
+    </div>` : dec.notice ? `<p class="small"><b>How the contractor told us:</b> ${esc(dec.notice)}</p>` : ''}
+    ${editable ? '<p class="muted small">Mark each day the contractor declared unworkable, by letter or by telling you: click once for rain (✓), again for heat index (HI), again to clear. Then save.</p>' : ''}
+    <div class="scroll"><table class="grid-table ud-days">
+      <thead><tr><th></th>${cells(d => `<th>${Number(d.slice(8))}<br><span class="muted">${weekday(d)}</span></th>`)}</tr></thead>
+      <tbody>
+        <tr><th>Weather (8 AM–4 PM)</th>${cells(d => `<td>${logOf(d) ? P.dayCode(logOf(d)) : ''}</td>`)}</tr>
+        <tr class="dec"><th>Declared by contractor</th>${cells(d => (editable
+          ? `<td><button type="button" data-ud-day="${d}" aria-pressed="${on.has(d)}" aria-label="${esc(short(d))}: ${on.has(d) ? `declared for ${esc(L.UNWORKABLE_REASONS[why(d)].toLowerCase())}` : 'not declared'}">${mark(d)}</button></td>`
+          : `<td>${mark(d)}</td>`))}</tr>
+        ${L.plannedWorkOn(c.project, c.documents, days.at(-1)) ? `<tr class="pct"><th>Planned work %</th>${cells(d => `<td>${planned(d)}</td>`)}</tr>` : ''}
+      </tbody>
+    </table></div>
+    <p class="ud-key muted small"><span><b>F</b> Fair · <b>C</b> Cloudy · <b>RS</b> Rain showers · <b>R</b> Rainy · <b>S</b> Stormy</span><span>✓ Declared for rain · <b>HI</b> declared for heat index</span></p>
+  </div>`;
+}
+
+/** The Weather tab's declaration: mark a day (rain, heat index, none), say how it was told, save it (a new record the first time, else an edit). */
+function bindUnworkable(c) {
+  const st = c.page.wx, dec = st?.dec; // no wx until the Weather tab is drawn: every other screen comes through here too
+  if (!dec || !document.getElementById('ud-note')) return;
+  main.querySelectorAll('[data-ud-day]').forEach(b => { b.onclick = () => {
+    const d = b.dataset.udDay;
+    const was = dec.days.find(x => x.date === d)?.reason, next = { undefined: 'RAIN', RAIN: 'HEAT', HEAT: null }[was];
+    dec.days = [...dec.days.filter(x => x.date !== d), ...(next ? [{ date: d, reason: next }] : [])].sort((a, b) => (a.date < b.date ? -1 : 1));
+    dec.dirty = true;
+    drawProject(c.page);
+    main.querySelector(`[data-ud-day="${d}"]`)?.focus();
+  }; });
+  const notice = document.getElementById('ud-notice'), save = document.getElementById('ud-save'), failed = document.getElementById('ud-failed');
+  if (!notice) return;
+  notice.oninput = () => { dec.notice = notice.value; dec.dirty = true; save.disabled = false; };
+  save.onclick = async () => {
+    if (!navigator.onLine) { failed.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
+    const rec = L.declarationOf(c.of('unworkable_declarations'), dec.month);
+    const f = { month: dec.month, days: dec.days, notice: dec.notice.trim() };
+    save.disabled = true; failed.textContent = '';
+    try {
+      if (rec) await saveEdit(c, rec, L.declarationFields(f), 'declaration', L.declarationAudit(f, rec));
+      else await addRecord(c, ids => L.newDeclarationRecord(ids, f), L.declarationAudit(f, null));
+      dec.dirty = false;
+      announce('Declaration saved');
+      if (c.page === s.page) drawProject(c.page);
+    } catch (x) {
+      failed.textContent = L.errorText(x, 'This account cannot change this project\'s weather records.', 'Could not save. Try again.');
+      save.disabled = false;
+    }
+  };
 }
 
 /* ---------- Audit log (AuditLogTab, AuditLogCard), read-only ---------- */
@@ -3478,6 +4001,30 @@ async function uploadFile(c, [blob, ext, contentType]) {
   return refText;
 }
 
+/** Add photos in a form; photoPicker gives each photo picked a title box under it. */
+const PHOTO_FIELD = '<label class="field">Add photos<input type="file" name="photos" accept="image/*" multiple></label><div class="photo-new"></div>';
+
+/** PHOTO_FIELD at work in `form`: `titles()` are the titles typed, `upload()` stores the photos and gives [[reference, title, when and where taken]]. */
+function photoPicker(c, form) {
+  const fresh = form.querySelector('.photo-new');
+  form.photos.onchange = () => {
+    fresh.innerHTML = [...form.photos.files].map((file, i) => `<label class="field">Title for ${esc(file.name)}<input data-new-title="${i}" autocomplete="off"></label>`).join('');
+  };
+  const titles = () => [...form.photos.files].map((_, i) => fresh.querySelector(`[data-new-title="${i}"]`)?.value.trim() || '');
+  return { titles, upload: async () => {
+    // Every photo is prepared before the first upload, so a file that is not a photo stops the save with nothing sent.
+    const blobs = [], taken = [], captions = titles(), added = [];
+    for (const file of form.photos.files) {
+      const blob = await attachmentBlob(file, L.PHOTO_MAX_EDGE);
+      if (blob[1] === 'pdf') throw new Error('Only photos can be added here.');
+      blobs.push(blob);
+      taken.push(L.exifDetail(new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer()))); // the EXIF is in the file's first segments
+    }
+    for (const [i, blob] of blobs.entries()) added.push([await uploadFile(c, blob), captions[i], taken[i]]);
+    return added;
+  } };
+}
+
 /**
  * A weekly report's site photos, as AddWeeklyReportDialog's photo strip: a title for each, take one off, add more.
  * Save rewrites only the report's two photo columns, with the app's "Edited Weekly Report" entry, and points the
@@ -3498,20 +4045,15 @@ function editPhotos(c, report) {
       <div><label class="field">Title<input data-title="${i}" value="${esc(details[refText]?.title || '')}" autocomplete="off"></label>
         <label class="check"><input type="checkbox" data-drop="${i}">Remove this photo</label></div>
     </li>`).join('')}</ul>` : emptyLine('No photos on this report yet.')}
-    <label class="field">Add photos<input type="file" name="photos" accept="image/*" multiple></label>
-    <div class="photo-new"></div>
+    ${PHOTO_FIELD}
     <div class="form-foot"><p class="error" role="alert"></p>
     <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn">Save</button></div></div>
   </form>`;
-  const form = d.querySelector('form'), err = d.querySelector('.error'), save = d.querySelector('.btn'), fresh = d.querySelector('.photo-new');
-  // Each picked photo gets a title box of its own.
-  form.photos.onchange = () => {
-    fresh.innerHTML = [...form.photos.files].map((file, i) => `<label class="field">Title for ${esc(file.name)}<input data-new-title="${i}" autocomplete="off"></label>`).join('');
-  };
+  const form = d.querySelector('form'), err = d.querySelector('.error'), save = d.querySelector('.btn'), picker = photoPicker(c, form);
   const values = () => ({
     titles: Object.fromEntries(refs.map((refText, i) => [refText, form.querySelector(`[data-title="${i}"]`).value.trim()])),
     removed: refs.filter((_, i) => form.querySelector(`[data-drop="${i}"]`).checked),
-    newTitles: [...form.photos.files].map((_, i) => fresh.querySelector(`[data-new-title="${i}"]`)?.value.trim() || ''),
+    newTitles: picker.titles(),
   });
   const initial = JSON.stringify(values());
   const done = () => { d.close(); d.remove(); };
@@ -3525,16 +4067,7 @@ function editPhotos(c, report) {
     if (!navigator.onLine) { err.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
     save.disabled = true; err.textContent = '';
     try {
-      // Every photo is prepared before the first upload, so a file that is not a photo stops the save with nothing sent.
-      const blobs = [];
-      for (const file of form.photos.files) {
-        const blob = await attachmentBlob(file, L.PHOTO_MAX_EDGE);
-        if (blob[1] === 'pdf') throw new Error('Only photos can be added here.');
-        blobs.push(blob);
-      }
-      const added = [];
-      for (const [i, blob] of blobs.entries()) added.push([await uploadFile(c, blob), f.newTitles[i]]);
-      const changes = L.editedPhotos(report, { titles: f.titles, removed: f.removed, added });
+      const changes = L.editedPhotos(report, { titles: f.titles, removed: f.removed, added: await picker.upload() });
       const cover = L.latestSitePhoto(c.weekly.map(r => (r.uuid === report.uuid ? { ...r, ...changes } : r)));
       await saveEdits(c, [[report, changes, { actionType: 'Edited Weekly Report', details: `Modified report for ${report.reportingWeek}` }]], 'weekly report', { latestUpdatePhotoUrl: cover });
       done(); savedNote();
@@ -3549,18 +4082,21 @@ function editPhotos(c, report) {
 }
 
 /**
- * AddWeeklyReportDialog's Week, Crew and Work steps as one form, for a new report or a saved one (`report`). The
- * report's photos and 24-hour weather are changed on the saved report (Add photos, Edit weather). With an approved bar
- * chart the targets are its plan for the week's last day; they follow the week picked.
+ * AddWeeklyReportDialog's Week, Crew and Work steps as one form, for a new report or a saved one (`report`), with its
+ * photo strip's Add photos and its 24-hour weather (weatherPad): a new report saves all 7 days, an edit the days
+ * painted. A saved report's photos are retitled or taken off on the report itself (Edit photos). With an approved bar chart the targets are its plan for the week's last
+ * day; they follow the week picked.
  */
 function weeklyForm(c, report = null) {
   const d = document.createElement('dialog');
   d.className = 'help edit-form wk-form';
-  const start = report ? L.weeklyStart(report) : { first: L.weekSaturday(today()), lines: L.carriedActuals(c.weekly), ...L.carriedCrew(c.weekly), activities: [{}], issues: [] };
+  // A community facility's lines are its bar chart's items, not the three housing lines.
+  const facility = L.isCommunityFacility(c.project.projectType);
+  const start = report ? L.weeklyStart(report, facility) : { first: L.weekSaturday(today()), lines: L.carriedActuals(c.weekly, facility), ...L.carriedCrew(c.weekly), activities: [{}], issues: [] };
   const opt = (v, label = v, cur = '') => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
   // A saved value outside the list stays a choice, so opening and saving does not change it.
   const pick = (choices, cur = '') => (cur && !choices.includes(cur) ? [cur, ...choices] : choices).map(v => opt(v, v, cur)).join('');
-  const text = (r, key) => esc(r[key] || '');
+  const text = (r, key) => esc(r[key] || ''), had = report ? L.attachmentList(report.attachedPhotoUrlsJson).length : 0;
   const count = r => `<label class="field n">No.<input data-f="count" type="number" min="0" step="1" value="${esc(r.count ?? 1)}"></label>`;
   // Remarks the form has no box for ride along, so an edit keeps them.
   const kept = r => `<input type="hidden" data-f="remarks" value="${text(r, 'remarks')}">`;
@@ -3592,20 +4128,26 @@ function weeklyForm(c, report = null) {
     ${list('equipment', 'Equipment', 'Add equipment')}
     ${list('activities', 'Activities of the week', 'Add activity')}
     ${list('issues', 'Issues encountered / action taken', 'Add issue')}
+    <h3>Weather</h3>
+    <p class="muted small">Pick a condition, then tap or drag over the hours.${report ? '' : ' Every hour is Fair until you change it.'}</p>
+    <div class="wx-pad" id="wk-wx"></div>
+    <h3>Site photos</h3>
+    ${had ? `<p class="muted small">This report has ${plural(had, 'photo')}. Edit photos in its Details retitles or removes them.</p>` : ''}
+    ${PHOTO_FIELD}
     <datalist id="wk-designations">${L.MANPOWER_DESIGNATIONS.map(v => opt(v)).join('')}</datalist>
     <datalist id="wk-equipment">${L.EQUIPMENT_NAMES.map(v => opt(v)).join('')}</datalist>
     <div class="form-foot"><div class="error" role="alert"></div>
     <div class="actions">${report && L.canDeleteReport(s.claims) ? `<button type="button" class="text-btn danger" data-delete>${icon('delete', 'sm')}Delete report</button>` : ''}<button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn">Save</button></div></div>
   </form>`;
-  const form = d.querySelector('form'), err = d.querySelector('.error'), save = d.querySelector('.actions .btn');
-  const box = d.querySelector('#wk-lines');
+  const form = d.querySelector('form'), err = d.querySelector('.error'), save = d.querySelector('.actions .btn'), picker = photoPicker(c, form);
+  const box = d.querySelector('#wk-lines'), pad = weatherPad(d.querySelector('#wk-wx'), report);
   let lines = [];
   const rowsOf = kind => [...form.querySelectorAll(`[data-rows="${kind}"] .wk-row`)].map(r => Object.fromEntries([...r.querySelectorAll('[data-f]')].map(i => [i.dataset.f, i.value])));
-  const typed = () => [...box.querySelectorAll('[data-line]')].map(el => ({ target: el.querySelector('[data-target]').value, actual: el.querySelector('[data-actual]').value }));
+  const typed = () => [...box.querySelectorAll('[data-line]')].map((el, k) => ({ name: lines[k].name, target: el.querySelector('[data-target]').value, actual: el.querySelector('[data-actual]').value }));
   const values = () => {
     const now = typed();
     return { first: form.first.value, lines: lines.map((l, k) => ({ name: l.name, weightPct: l.weightPct, ...now[k] })),
-      manpower: rowsOf('manpower'), equipment: rowsOf('equipment'), activities: rowsOf('activities'), issues: rowsOf('issues') };
+      manpower: rowsOf('manpower'), equipment: rowsOf('equipment'), activities: rowsOf('activities'), issues: rowsOf('issues'), photos: picker.titles(), weather: pad.days(!report) };
   };
   const total = () => {
     const t = L.weeklyTotals(values().lines);
@@ -3618,12 +4160,17 @@ function weeklyForm(c, report = null) {
   // automatic has no box: it rides in a hidden input, so the rest of the form reads it as it reads a typed one.
   const drawLines = () => {
     if (!form.first.value) return;
-    const label = L.weekLabel(form.first.value), was = !box.children.length ? start.lines : typed().map((t, k) => (own ? { ...t, actual: own[k] } : t));
-    lines = L.weeklyLines(c.project, c.documents, L.weekDays(label)[6]);
-    const charted = lines[0].targetPct != null;
-    const abstract = L.abstractForWeek(abstracts, label), filed = abstract && L.abstractLineActuals(abstract);
-    own = abstract ? lines.map((_, k) => was[k]?.actual ?? '') : null;
-    d.querySelector('#wk-abstract').textContent = abstract ? L.abstractWeekNote(abstract) : '';
+    const label = L.weekLabel(form.first.value), prev = !box.children.length ? start.lines : typed().map((t, k) => (own ? { ...t, actual: own[k] } : t));
+    const abstract = L.abstractForWeek(abstracts, label);
+    pad.draw(label);
+    lines = L.weeklyLines(c.project, c.documents, L.weekDays(label)[6], abstract);
+    // By name: a facility's lines are its abstract's works (the chart's items before the first abstract), which can change with the week.
+    const was = lines.map(l => prev.find(p => p.name === l.name) ?? {});
+    const charted = lines[0]?.targetPct != null;
+    // A facility's works carry their own actual; an abstract with no works to read leaves the actuals typed.
+    const filed = !abstract ? null : !facility ? L.abstractLineActuals(abstract) : lines[0]?.actual != null ? lines.map(l => l.actual) : null;
+    own = filed ? lines.map((_, k) => was[k].actual ?? '') : null;
+    d.querySelector('#wk-abstract').textContent = filed ? L.abstractWeekNote(abstract) : '';
     d.querySelector('#wk-week').textContent = label;
     d.querySelector('#wk-note').textContent = charted ? 'Targets are the approved bar chart\'s plan for the last day of this week.'
       : lines.some(l => l.weightPct > 0) ? 'No bar chart yet: type each target.' : 'This project has no scope of works yet, so the overall figures stay at 0%.';
@@ -3646,9 +4193,9 @@ function weeklyForm(c, report = null) {
   };
   drawLines();
   // The abstract a saved report's week takes changed its actuals on opening: Save stores them though nothing was typed.
-  const refiled = Boolean(report) && typed().some((t, k) => t.actual !== (start.lines[k]?.actual ?? ''));
+  const refiled = Boolean(report) && typed().some(t => t.actual !== (start.lines.find(s => s.name === t.name)?.actual ?? ''));
   const initial = JSON.stringify(values());
-  const done = () => { d.close(); d.remove(); };
+  const done = () => { pad.off(); d.close(); d.remove(); };
   const close = async () => (JSON.stringify(values()) === initial || await ask(report ? 'Discard your changes to this weekly report?' : 'Discard this new weekly report?', DISCARD)) && done();
   d.querySelector('[data-cancel]').onclick = close;
   d.addEventListener('cancel', e => { e.preventDefault(); close(); });
@@ -3660,11 +4207,12 @@ function weeklyForm(c, report = null) {
     if (!navigator.onLine) { err.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
     save.disabled = true; err.textContent = '';
     try {
+      const photos = await picker.upload();
       if (report) {
-        const edit = L.editedWeeklyReport(report, f, c.project, c.weekly, abstracts);
+        const edit = L.editedWeeklyReport(report, f, c.project, c.weekly, abstracts, photos);
         await saveEdits(c, [[report, edit.changes, edit.audit]], 'weekly report', edit.projectFields);
       } else {
-        const added = L.newWeeklyReport(f, c.project, s.profile.name || s.user.email, c.weekly, abstracts);
+        const added = L.newWeeklyReport(f, c.project, s.profile.name || s.user.email, c.weekly, abstracts, photos);
         await addRecords(c, [[added.build, added.audit]], added.projectFields);
       }
       done(); savedNote();
@@ -3742,63 +4290,62 @@ async function saveEdits(c, edits, noun, projectFields = null) {
 }
 
 /**
- * AddWeeklyReportDialog's 24-hour weather for one weekly report: pick a condition, then tap or drag over hours (or
- * "Whole day"). Save rewrites only the days changed, inside the report's record, with the app's audit entry.
+ * AddWeeklyReportDialog's 24-hour weather inside the weekly report form, drawn into `host`: pick a condition, then tap
+ * or drag over hours, or take "Whole day" or a preset. `report` is the saved report being edited, if any. `draw(week)`
+ * shows the 7 days of that week's label; `days(all)` are the days to save as { date, hours }, the ones painted or,
+ * with `all`, every day shown; `off()` lets go of the window's listener.
  */
-function editWeather(c, report) {
-  const days = L.weatherForm(report), changed = new Set();
-  let brush = 'RAINY';
+function weatherPad(host, report) {
+  const stored = Array.isArray(report?._weather) ? report._weather : [], painted = new Map(); // date -> its hours, once painted
+  let days = [], brush = 'RAINY';
   const label = Object.fromEntries(P.WEATHER.map(([k, l]) => [k, L.shownWord(l)]));
   const colour = Object.fromEntries(P.WEATHER.map(([k, , hex]) => [k, hex]));
   const hourName = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
   const cell = (di, h) => `<button type="button" class="wx-h" data-d="${di}" data-h="${h}" style="background:${colour[days[di].hours[h]]}"
     aria-label="${esc(hourName(h))}: ${esc(label[days[di].hours[h]])}">${h % 12 || 12}</button>`;
-  const d = document.createElement('dialog');
-  d.className = 'help edit-form wx-edit';
-  d.innerHTML = `<form novalidate>
-    <h2>Edit weather</h2>
-    <p class="muted small">${esc(report.reportingWeek)}. Pick a condition, then tap or drag over the hours.</p>
-    <div class="seg wx-brush" role="group" aria-label="Condition">${L.WEATHER_KEYS.map(k =>
+  const draw = week => {
+    days = L.weatherForm({ reportingWeek: week, _weather: stored }).map(d => (painted.has(d.date) ? { ...d, hours: painted.get(d.date) } : d));
+    host.innerHTML = `<div class="seg wx-brush" role="group" aria-label="Condition">${L.WEATHER_KEYS.map(k =>
       `<button type="button" data-brush="${k}" aria-pressed="${k === brush}"><i style="background:${colour[k]}"></i>${esc(label[k])}</button>`).join('')}</div>
     ${days.map((day, di) => {
       const t = new Date(`${day.date}T00:00:00Z`), fmt = o => t.toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
-      return `<fieldset class="wx-row"><legend>${fmt({ weekday: 'short' })}, ${fmt({ month: 'short', day: '2-digit' })}${day.logged ? '' : ' <span class="muted">(no log yet)</span>'}
+      return `<fieldset class="wx-row"><legend>${fmt({ weekday: 'short' })}, ${fmt({ month: 'short', day: '2-digit' })}${!report || day.logged || painted.has(day.date) ? '' : ' <span class="muted">(no log yet)</span>'}
         <button type="button" class="text-btn" data-all="${di}">Whole day</button>
         <select data-preset="${di}" aria-label="Preset for this day"><option value="">Preset…</option>${L.WEATHER_PRESETS.map(([name], i) => `<option value="${i}">${esc(name)}</option>`).join('')}</select></legend>
         <div class="wx-hours"><span class="muted">AM</span>${Array.from({ length: 12 }, (_, h) => cell(di, h)).join('')}
         <span class="muted">PM</span>${Array.from({ length: 12 }, (_, h) => cell(di, h + 12)).join('')}</div></fieldset>`;
-    }).join('')}
-    <div class="form-foot"><p class="error" role="alert"></p>
-    <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn">Save</button></div></div>
-  </form>`;
-  const form = d.querySelector('form'), err = d.querySelector('.error'), save = d.querySelector('.btn');
+    }).join('')}`;
+  };
   const paint = (di, hours, as = () => brush) => {
+    const day = days[di];
+    // A day with no log shows as Fair here but stays blank on the chart until it is saved, so painting it Fair is a change too.
+    if (!day.logged) painted.set(day.date, day.hours);
     for (const h of hours) {
       const k = as(h);
-      if (days[di].hours[h] === k) continue;
-      days[di].hours[h] = k; changed.add(days[di].date);
-      const b = form.querySelector(`[data-d="${di}"][data-h="${h}"]`);
+      if (day.hours[h] === k) continue;
+      day.hours[h] = k; painted.set(day.date, day.hours);
+      const b = host.querySelector(`[data-d="${di}"][data-h="${h}"]`);
       b.style.background = colour[k]; b.setAttribute('aria-label', `${hourName(h)}: ${label[k]}`);
     }
   };
-  form.onchange = e => {
+  host.addEventListener('change', e => {
     const sel = e.target.closest('[data-preset]');
     if (!sel || sel.value === '') return;
     const [, hours] = L.WEATHER_PRESETS[Number(sel.value)];
     paint(Number(sel.dataset.preset), [...Array(24).keys()], h => hours[h]);
     sel.value = '';
-  };
+  });
   // A mouse or pen paints from pointer down and drags; a finger paints on tap, so it can still scroll the form.
   let dragging = null, pressed = false; // dragging: the last hour painted, {di, h}
-  form.onclick = e => {
+  host.addEventListener('click', e => {
     const b = e.target.closest('button');
-    if (b?.dataset.brush) { brush = b.dataset.brush; form.querySelectorAll('[data-brush]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
+    if (b?.dataset.brush) { brush = b.dataset.brush; host.querySelectorAll('[data-brush]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
     else if (b?.dataset.all !== undefined) paint(Number(b.dataset.all), [...Array(24).keys()]);
     else if (b?.dataset.h !== undefined && !pressed) paint(Number(b.dataset.d), [Number(b.dataset.h)]); // a tap or the keyboard
     pressed = false;
-  };
+  });
   const under = e => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.wx-h');
-  form.addEventListener('pointerdown', e => {
+  host.addEventListener('pointerdown', e => {
     const b = under(e);
     if (!b || e.pointerType === 'touch') return;
     pressed = true; e.preventDefault();
@@ -3806,7 +4353,7 @@ function editWeather(c, report) {
     paint(dragging.di, [dragging.h]);
   });
   // Pointer events skip cells when the pointer moves fast, so fill every hour between the last one and this one.
-  form.addEventListener('pointermove', e => {
+  host.addEventListener('pointermove', e => {
     const b = dragging && under(e);
     if (!b) return;
     const di = Number(b.dataset.d), h = Number(b.dataset.h);
@@ -3816,27 +4363,7 @@ function editWeather(c, report) {
   });
   const up = () => { dragging = null; };
   addEventListener('pointerup', up);
-  const done = () => { removeEventListener('pointerup', up); d.close(); d.remove(); };
-  const close = async () => (!changed.size || await ask('Discard your changes to this weather?', DISCARD)) && done();
-  d.querySelector('[data-cancel]').onclick = close;
-  d.addEventListener('cancel', e => { e.preventDefault(); close(); });
-  form.onsubmit = async e => {
-    e.preventDefault();
-    const changes = L.weatherChanges(report, days, changed);
-    if (!changes) { done(); return; }
-    if (!navigator.onLine) { err.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
-    save.disabled = true; err.textContent = '';
-    try {
-      // ProjectViewModel.updateWeeklyReportWithWeather's entry, word for word.
-      await saveEdit(c, report, changes, 'weekly report', { actionType: 'Edited Weekly Report', details: `Modified report and weather for ${report.reportingWeek}` });
-      done(); savedNote();
-    } catch (x) {
-      err.textContent = L.errorText(x, 'This account cannot edit this project.', 'Could not save. Try again.');
-      save.disabled = false;
-    }
-  };
-  document.body.append(named(d));
-  d.showModal();
+  return { draw, days: all => days.filter(d => all || painted.has(d.date)).map(d => ({ date: d.date, hours: d.hours })), off: () => removeEventListener('pointerup', up) };
 }
 
 /** MainActivity's addProjectIssue: a new issue logged by this account, and ProjectViewModel's audit entry, in one batch. */
@@ -3860,9 +4387,13 @@ async function addIssue(c, f) {
  */
 function billingForm(c, old = null, request = null) {
   // An edited billing keeps its type and retention as choices, whatever the project type is now.
-  const housing = /housing/i.test(c.project.projectType || '') || Boolean(old?.billingType) || Boolean(request);
+  const housing = /housing/i.test(c.project.projectType || '') || Boolean(old?.billingType && !L.isAdvance(old)) || Boolean(request);
   const types = !old?.billingType || L.HOUSING_BILLING_TYPES.includes(old.billingType) ? L.HOUSING_BILLING_TYPES : [old.billingType, ...L.HOUSING_BILLING_TYPES];
-  const oldRetention = Number(old?.retentionPct) || 0, retentions = L.RETENTIONS.includes(oldRetention) ? L.RETENTIONS : [...L.RETENTIONS, oldRetention];
+  // A community facility deducts recoupment, VAT and withholding too, worked out from the gross; a new one holds 10%.
+  const facility = !housing && L.isCommunityFacility(c.project.projectType);
+  // Its first billing is the 15% advance payment; the choice stays until one is saved. What is left of it caps the recoupment.
+  const canAdvance = facility && !old && !c.advances.length, left = L.advanceLeft(c.advances, c.payments, old);
+  const oldRetention = old ? Number(old.retentionPct) || 0 : facility ? 10 : 0, retentions = L.RETENTIONS.includes(oldRetention) ? L.RETENTIONS : [...L.RETENTIONS, oldRetention];
   const money = v => (Number(v) > 0 ? Number(v).toFixed(2) : '');
   const d = document.createElement('dialog');
   d.className = 'help edit-form';
@@ -3878,7 +4409,10 @@ function billingForm(c, old = null, request = null) {
     <label class="field" data-by-unit style="display:none">Number of lots<input name="units" value="${esc(Number(old?.units) > 0 ? String(old.units) : '')}" inputmode="numeric" autocomplete="off"></label>
     <label class="field" data-by-unit style="display:none">Amount per lot (₱)<input name="unitPrice" value="${money(old?.unitPrice)}" inputmode="decimal" autocomplete="off"></label>
     <label class="field" data-gross>Gross amount (₱)<input name="grossAmount" value="${money(old?.grossAmount)}" inputmode="decimal" placeholder="e.g. 15000000" autocomplete="off"></label>
-    <label class="field">Retention<select name="retentionPct">${retentions.map(r => opt(String(r), r ? `${r}%` : 'None', String(oldRetention))).join('')}</select></label>
+    ${canAdvance ? `<label class="field">Billed for<select name="billingType">${opt(L.ADVANCE_PAYMENT, 'Advance payment (15%)', c.payments.length ? '' : L.ADVANCE_PAYMENT)}${opt('', 'Progress billing', c.payments.length ? '' : L.ADVANCE_PAYMENT)}</select></label>`
+      : old && L.isAdvance(old) ? `<input type="hidden" name="billingType" value="${L.ADVANCE_PAYMENT}">` : ''}
+    <label class="field" data-progress>Retention<select name="retentionPct">${retentions.map(r => opt(String(r), r ? `${r}%` : 'None', String(oldRetention))).join('')}</select></label>
+    ${facility ? L.FACILITY_DEDUCTIONS.map(([k, label]) => `<label class="field" data-progress>${label} (₱)<input name="${k}" value="${money(old?.[k])}" inputmode="decimal" autocomplete="off"></label>`).join('') : ''}
     <div class="billing-preview" aria-live="polite"></div>
     ${fileField('fileUrl', 'Scanned DV', old?.fileUrl)}
     <div class="form-foot"><div class="error" role="alert"></div>
@@ -3889,7 +4423,8 @@ function billingForm(c, old = null, request = null) {
   // Picking a housing type starts its amount from the latest billing of that type.
   const lastPrice = type => [...c.payments].reverse().find(p => p.billingType === type && Number(p.unitPrice) > 0)?.unitPrice;
   const showType = () => {
-    const type = values().billingType, unit = L.billingUnitName(type), byAmount = L.billedByAmount(type);
+    // The advance payment is billed by its amount, like a billing with no type.
+    const type = L.isAdvance(values()) ? '' : values().billingType, unit = L.billingUnitName(type), byAmount = L.billedByAmount(type);
     // .field sets its own display, so the hidden attribute would not hide it.
     const [units, price] = d.querySelectorAll('[data-by-unit]');
     units.style.display = type && !byAmount ? '' : 'none';
@@ -3907,12 +4442,33 @@ function billingForm(c, old = null, request = null) {
   };
   const preview = () => {
     const f = values(), gross = L.billingGross(f), r = Number(f.retentionPct) || 0, lots = L.billedByAmount(f.billingType) ? L.billedUnits({ grossAmount: gross, unitPrice: L.parseAmount(f.unitPrice) }) : 0;
+    const cut = Object.fromEntries(L.FACILITY_DEDUCTIONS.map(([k]) => [k, L.parseAmount(f[k]) ?? 0]));
+    // Recoupment stops once the advance is paid back.
+    const after = left == null ? null : Math.round((left - cut.recoupmentAmount) * 100) / 100;
+    const note = L.isAdvance(f) ? 'Paid in full and not counted as work billed: the billings after it recoup it.'
+      : after == null ? '' : left === 0 ? 'The advance payment is fully recouped: nothing left to recoup.'
+        : after <= 0 ? 'This billing finishes recouping the advance payment.' : `Advance left to recoup after this: ${L.formatPhp(after)}`;
     d.querySelector('.billing-preview').innerHTML = gross > 0
-      ? `${lots ? kv('Lots', String(lots)) : ''}${kv('Gross amount', L.formatPhp(gross))}${r ? kv(`Retention (${r}%)`, L.formatPhp(gross * r / 100)) : ''}${kv('Net amount', L.formatPhp(gross * (1 - r / 100)))}` : '';
+      ? `${lots ? kv('Lots', String(lots)) : ''}${L.isAdvance(f) ? kv('Net amount', L.formatPhp(gross))
+        : `${kv('Gross amount', L.formatPhp(gross))}${r ? kv(`Retention (${r}%)`, L.formatPhp(L.pctOf(gross, r))) : ''}${L.FACILITY_DEDUCTIONS.map(([k, label]) => (cut[k] ? kv(label, L.formatPhp(cut[k])) : '')).join('')}${kv('Net amount', L.formatPhp(L.paidAmount({ grossAmount: gross, retentionPct: r, ...cut })))}`}${note ? `<p class="muted small">${esc(note)}</p>` : ''}` : '';
   };
+  // The advance has no retention or deductions; it starts at 15% of the original contract.
+  const showKind = () => d.querySelectorAll('[data-progress]').forEach(el => { el.style.display = L.isAdvance(values()) ? 'none' : ''; });
+  if (canAdvance) form.billingType.onchange = () => {
+    showKind();
+    form.grossAmount.value = L.isAdvance(values()) ? L.advanceAmount(c.project).toFixed(2) : '';
+    form.grossAmount.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  // Typing the gross fills the deductions; each can then be changed to match the official billing.
+  if (facility) form.grossAmount.addEventListener('input', () => {
+    const gross = L.billingGross(values()), cut = L.facilityDeductions(gross, left);
+    for (const [k] of L.FACILITY_DEDUCTIONS) form[k].value = gross > 0 ? cut[k].toFixed(2) : '';
+  });
   if (housing) form.billingType.onchange = () => { onType(); preview(); };
   form.oninput = preview;
   if (old) { showType(); preview(); }
+  if (canAdvance && L.isAdvance(values())) form.billingType.onchange();
+  if (old && L.isAdvance(old)) showKind();
   if (request) {
     form.billingType.value = request.billingType;
     onType();
@@ -4098,7 +4654,8 @@ function actualBody(c) {
   const note = `<p class="muted small" id="abstract-note" role="status">${esc(c.page.note || '')}</p>`;
   if (c.page.sub === 'new' && editable && list.length) return nextAbstractBody(c);
   if (/^monthly(\/|$)/.test(c.page.sub || '') && list.length) return monthlyAbstractBody(c);
-  const units = shown ? unitsTable(c, shown, list) : ''; // beside the standing table, which is then headed too, so the two are level
+  // Beside the standing table, which is then headed too, so the two are level. A Community Facility has no lots or units to bill by.
+  const units = shown && !L.isCommunityFacility(c.project.projectType) ? unitsTable(c, shown, list) : '';
   if (!shown) return `<div class="toolbar apa-tools">${upload}${undo}</div>${note}<div class="card empty">${icon('upload_file')}<p>No abstract uploaded yet. Upload the Abstract of Physical Accomplishment of the actual work (the "As of" one), saved as an Excel workbook (.xlsx).</p></div>`;
   // The date and the buttons are the card's heading row: a toolbar above it left most of its row empty and said the date twice.
   return `${abstractSwitch(false)}<div class="stack">
@@ -4170,7 +4727,8 @@ function nextAbstractSheet(c) {
   if (rows.length && next.from !== from) Object.assign(next, { from, kept: false, ...opening(L.nextAbstractTyped(rows, same)) });
   const computed = L.nextAbstractRows(rows, nextQuantities(next, rows, units), Number(source?.equivUnits) || 0);
   const q = v => `<td class="num">${L.quantityText(v)}</td>`;
-  const line = (r, i) => (L.isPayLine(r) ? `<tr><td>${esc(r.no)}</td><td>${esc(r.name)}</td>${q(r.qty)}<td>${esc(r.unit)}</td>${q(computed[i].prev[0])}
+  const line = (r, i) => (L.isPayLine(r) ? `<tr><td>${esc(r.no)}</td><td>${esc(r.name)}</td>${q(r.qty)}<td>${esc(r.unit)}</td>${houses.has(i)
+      ? `<td class="num">${L.quantityText(computed[i].prev[0])}<div class="muted small houses" id="next-prev-units-${i}">${esc(L.houseUnitsText(r, computed[i].prev[0], units))}</div></td>` : q(computed[i].prev[0])}
       <td><input inputmode="decimal" data-next="${i}" value="${esc(next.text[i] ?? '')}" aria-label="${houses.has(i) ? 'Houses this period' : 'This period'}: ${esc(`${r.no} ${r.name}`)}">${houses.has(i)
         ? `<div class="muted small houses" id="next-qty-${i}">${esc(houseText(r, units, computed[i].period[0]))}</div>` : ''}</td><td class="num" id="next-done-${i}">${L.quantityText(computed[i].toDate[0])}</td></tr>`
     : r.kind === 'part' || r.kind === 'group' ? `<tr class="apa-group"><td>${esc(r.no)}</td><td colspan="6">${esc(r.name)}</td></tr>` : '');
@@ -4304,7 +4862,7 @@ function bindActual(c) {
 /** Which cost the billing % are on, once a variation order moved it; nothing otherwise. */
 const baseNote = (project, cost) => { const t = L.costBaseNote(L.originalCost(project), cost); return t ? `<p class="none-note">${icon('info', 'sm')}${esc(t)}</p>` : ''; };
 
-function paymentsBody({ project, payments, cost, billed, of }) {
+function paymentsBody({ project, payments, advances, cost, billed, of }) {
   const editable = L.canEdit(project, s.user.uid, s.claims), asked = L.pendingBillingRequests(of('developer_requests'), payments);
   // Requests for billing logged under Developer requests wait here until a billing is saved from one.
   const requests = asked.length ? section(`Billing requests (${asked.length})`, 'move_to_inbox', asked.map(r => entry(L.billingRequestText(r), [
@@ -4315,27 +4873,38 @@ function paymentsBody({ project, payments, cost, billed, of }) {
     + '<p class="muted small">Not yet billed. One counts in the Status of billing once marked billed with its DV No. and scanned DV form.</p>') : '';
   const figures = [['Current contract cost', L.formatPhp(cost)], ['Total billed', payments.length ? L.formatPhp(billed) : 'No billings yet', payments.length ? '' : 'word'],
     ...(billed > 0 && cost > 0 ? [['Billed share', L.billedLabel(billed, cost)]] : []), ['Balance', L.formatPhp(cost - billed)]];
+  // A community facility's advance payment: what is left to recoup, or that it is all paid back.
+  const left = L.advanceLeft(advances, payments);
+  if (left != null) figures.push(['Advance to recoup', left > 0 ? L.formatPhp(left) : 'Fully recouped', left > 0 ? '' : 'word']);
+  const given = advances.reduce((t, p) => t + (Number(p.grossAmount) || 0), 0);
   // A one-row table from 900px; under it the same figures as label-and-amount rows, which fit a phone (style.css shows one of the two).
   const summary = section('Billing summary', 'payments', `<div class="bill-sum">${figures.map(f => kv(...f)).join('')}</div>
     <div class="bill-table">${table(figures.map(([text]) => ({ text, num: 1 })), `<tr>${figures.map(([, v, cls]) => `<td class="num${cls ? ` ${cls}` : ''}">${esc(v)}</td>`).join('')}</tr>`)}</div>
     ${baseNote(project, cost)}`, '',
     editable ? `<button class="btn billing-add" id="billing-add">${icon('add_circle', 'sm')}Add billing</button>` : '');
-  if (!payments.length) return `<div class="stack">${summary}${requests}<div class="empty-ledger">${icon('receipt_long')}<p>No billings yet</p></div></div>`;
-  return `<div class="stack">${summary}${requests}<ul class="pay-cards">${L.netBillings(payments, cost).map(p => {
+  // One table, a row per billing like the office ledger (user, 2026-11-28): cards of uneven height left holes.
+  const rows = L.netBillings(payments, cost), money = v => L.formatPhp(v);
+  // Only the recoupment: VAT and withholding tax are hidden here (user, 2026-11-28); the DV and the edit form still have them.
+  const cuts = L.FACILITY_DEDUCTIONS.filter(([k]) => k === 'recoupmentAmount' && rows.some(p => Number(p[k])));
+  const cell = (main, sub = '') => `${esc(main)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
+  const acts = p => `<td class="act">${p.fileUrl ? fileLink(p.fileUrl, 'Scanned DV') : ''}${editable ? `<button class="text-btn" data-edit-billing="${esc(p.uuid)}">${icon('edit', 'sm')}Edit</button>` : ''}</td>`;
+  const blanks = n => '<td></td>'.repeat(n);
+  const advanceRows = advances.map(p => `<tr><td class="name">${cell(p.name || L.ADVANCE_PAYMENT, p.dvNo ? `DV ${p.dvNo}` : 'No DV number')}</td>
+    <td>${cell(L.displayDate(p.date || '-'), '15% of the original contract')}</td>
+    <td class="num">${cell(money(Number(p.grossAmount) || 0), `Recouped ${money(Math.round((given - left) * 100) / 100)}`)}</td>${blanks(4 + cuts.length)}${acts(p)}</tr>`).join('');
+  const billRows = rows.map(p => {
     const gross = Number(p.grossAmount) || 0, retention = Number(p.retentionPct) || 0, units = L.billedUnits(p);
-    return `<li class="card pay-card">
-      <div class="pc-head"><div><h3>${esc(p.name || '-')}</h3><p class="muted">${p.dvNo ? `DV ${esc(p.dvNo)}` : 'No DV number'}</p></div>
-        ${p.fileUrl ? fileLink(p.fileUrl, 'Scanned DV') : ''}</div>
-      <p class="muted small">${esc(L.displayDate(p.date || '-'))} · ${esc(p.periodCovered || '-')}</p>
-      ${p.billingType ? `<p class="muted small">${esc(p.billingType)} · ${units} ${L.billingUnitName(p.billingType)}${units === 1 ? '' : 's'} × ${esc(L.formatPhp(Number(p.unitPrice) || 0))}</p>` : ''}
-      ${kv('Net amount', L.formatPhp(L.netAmount(p)))}
-      ${retention > 0 ? kv('Gross amount', L.formatPhp(gross)) + kv(`Retention (${Math.trunc(retention)}%)`, L.formatPhp(gross - L.netAmount(p))) : ''}
-      ${kv('Share of contract', pct(p.percentage))}
-      ${kv('Balance after', L.formatPhp(Number(p.balanceAmount) || 0))}
-      ${kv('Balance share', pct(p.balancePercentage))}
-      ${editable ? `<button class="text-btn entry-edit" data-edit-billing="${esc(p.uuid)}">${icon('edit', 'sm')}Edit</button>` : ''}
-    </li>`;
-  }).join('')}</ul></div>`;
+    return `<tr><td class="name">${cell(p.name || '-', [p.dvNo ? `DV ${p.dvNo}` : 'No DV number', p.billingType ? `${p.billingType} · ${units} ${L.billingUnitName(p.billingType)}${units === 1 ? '' : 's'} × ${money(Number(p.unitPrice) || 0)}` : ''].filter(Boolean).join(' · '))}</td>
+      <td>${cell(L.displayDate(p.date || '-'), p.periodCovered || '')}</td>
+      <td class="num">${esc(money(L.paidAmount(p)))}</td><td class="num">${esc(money(gross))}</td>
+      <td class="num">${retention > 0 ? cell(money(gross - L.netAmount(p)), `${Math.trunc(retention)}%`) : ''}</td>
+      ${cuts.map(([k]) => `<td class="num">${Number(p[k]) ? esc(money(Number(p[k]))) : ''}</td>`).join('')}
+      <td class="num">${esc(pct(p.percentage))}</td>
+      <td class="num">${cell(money(Number(p.balanceAmount) || 0), pct(p.balancePercentage))}</td>${acts(p)}</tr>`;
+  }).join('');
+  if (!advanceRows && !billRows) return `<div class="stack">${summary}${requests}<div class="empty-ledger">${icon('receipt_long')}<p>No billings yet</p></div></div>`;
+  const head = ['Billing', 'Date', ...['Net amount', 'Gross amount', 'Retention', ...cuts.map(([, label]) => label), 'Share', 'Balance after'].map(text => ({ text, num: 1 })), ''];
+  return `<div class="stack">${summary}${requests}<div class="card pay-table">${table(head, advanceRows + billRows)}</div></div>`;
 }
 
 /* ---------- Documents (DocumentsSection, ContractorLettersCard, DeveloperRequestsCard) ---------- */
@@ -4347,7 +4916,8 @@ const orderExtra = (d, editable) => (d.fileUrl ? fileLink(d.fileUrl, 'Attached c
   + (editable ? `<button class="text-btn entry-edit" data-edit-order="${esc(d.uuid)}">${icon('edit', 'sm')}Update status</button>` : '');
 /** An order's status as a badge: green once Approved, amber while it waits. */
 const orderBadge = d => `<span class="badge ${/^approved$/i.test((d.status || '').trim()) ? 'lv-ok' : 'lv-watch'}">${esc(d.status || 'No status')}</span>`;
-const orderEntry = (d, editable, cls = '') => entry(L.orderLabel(d.documentName), [L.remarksText(d.remarks)], orderExtra(d, editable), cls, orderBadge(d));
+/** `docs`, the project's orders, lets a suspension its resumption order cut short show the days it ran (L.inEffect). */
+const orderEntry = (d, editable, cls = '', docs = []) => entry(L.orderLabel(d.documentName), [L.remarksText(L.inEffect(d, docs))], orderExtra(d, editable), cls, orderBadge(d));
 /** `addType`, when set, is the kind of order the card's Add button files. */
 const ordersCard = (title, ic, items, emptyText, addType = '') => section(title, ic, items || emptyLine(emptyText), '',
   addType ? `<button class="text-btn" data-add-order="${esc(addType)}">${icon('add_circle', 'sm')}Add</button>` : '');
@@ -4357,22 +4927,22 @@ function documentsBody(c, chip) {
   if (chip === 'Audit log') return auditView(c);
   const named = text => documents.filter(d => (d.documentName || '').toLowerCase().includes(text));
   const editable = L.canEdit(c.project, s.user.uid, s.claims), [ws, , wr, vo, te] = L.REQUEST_TYPES, add = type => (editable ? type : '');
-  if (chip === 'Time Extensions') return ordersCard('Time extensions', 'more_time', named('time extension').map(d => orderEntry(d, editable)).join(''), 'No time extensions.', add(te));
+  if (chip === 'Time Extensions') return ordersCard('Time extensions', 'more_time', L.byOrderNumber(named('time extension')).map(d => orderEntry(d, editable)).join(''), 'No time extensions.', add(te));
   if (chip === 'Variation Orders') {
-    const vos = named('variation order');
+    const vos = L.byOrderNumber(named('variation order'));
     return ordersCard(`Variation orders (${vos.length})`, 'receipt_long', vos.map(d => entry(L.variationTitle(d.documentName), L.variationLines(d), orderExtra(d, editable), '', orderBadge(d))).join(''), 'No variation orders recorded.', add(vo));
   }
   if (chip === 'Letters to Contractor') return lettersCard(L.mergedLetters(of('contractor_letters'), documents), editable);
   if (chip === 'Developer Requests') return requestsCard(of('developer_requests'), now, editable, c.payments);
   if (chip === 'Related Files') return relatedCard(L.relatedFiles(documents), editable);
-  const suspensions = documents.filter(L.isSuspension);
+  const suspensions = L.byEffectivity(documents.filter(L.isSuspension)); // the cloud gives them in no order
   const chains = suspensions.map(ws => [ws, L.continuances(ws, documents)]);
   // A continuance whose suspension was deleted still shows, at the end.
   const listed = new Set(chains.flatMap(([ws, list]) => [ws, ...list]));
-  const orphans = named('work suspension').filter(d => !listed.has(d));
+  const orphans = L.byEffectivity(named('work suspension').filter(d => !listed.has(d)));
   return `<div class="stack">
-    ${ordersCard('Work suspension orders', 'pause_circle', chains.map(([s0, list]) => orderEntry(s0, editable) + list.map(d => orderEntry(d, editable, 'nested')).join('')).join('') + orphans.map(d => orderEntry(d, editable)).join(''), 'No work suspension orders.', add(ws))}
-    ${ordersCard('Work resumption orders', 'play_circle', named('work resumption').map(d => orderEntry(d, editable)).join(''), 'No work resumption orders.', add(wr))}
+    ${ordersCard('Work suspension orders', 'pause_circle', chains.map(([s0, list]) => orderEntry(s0, editable, '', documents) + list.map(d => orderEntry(d, editable, 'nested', documents)).join('')).join('') + orphans.map(d => orderEntry(d, editable, '', documents)).join(''), 'No work suspension orders.', add(ws))}
+    ${ordersCard('Work resumption orders', 'play_circle', L.byEffectivity(named('work resumption')).map(d => orderEntry(d, editable)).join(''), 'No work resumption orders.', add(wr))}
   </div>`;
 }
 
@@ -4523,17 +5093,55 @@ function recommendationsForm(c, month, saved) {
   d.showModal();
 }
 
-/** The print bar's right side: Recommendations (monthly) and Signatories, for those who can edit the project, and the Print button. */
-const printActions = (c, label, monthly = false) => `<span class="print-actions">${L.canEdit(c.project, s.user.uid, s.claims) ? `${monthly ? `<button class="text-btn" id="recommendations">${icon('edit', 'sm')}Recommendations</button>` : ''}<button class="text-btn" id="signatories">${icon('edit', 'sm')}Signatories</button>` : ''}
-  <button class="btn" id="do-print" disabled>${icon('print', 'sm')}${label}</button></span>`;
-const bindSignatories = (c, mode) => { const b = document.getElementById('signatories'); if (b) b.onclick = () => signatoriesForm(c, mode); };
+/**
+ * The print bar's right side: Recommendations (monthly) and Signatories, for those who can edit the project; the
+ * downloads, `kind` ('xlsx' Excel for the abstracts and the bar chart, 'doc' Word for the reports) and PDF; and Print.
+ */
+const printActions = (c, label, kind, monthly = false) => `<span class="print-actions">${L.canEdit(c.project, s.user.uid, s.claims) ? `${monthly ? `<button class="text-btn" id="recommendations">${icon('edit', 'sm')}Recommendations</button>` : ''}<button class="text-btn" id="signatories">${icon('edit', 'sm')}Signatories</button>` : ''}
+  ${downloadButtons(kind)}<button class="btn" id="do-print" disabled>${icon('print', 'sm')}${label}</button></span>`;
+const downloadButtons = kind => `<button class="text-btn" data-export="${kind}">${icon(kind === 'xlsx' ? 'table_view' : 'description', 'sm')}${kind === 'xlsx' ? 'Excel' : 'Word'}</button>
+  <button class="text-btn" data-export="pdf">${icon('picture_as_pdf', 'sm')}PDF</button>`;
+/** Binds the print bar: Signatories (none on the profile, `mode` null) and the downloads. */
+const bindSignatories = (c, mode) => {
+  const b = document.getElementById('signatories');
+  if (b && mode) b.onclick = () => signatoriesForm(c, mode);
+  main.querySelectorAll('[data-export]').forEach(x => { x.onclick = () => download(c, x); });
+};
+
+/**
+ * A print page's download: Excel or Word made here from the sheet as drawn (shared/export.js), or the bar chart's Excel
+ * from the chart (page.sheetModel), named as the PDF would be. PDF is Print, as the browser's "Save as PDF" printer
+ * writes it (a page cannot write a PDF itself), with the billing abstract's warning. Waits, like Print, for the photos.
+ */
+async function download(c, button) {
+  const print = document.getElementById('do-print'), kind = button.dataset.export, X = globalThis.SheetExport;
+  if (print.disabled) { announce('The sheet is still being prepared. Try again in a moment.'); return; }
+  if (kind === 'pdf') { print.click(); return; }
+  const sheet = document.getElementById('sheet'), title = document.title, name = title.replace(/[^A-Za-z0-9 .,()_-]/g, '_').trim().slice(0, 120) || 'NHA Report';
+  button.disabled = true;
+  try {
+    const blob = kind === 'xlsx'
+      ? new Blob([await X.xlsx(/^chart-/.test(c.page.sub) ? c.page.sheetModel() : sheet, title.split(' - ')[0])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      : new Blob([await X.doc(sheet, title)], { type: 'application/msword' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${name}.${kind}` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  } catch (x) {
+    console.error(x);
+    tell(`The ${kind === 'xlsx' ? 'Excel' : 'Word'} file could not be made.`, 'Try again, or download the PDF.');
+  } finally {
+    button.disabled = false;
+  }
+}
 
 /* ---------- Weekly report print (BlueBookForms.weeklyReport on an A4 sheet) ---------- */
 
 async function drawPrint(c) {
   if (/^\d{4}-\d{2}$/.test(c.page.sub || '')) return drawMonthlyPrint(c);
+  if (/^mir-\d{4}-\d{2}$/.test(c.page.sub || '')) return drawInspectionPrint(c);
   if (c.page.sub === 'sdp') return drawSdpPrint(c);
   if (c.page.sub === 'profile') return drawProfilePrint(c);
+  if (/^chart-\d+$/.test(c.page.sub || '')) return drawChartPrint(c);
   if (/^apa-/.test(c.page.sub || '')) return drawAbstractPrint(c);
   if (/^(abstract|monthly)-/.test(c.page.sub || '')) return drawActualAbstractPrint(c);
   const { page, project, of, documents, weekly } = c;
@@ -4543,7 +5151,7 @@ async function drawPrint(c) {
   // The file name "Save as PDF" offers, as the phone names it (BlueBookPrint.pdfName).
   document.title = `Weekly Report - ${(report.reportingWeek || '').replace(/^Week \d+: /, '')}`;
   const token = page.printToken = {};
-  main.innerHTML = `<div class="print-bar no-print">${back}${printActions(c, 'Preparing photos…')}</div>
+  main.innerHTML = `<div class="print-bar no-print">${back}${printActions(c, 'Preparing photos…', 'doc')}</div>
     <p class="muted no-print print-note">A4, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     <div class="bb-scroll"><div class="bb" id="sheet"></div></div>`;
   bindSignatories(c, 'weekly');
@@ -4567,18 +5175,73 @@ async function drawPrint(c) {
 }
 
 /** The Project Profile sheet (BlueBookForms.projectProfile, Print on the Summary's profile card) for `#/p/<id>/print/profile`. */
-function drawProfilePrint({ page, project, documents }) {
+function drawProfilePrint(c) {
+  const { page, project, documents } = c;
   document.title = `Project Profile - ${project.name}`; // the file name "Save as PDF" offers, as on the phone
   // 12 mm page margins, as the phone prints this sheet (not the 6 mm of its full-page prints).
   main.innerHTML = `<style>@page { margin: 12mm; }</style><div class="print-bar no-print"><a class="text-btn back" href="#/p/${esc(page.id)}">${icon('arrow_back', 'sm')}Summary</a>
-      <button class="btn" id="do-print">${icon('print', 'sm')}Print</button></div>
+      <span class="print-actions">${downloadButtons('doc')}<button class="btn" id="do-print">${icon('print', 'sm')}Print</button></span></div>
     <p class="muted no-print print-note">A4, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     <div class="bb-scroll"><div class="bb" id="sheet">${P.projectProfileHtml({
       project, docs: documents, asOf: today(), banner: 'blue-book-header.png',
       // The phone's Prepared By is the person printing; an account without an office reads as the district office.
       preparer: { name: s.profile.name || '', title: s.profile.title || '', office: s.profile.office || 'Bulacan District Office' },
     })}</div></div>`;
+  bindSignatories(c, null);
   document.getElementById('do-print').onclick = () => window.print();
+}
+
+/**
+ * The bar chart / S-curve with cash flow of one chart (Print on the Bar chart page and the Summary's card) for
+ * `#/p/<id>/print/chart-<n>`, 0 the original: the office's sheet less its PERT/CPM network, which the app has no data
+ * for. It is one long sheet cut into as many landscape pages as picked here (a page for every eight months unless
+ * picked), to tape side by side, on the paper picked here (A3, the A4 sheet enlarged to the page, unless picked); both
+ * are kept in this browser. A sheet taller than the page (many items) is drawn wider and shrunk onto it, so the
+ * signers stay on the same pages. On the screen the whole sheet is shrunk to fit across, the cuts as dashed lines,
+ * until Full size is pressed.
+ * Website only. Its signers are the billing abstract's four, and Approved by is a line to sign.
+ */
+function drawChartPrint(c) {
+  const { page, project, documents } = c, versions = L.chartVersions(project.barChartJson), index = Number(page.sub.slice(6)), version = versions[index];
+  const back = `<a class="text-btn back" href="#/p/${esc(page.id)}/chart">${icon('arrow_back', 'sm')}Bar chart</a>`;
+  if (!version) { drawOnce(main, `${back}<p class="muted" role="alert">This bar chart was removed or does not exist.</p>`); return; }
+  const name = i => versions[i].label || `Chart ${i + 1}`, choices = [0, 1, 2, 3, 4, 5, 6], asked = Number(kept(c, 'chart-pages') ?? 0), pages = choices.includes(asked) ? asked : 0, paper = /A4/.test(kept(c, 'chart-paper')) ? 'A4' : 'A3';
+  const build = wide => P.barChartPages({ project, docs: documents, version, index, pages, wide, signatories: P.billingSignatories(project, s.profile), banner: 'blue-book-header.png' }), sheets = build(285);
+  document.title = `Bar Chart - ${name(index)}`; // the file name "Save as PDF" offers
+  main.innerHTML = `<style>@page { size: ${paper} landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print', 'xlsx')}</div>
+    <div class="print-opts no-print">${versions.length > 1 ? `<div class="chips" role="group" aria-label="Chart">${versions.map((_, i) => `<button type="button" data-chart="${i}" aria-pressed="${i === index}">${esc(name(i))}</button>`).join('')}</div>` : ''}
+      <label class="field row">Pages to join<select id="chart-pages">${choices.map(n => `<option value="${n}"${n === pages ? ' selected' : ''}>${n || `Auto (${sheets.length})`}</option>`).join('')}</select></label>
+      <label class="field row">Paper<select id="chart-paper">${['A3', 'A4'].map(p => `<option${p === paper ? ' selected' : ''}>${p}</option>`).join('')}</select></label>
+      <div class="chips"><button type="button" id="chart-big" aria-pressed="false">Full size</button></div>
+      <p class="muted print-note">${paper} landscape, ${sheets.length === 1 ? 'one page' : `one long sheet on ${sheets.length} pages: tape them side by side, cut where the dashed lines are`}. Pick ${paper} as the paper in the print window. The PERT/CPM network is not drawn.</p></div>
+    <div class="bb-scroll"><div class="bb full land tiles" id="sheet">${sheets.join('')}</div></div>`;
+  // A landscape A4 holds 198 mm down (196 here, for the rounding): a taller sheet is drawn that much wider and shrunk onto the page, which it then still fills across.
+  // A3 is the A4 page enlarged ((420 - 12) / (297 - 12)). A millimetre is 96/25.4 px.
+  const sheet = document.getElementById('sheet'), PX = 96 / 25.4, shrink = Math.min(1, 196 * PX / sheet.firstElementChild.offsetHeight);
+  if (shrink < 1) sheet.innerHTML = build(285 / shrink).join('');
+  sheet.style.setProperty('--z', shrink * (paper === 'A3' ? 1.43 : 1));
+  document.getElementById('chart-big').onclick = e => e.target.setAttribute('aria-pressed', sheet.classList.toggle('big')); // to read it: full size, scrolled sideways
+  // The whole sheet across the screen, however many pages long, with its 6 mm around it.
+  new ResizeObserver(() => sheet.style.setProperty('--fit', Math.min(1, (sheet.parentElement.clientWidth - 2) / ((sheets.length * 285 / shrink + 12) * PX)))).observe(sheet.parentElement);
+  main.querySelectorAll('[data-chart]').forEach(b => { b.onclick = () => { location.hash = `#/p/${page.id}/print/chart-${b.dataset.chart}`; }; });
+  for (const [id, value] of [['chart-pages', Number], ['chart-paper', String]]) document.getElementById(id).onchange = e => { keep(c, id, value(e.target.value)); drawChartPrint(c); document.getElementById(id).focus(); };
+  // Excel: the chart as an item a row and its bars in 5-day cells, with the print's heading and signers.
+  page.sheetModel = () => {
+    const sig = P.billingSignatories(project, s.profile), cost = (version.items || []).reduce((t, i) => t + (Number(i.amount) || 0), 0);
+    const end = index > 0 ? L.revisedCompletion(project, documents) ?? L.effectiveCompletion(project) : project.completionDateOriginal;
+    const signer = (title, k) => [title, sig[`${k}Name`], [sig[`${k}Position`], sig[`${k}Office`]].filter(x => (x || '').trim()).join('\n')];
+    return globalThis.SheetExport.chartModel(version, {
+      name: `${name(index)}${index > 0 ? ` · from ${P.longDate(version.effective)}` : ''}`, durationDays: index > 0 ? 0 : project.contractDurationDays,
+      rows: [['PROJECT TITLE', project.name, 'CONTRACT COST', P.peso(cost)], ['LOCATION', project.location, 'CONTRACT DURATION', `${project.contractDurationDays ?? 0} calendar days`],
+        ['CONTRACTOR', project.contractor, 'CONTRACT PERIOD', `${P.longDate(project.dateStarted)} - ${P.longDate(end)}`]],
+      banner: 'blue-book-header.png',
+      signers: [signer('Prepared by:', 'prepared'), signer('Checked by:', 'checked'), signer('Reviewed by:', 'reviewed'), signer('Recommending Approval:', 'recommended'), ['Approved by:', '', '']],
+    });
+  };
+  bindSignatories(c, 'billing');
+  const btn = document.getElementById('do-print');
+  btn.disabled = false;
+  btn.onclick = () => window.print();
 }
 
 /**
@@ -4593,7 +5256,7 @@ function drawActualAbstractPrint(c) {
   const back = `<a class="text-btn back" href="#/p/${esc(page.id)}/actual/${monthly ? 'monthly/' : ''}${esc(asOf)}">${icon('arrow_back', 'sm')}Actual Accomplishment</a>`;
   if (!abstract) { drawOnce(main, `${back}<p class="muted" role="alert">${esc(made?.error || 'This abstract was deleted or does not exist.')}</p>`); return; }
   document.title = `Abstract of Physical Accomplishment - As of ${L.displayDate(asOf)}`; // the file name "Save as PDF" offers
-  main.innerHTML = `<style>@page { size: A4 landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print')}</div>
+  main.innerHTML = `<style>@page { size: A4 landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print', 'xlsx')}</div>
     <p class="muted no-print print-note">A4 landscape, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     <div class="bb-scroll"><div class="bb full land" id="sheet">${P.actualAbstractHtml({
       project, docs: documents, abstract, signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png',
@@ -4616,17 +5279,19 @@ function drawAbstractPrint(c) {
   const back = `<a class="text-btn back" href="#/p/${esc(page.id)}/actual/${esc(asOf)}">${icon('arrow_back', 'sm')}Actual Accomplishment</a>`;
   if (!abstract) { drawOnce(main, `${back}<p class="muted" role="alert">This abstract was deleted or does not exist.</p>`); return; }
   document.title = `Billing Abstract - As of ${L.displayDate(asOf)}`; // not the detailed abstract's name, so the two PDFs do not replace each other
-  const [acquisition, development, housing] = L.abstractLineAmounts(abstract);
+  // A community facility's sheet is the abstract's own rows: only the period is typed.
+  const facility = L.isCommunityFacility(project.projectType);
+  const [acquisition, development, housing] = facility ? [0, 0, 0] : L.abstractLineAmounts(abstract);
   const typed = page.billing ??= { covered: '', lots: '', development: '', m1: '', m2: '' };
   const box = (name, label, attrs = ' inputmode="decimal" placeholder="0"') => `<label class="field">${label}<input name="${name}" autocomplete="off" value="${esc(typed[name])}"${attrs}></label>`;
   // The box being typed in, when a record arrives mid-typing: it keeps the cursor after the redraw.
   const active = document.activeElement?.closest?.('#apa-typed') ? document.activeElement : null;
-  main.innerHTML = `<style>@page { size: A4 landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print')}</div>
+  main.innerHTML = `<style>@page { size: A4 landscape; }</style><div class="print-bar no-print">${back}${printActions(c, 'Print', 'xlsx')}</div>
     <p class="muted no-print print-note">A4 landscape, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     ${section('This billing', 'receipt_long', `<div class="apa-typed" id="apa-typed">${box('covered', 'Period covered', '')}
         ${acquisition > 0 ? box('lots', 'Land acquisition (lots)') : ''}${development > 0 ? box('development', 'Land development (lots)') : ''}
         ${housing > 0 ? box('m1', 'Milestone 1 (units)') + box('m2', 'Milestone 2 (units)') : ''}</div>
-      <p class="muted small">Previous is what the billings saved up to ${esc(L.displayDate(asOf))} came to. Nothing typed here is saved.</p>
+      <p class="muted small">${facility ? `The sheet is the abstract as of ${esc(L.displayDate(asOf))}.` : `Previous is what the billings saved up to ${esc(L.displayDate(asOf))} came to.`} Nothing typed here is saved.</p>
       <div class="n-watch" id="apa-warn" role="status"></div>`, 'no-print')}
     <div class="bb-scroll"><div class="bb full land" id="sheet"></div></div>`;
   // A blank or unreadable number is 0 (parseAmount takes no minus sign, so a negative is 0 too).
@@ -4640,7 +5305,7 @@ function drawAbstractPrint(c) {
       signatories: P.billingSignatories(project, s.profile), banner: 'blue-book-header.png',
     });
     // Billed above the work done is only warned of: the sheet still prints.
-    warnings = L.billingAbstractWarnings(abstract, L.billingAbstract(project, documents, payments, abstract, period, units));
+    warnings = facility ? [] : L.billingAbstractWarnings(abstract, L.billingAbstract(project, documents, payments, abstract, period, units));
     document.getElementById('apa-warn').innerHTML = warnings.map(w => `<p>${icon('warning', 'sm')}${esc(w)}</p>`).join('');
   };
   drawSheet();
@@ -4664,7 +5329,7 @@ async function drawMonthlyPrint(c) {
   document.title = `Monthly Report - ${month}`;
   const token = page.printToken = {};
   main.innerHTML = `<div class="print-bar no-print"><a class="text-btn back" href="#/p/${esc(page.id)}/progress">${icon('arrow_back', 'sm')}Monthly reports</a>
-      ${printActions(c, 'Preparing…', true)}</div>
+      ${printActions(c, 'Preparing…', 'doc', true)}</div>
     <p class="muted no-print print-note">A4, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
     <div class="bb-scroll"><div class="bb" id="sheet"></div></div>`;
   bindSignatories(c, 'monthly');
@@ -4674,10 +5339,47 @@ async function drawMonthlyPrint(c) {
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = P.monthlyReportHtml({
     project, month: page.sub, weeks: L.monthReports(weekly, month), payments, issues: of('project_issues'), docs: documents,
-    // shortcut: weather comes only from the logs synced with weekly reports; the phone also counts days not in a report.
-    weather: weekly.flatMap(r => (Array.isArray(r._weather) ? r._weather : [])),
-    saved,
+    saved, declarations: of('unworkable_declarations'),
     signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png',
+  });
+  await Promise.all([...sheet.querySelectorAll('img')].map(img => img.decode().catch(() => {})));
+  if (page.printToken !== token) return;
+  const btn = document.getElementById('do-print');
+  btn.disabled = false;
+  btn.innerHTML = `${icon('print', 'sm')}Print`;
+  btn.onclick = () => window.print();
+}
+
+/** The Monthly Inspection Report (BlueBookForms.monthlyInspection) for `#/p/<id>/print/mir-2026-09`; its photos are the ones chosen on the Monthly tab. */
+async function drawInspectionPrint(c) {
+  const { page, project, of, documents, weekly } = c;
+  const key = page.sub.slice(4), month = P.monthName(key);
+  page.month = month; page.chips.progress = 'Monthly'; // the back link returns to this month
+  document.title = `Monthly Inspection Report - ${month}`;
+  const token = page.printToken = {};
+  main.innerHTML = `<div class="print-bar no-print"><a class="text-btn back" href="#/p/${esc(page.id)}/progress">${icon('arrow_back', 'sm')}Monthly reports</a>
+      ${printActions(c, 'Preparing photos…', 'doc')}</div>
+    <p class="muted no-print print-note">A4, as the phone prints it. Choose "Save as PDF" in the print window to keep a copy.</p>
+    <div class="bb-scroll"><div class="bb" id="sheet"></div></div>`;
+  bindSignatories(c, 'monthly');
+  const { weeks, previous } = P.inspectionWeeks(weekly, key);
+  const saved = of('monthly_reports').find(r => (r.reportingMonth || '').trim().toLowerCase() === month.toLowerCase());
+  const inspection = L.inspectionOf(saved?.inspectionJson);
+  // The photos chosen on the Monthly tab, with their titles from the weekly reports; one that will not open is left out, as on the phone.
+  const details = Object.assign({}, ...weeks.map(w => L.photoDetails(w.photoDetailsJson)));
+  const photos = [];
+  for (const ref of inspection.photos) {
+    const src = await photoUrl(ref);
+    if (src) photos.push({ src, title: details[ref]?.title || '', takenAt: details[ref]?.takenAt || '' });
+  }
+  if (page.printToken !== token || page !== s.page) return;
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = P.monthlyInspectionHtml({
+    project, month: key, weeks, previous, docs: documents, issues: of('project_issues'),
+    letters: L.mergedLetters(of('contractor_letters'), documents), inspection, photos,
+    // shortcut: weather comes only from the logs synced with weekly reports, as on the monthly form.
+    weather: weekly.flatMap(r => (Array.isArray(r._weather) ? r._weather : [])),
+    signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png', declarations: of('unworkable_declarations'),
   });
   await Promise.all([...sheet.querySelectorAll('img')].map(img => img.decode().catch(() => {})));
   if (page.printToken !== token) return;
@@ -4761,10 +5463,27 @@ async function planBytes(refText) {
   }
 }
 
+const PLAN_CACHE = 'plan-pdfs';
+/**
+ * The plan PDF's bytes, downloaded once and kept in the browser (Attachments.ensureLocal on the phone): an uploaded
+ * file is never replaced under its name, so a kept copy stays right. Without Cache Storage (not https) it downloads each time.
+ * shortcut: every plan opened is kept until Sign out; prune old ones if browsers start to complain about space.
+ */
+async function planPdfBytes(refText) {
+  const key = `/plan-pdf/${L.storagePathOf(refText)}`;
+  const box = await globalThis.caches?.open(PLAN_CACHE).catch(() => null);
+  const kept = await box?.match(key);
+  if (kept) return kept.arrayBuffer();
+  const data = await planBytes(refText);
+  // A copy: pdf.js hands `data` to its worker, which empties it.
+  box?.put(key, new Response(data.slice(0))).catch(() => {});
+  return data;
+}
+
 let pdfjs;
 /** The plan PDF opened with pdf.js; the caller destroys it. */
 async function openPlan(refText) {
-  const data = await planBytes(refText);
+  const data = await planPdfBytes(refText);
   pdfjs ||= await import('./vendor/pdfjs/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.mjs';
   // shortcut: no CJK cmaps are bundled; a plan with CJK text in non-embedded fonts would draw that text wrong.

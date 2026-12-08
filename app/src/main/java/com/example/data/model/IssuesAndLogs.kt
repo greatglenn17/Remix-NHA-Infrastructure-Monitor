@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -119,14 +120,49 @@ data class ProjectPayment(
     val unitPrice: Double = 0.0,
     // Percent of the gross held back; balances stay on the gross.
     val retentionPct: Double = 0.0,
+    // A community facility's deductions from the check (facilityDeductions); they leave the billed share and balances alone.
+    // The SQL default lets a billing synced without them (an older website or app) still be stored.
+    @ColumnInfo(defaultValue = "0") val recoupmentAmount: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val vatAmount: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val withholdingAmount: Double = 0.0,
     // Cross-device sync identity and version; see RecordSyncSchema.
     val uuid: String = UUID.randomUUID().toString(),
     val revision: Long = 1,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
-/** What is paid after retention. */
-val ProjectPayment.netAmount: Double get() = grossAmount * (1 - retentionPct / 100)
+/**
+ * [pct]% of [gross] to the centavo, half a centavo up, as on the official billing (logic.js pctOf). Worked in whole
+ * centavos: 1,282.35 × 10% in floating point is just under 128.235 and would round down.
+ */
+fun pctOf(gross: Double, pct: Double): Double = Math.round(Math.round(gross * 100) * pct / 100) / 100.0
+
+/** What is paid after retention, held to the centavo. */
+val ProjectPayment.netAmount: Double get() = grossAmount - pctOf(grossAmount, retentionPct)
+
+/** The check: the net after retention less recoupment, VAT and withholding (logic.js paidAmount). */
+val ProjectPayment.paidAmount: Double get() = netAmount - recoupmentAmount - vatAmount - withholdingAmount
+
+/**
+ * A community facility's recoupment (15%, but no more than the advance [left] to recoup), VAT (5% ÷ 1.12) and withholding
+ * tax (2% ÷ 1.12) of [gross], to the centavo, as on the website. Without an advance ([left] null) the recoupment is the full 15%.
+ */
+fun facilityDeductions(gross: Double, left: Double? = null): List<Double> =
+    listOf(minOf(pctOf(gross, 15.0), left ?: Double.POSITIVE_INFINITY), pctOf(gross, 5 / 1.12), pctOf(gross, 2 / 1.12))
+
+/**
+ * A community facility's advance payment (logic.js ADVANCE_PAYMENT): its first billing, 15% of the original contract, paid
+ * in full and paid back through the recoupment of the billings after it. It is not work billed, so it stays out of the
+ * billed share and balances (ProjectDao leaves it out of the billings).
+ */
+const val ADVANCE_PAYMENT = "Advance payment"
+val ProjectPayment.isAdvance: Boolean get() = billingType == ADVANCE_PAYMENT
+fun advanceAmount(originalCost: Double) = pctOf(originalCost, 15.0)
+
+/** What is still to recoup of the [advances], from every billing in [payments] but [except] (the one being edited); null without an advance. */
+fun advanceLeft(advances: List<ProjectPayment>, payments: List<ProjectPayment>, except: ProjectPayment? = null): Double? =
+    if (advances.isEmpty()) null
+    else maxOf(0.0, Math.round((advances.sumOf { it.grossAmount } - payments.filter { it.uuid != except?.uuid }.sumOf { it.recoupmentAmount }) * 100) / 100.0)
 
 /**
  * [payments] with each billing's share and balance after it on the net. A billing saves them from the gross, with

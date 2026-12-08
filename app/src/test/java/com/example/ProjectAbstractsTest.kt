@@ -129,6 +129,23 @@ class ProjectAbstractsTest {
             ProjectAbstracts.standing(project, emptyList(), uploaded)
         )
         assertEquals(listOf("+4.66%", "-7.58%", "0.00%", "-"), listOf(4.66, -7.58, 0.0, null).map(ProjectAbstracts::diffText))
+
+        // A community facility: its abstract's works, as on its weekly form ("Housing Units" is a row under ROOFING WORKS), then the overall.
+        val hall = charted.copy(projectType = "Community Facility")
+        val works = uploaded.copy(overallPct = 53.69, rowsJson = ProjectAbstracts.rowsJson(listOf(
+            row("part", "I", "ROADS"), row("subtotal", "", "Sub-Total (Roads)", 50.0, listOf(null, null, 100.5)),
+            row("part", "II", "ROOFING WORKS"), row("item", "A", "Housing Units", 30.0), row("subtotal", "", "Sub-Total (Roofing Works)", 30.0, listOf(null, null, 12.3)),
+            row("part", "III", "EXTRA WORKS"), row("subtotal", "", "Sub-Total (Extra Works)", 20.0, listOf(null, null, 0.0)), row("total", "", "GRAND TOTAL", 100.0))))
+        assertEquals(
+            listOf(
+                ProjectAbstracts.Standing("ROADS", 73.0, 100.0, 27.0),
+                ProjectAbstracts.Standing("ROOFING WORKS", 23.0, 12.3, -10.7),
+                ProjectAbstracts.Standing("EXTRA WORKS", 0.0, 0.0, 0.0),
+                ProjectAbstracts.Standing("Overall", 53.0, 53.69, 0.69),
+            ),
+            ProjectAbstracts.standing(hall, emptyList(), works)
+        )
+        assertEquals(listOf("Overall"), ProjectAbstracts.standing(hall, emptyList(), works.copy(rowsJson = "[]")).map { it.name })
     }
 
     // The same figures as web/logic.test.mjs "monthly abstract: to date from the latest abstract, previous from the one at the end of the month before".
@@ -262,6 +279,31 @@ class ProjectAbstractsTest {
         val wide = BlueBookForms.actualAbstract(project, emptyList(), abstract("2025-03-14").copy(equivUnits = 1370.0), signatories)
         assertTrue(!wide.contains("EQUIVALENT"))
         assertTrue(wide.contains(">100,000.00</td><td class='n'>25.00%</td></tr>")) // 2.1.1's row ends at its to date, though it carries a balance and equivalent units
+        // An approved time extension and variation order: the contract's own figures stay, and the REVISED lines say what they made of them.
+        fun order(name: String, status: String = "Approved") = PendingDocument(projectId = 1, documentName = name, status = status, remarks = "")
+        val orders = listOf(order("Time Extension No. 1 - 30 Days"), order("Variation Order No. 1 - PHP 500,000.00"), order("Time Extension No. 2 - 15 Days", "Pending"))
+        val top = BlueBookForms.actualAbstract(project, orders, abstract("2025-03-14"), signatories)
+        assertTrue(top.contains("CONTRACT DURATION</td><td>: 360 C.D.</td>"))
+        assertTrue(top.contains("COMPLETION DATE</td><td>: December 31, 2025</td>"))
+        assertTrue(top.contains("CONTRACT COST</td><td class='pc'>:</td><td>Php 10,000,000.00</td><td class='pl'>REVISED CONTRACT DURATION</td><td>: 360 C.D. + 30 C.D. (T.E. 1) = 390 C.D.</td>"))
+        assertTrue(top.contains("REVISED CONTRACT COST</td><td class='pc'>:</td><td>Php 10,500,000.00</td><td class='pl'>REVISED COMPLETION DATE</td><td>: January 25, 2026</td>"))
+        assertTrue(!html.contains("REVISED")) // nothing approved: no REVISED lines
+        // A time extension alone: no cost line beside the revised completion date.
+        assertTrue(BlueBookForms.actualAbstract(project, orders.take(1), abstract("2025-03-14"), signatories).contains("<tr><td class='pl'></td><td class='pc'></td><td></td><td class='pl'>REVISED COMPLETION DATE</td>"))
+        // An abstract in terms of a variation order prints as its sheet: Original beside V.O.#1 under QTY, UNIT COST and AMOUNT.
+        val none = none3
+        val revised = BlueBookForms.actualAbstract(project, emptyList(), abstract("2025-03-14").copy(rowsJson = ProjectAbstracts.rowsJson(listOf(
+            AbstractExcel.Row("part", "I", "GENERAL REQUIREMENTS", null, "", null, null, none, none, none, none2, was = listOf(none)),
+            AbstractExcel.Row("item", "A", "Mobilization", 1.0, "lot", 400.0, 400.0, none, none, listOf(0.5, 200.0, 50.0), none2, was = listOf(listOf(1.0, 300.0, 300.0))),
+            AbstractExcel.Row("item", "B", "Extra work", 2.0, "sets", 50.0, 100.0, none, none, none, none2), // made after the upload: no was
+            AbstractExcel.Row("total", "", "GRAND TOTAL", null, "", null, 500.0, none, none, listOf(null, 200.0, 40.0), none2, was = listOf(listOf(null, null, 300.0)))
+        ))), signatories)
+        fun prints(vararg cells: String) = assertTrue(cells.joinToString(), Regex(cells.joinToString("<td[^>]*") { ">" + Regex.escape(it) + "</td>" } + "</tr>").containsMatchIn(revised))
+        assertTrue(revised.contains("<th rowspan='2' colspan='2'>QTY</th><th rowspan='3'>UNIT</th><th rowspan='2' colspan='2'>UNIT COST</th><th rowspan='2' colspan='2'>AMOUNT</th>"))
+        assertTrue(revised.contains("<tr>" + "<th>Original</th><th>V.O.#1</th>".repeat(3) + "<th>QTY</th>"))
+        prints("A", "Mobilization", "1", "1", "lot", "300.00", "400.00", "300.00", "400.00", "", "", "", "", "", "", "0.5", "200.00", "50.00%")
+        prints("B", "Extra work", "", "2", "sets", "", "50.00", "", "100.00", "", "", "", "", "", "", "", "", "")
+        prints("GRAND TOTAL", "", "", "", "", "", "300.00", "500.00", "", "", "", "", "", "", "", "200.00", "40.00%")
     }
 
     // The made-up project of web/logic.test.mjs (NEXT_ROWS), figure for figure: Land Acquisition is a part that is its own pay line.
@@ -346,6 +388,10 @@ class ProjectAbstractsTest {
         assertEquals(mapOf(1 to 12.0, 3 to 3408.0, 5 to 625.0), typed)
         assertEquals(170400.0, ProjectAbstracts.nextRows(rows, typed)[3].period[1])
         assertEquals(mapOf(1 to 12.0, 3 to 120.0, 5 to 12.5), ProjectAbstracts.houses(rows, typed, 370, back = true)) // a saved abstract's quantities back as houses
+        // The New abstract's hint beside a house line's previous: 3,408 sq.m of 10,508 over 370 units is 120 units.
+        assertEquals("≈ 120 units", ProjectAbstracts.unitsText(rows[3], 3408.0, 370))
+        assertEquals("≈ 35.21 units", ProjectAbstracts.unitsText(rows[3], 1000.0, 370))
+        assertEquals("≈ 1 unit", ProjectAbstracts.unitsText(rows[3], 28.4, 370))
         assertTrue(ProjectAbstracts.houses(rows, mapOf(3 to Double.NaN), 370)[3]!!.isNaN())
         // A quantity that does not split evenly comes back to the houses typed.
         assertEquals(mapOf(3 to 7.0), ProjectAbstracts.houses(rows, ProjectAbstracts.houses(rows, mapOf(3 to 7.0), 9), 9, back = true))

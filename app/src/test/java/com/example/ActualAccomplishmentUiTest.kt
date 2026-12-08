@@ -1,6 +1,12 @@
 package com.example
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -28,6 +34,7 @@ import com.example.data.model.WeeklyReport
 import com.example.ui.detail.ProjectSection
 import com.example.ui.detail.ProjectSectionTabs
 import com.example.ui.detail.sections.ActualAccomplishmentSection
+import com.example.ui.detail.sections.abstractRowColor
 import com.example.ui.dialogs.AddWeeklyReportDialog
 import com.example.ui.dialogs.WeeklyDrafts
 import com.example.ui.theme.NHATheme
@@ -73,7 +80,7 @@ class ActualAccomplishmentUiTest {
     private val typed = SemanticsMatcher.keyIsDefined(SemanticsActions.SetText)
 
     @Config(qualifiers = "w360dp-h640dp")
-    @Test fun allFiveSectionTabs_fitA360dpPhone() {
+    @Test fun allSixSectionTabs_fitA360dpPhone() {
         rule.setContent { NHATheme(themeMode = AppThemeMode.LIGHT) { ProjectSectionTabs(ProjectSection.ACTUAL) {} } }
         val cut = ProjectSection.entries.mapNotNull { s ->
             val layout = mutableListOf<TextLayoutResult>()
@@ -123,6 +130,17 @@ class ActualAccomplishmentUiTest {
         rule.setContent { NHATheme(themeMode = AppThemeMode.LIGHT) { ActualAccomplishmentSection(project, emptyList(), emptyList(), "", null, null, {}, { _, _ -> }) } }
         rule.onNodeWithText("No abstract uploaded yet. Upload the Abstract of Physical Accomplishment of the actual work (the \"As of\" one), saved as an Excel workbook (.xlsx).").assertExists()
         rule.onNodeWithTag("upload_abstract").assertDoesNotExist()
+    }
+
+    // Lots and units are a housing project's: a community facility's tab has no such table.
+    @Test fun aCommunityFacility_hasNoLotsAndUnits() {
+        rule.setContent {
+            NHATheme(themeMode = AppThemeMode.LIGHT) {
+                ActualAccomplishmentSection(project.copy(projectType = "Community Facility"), emptyList(), listOf(abstract), "", null, null, {}, { _, _ -> }, units = 100)
+            }
+        }
+        rule.onNodeWithTag("actual_accomplishment").performScrollToNode(hasTestTag("standing_Overall")) // the same card as the table
+        rule.onNodeWithTag("units_table").assertDoesNotExist()
     }
 
     // The work done in lots and units, at the billing abstract's unit costs of 100 units: on the screen, never printed.
@@ -293,6 +311,7 @@ class ActualAccomplishmentUiTest {
         }
         rule.onNodeWithTag("new_abstract").performClick()
         inForm("next_houses_1").assert(hasText("houses × 28.4 = 0 sq.m"))
+        inForm("next_previous_1").assert(hasText("10,508 sq.m · Previous 0 (≈ 0 units)"))
         inForm("next_period_1").performTextReplacement("120")
         inForm("next_houses_1").assert(hasText("houses × 28.4 = 3,408 sq.m"))
         inForm("next_done_1").assert(hasText("To date 3,408"))
@@ -301,6 +320,18 @@ class ActualAccomplishmentUiTest {
         // Made again for that date, the box starts from the houses it saved.
         rule.onNodeWithTag("new_abstract").performClick()
         inForm("next_period_1").assert(hasText("120"))
+    }
+
+    // A housing construction item's previous shows its houses too: 3,408 sq.m of 10,508 over 370 units is 120 units. On the screen only.
+    @Test fun newAbstract_housingItemsPrevious_showsItsUnits() {
+        val done = housing.copy(rowsJson = ProjectAbstracts.rowsJson(ProjectAbstracts.nextRows(houseRows, mapOf(1 to 3408.0))))
+        rule.setContent {
+            NHATheme(themeMode = AppThemeMode.LIGHT) {
+                ActualAccomplishmentSection(project, emptyList(), listOf(done), "Engr. Sample", {}, {}, {}, { _, _ -> }, LocalDate.parse("2026-11-20"), units = 370)
+            }
+        }
+        rule.onNodeWithTag("new_abstract").performClick()
+        inForm("next_previous_1").assert(hasText("10,508 sq.m · Previous 3,408 (≈ 120 units)"))
     }
 
     // Saved again untouched, a house box keeps its quantity: 1,000 sq.m opens as 35.2113 houses, which would be 1,000.0009.
@@ -376,6 +407,24 @@ class ActualAccomplishmentUiTest {
         rule.setContent { NHATheme(themeMode = AppThemeMode.LIGHT) { ActualAccomplishmentSection(project, emptyList(), listOf(grouped), "", null, null, {}, { _, _ -> }) } }
         rule.onNodeWithTag("abstract_row_1").assert(hasText("Site Works"))
         assertEquals(rule.onNodeWithTag("abstract_row_2").fetchSemanticsNode().size.width, rule.onNodeWithTag("abstract_row_1").fetchSemanticsNode().size.width)
+    }
+
+    // Titles (parts, groups) and totals (subtotals, GRAND TOTAL) are filled apart from the pay items and from each other, in both themes.
+    @Test fun abstractRowColor_setsTitlesAndTotalsApart_inBothThemes() {
+        var theme by mutableStateOf(AppThemeMode.LIGHT)
+        var scheme: ColorScheme? = null
+        rule.setContent { NHATheme(themeMode = theme) { scheme = MaterialTheme.colorScheme } }
+        listOf(AppThemeMode.LIGHT, AppThemeMode.DARK).forEach { mode ->
+            theme = mode
+            rule.waitForIdle()
+            val s = scheme!!
+            assertEquals("$mode is the theme shown", mode == AppThemeMode.DARK, s.surface.luminance() < 0.5f)
+            val (title, total, item) = listOf("group", "total", "item").map { abstractRowColor(it, s) }
+            assertEquals(title, abstractRowColor("part", s))
+            assertEquals(total, abstractRowColor("subtotal", s))
+            assertEquals(s.surface, item)
+            assertEquals("$mode: three different fills", 3, setOf(title, total, item).size)
+        }
     }
 
     // "Monthly": the abstract of the month as of a date, computed from the filed ones; it prints, and nothing else is offered.

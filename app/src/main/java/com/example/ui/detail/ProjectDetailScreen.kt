@@ -73,10 +73,12 @@ fun ProjectDetailScreen(
     val developerRequests by viewModel.developerRequests.collectAsState()
     val contractorLetters by viewModel.contractorLetters.collectAsState()
     val projectAbstracts by viewModel.projectAbstracts.collectAsState()
+    val unworkableDeclarations by viewModel.unworkableDeclarations.collectAsState()
     val weeklyReports by viewModel.weeklyReports.collectAsState()
     val monthlyReports by viewModel.monthlyReports.collectAsState()
     val projectIssues by viewModel.projectIssues.collectAsState()
     val projectPayments by viewModel.projectPayments.collectAsState()
+    val projectAdvances by viewModel.projectAdvances.collectAsState()
     val auditLogs by viewModel.auditLogs.collectAsState()
     val dailyWeatherLogs by viewModel.dailyWeatherLogs.collectAsState()
     val section by viewModel.selectedSection.collectAsState()
@@ -110,14 +112,15 @@ fun ProjectDetailScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val printScope = rememberCoroutineScope()
     // Blue Book forms open in a zoomable preview first; its Print button opens the system print screen (A4),
-    // where "Save as PDF" is one of the printers, and its Email button attaches the same pages as a PDF.
-    var preview by remember { mutableStateOf<Pair<String, String>?>(null) }
-    fun printForm(jobName: String, build: suspend () -> String?) {
-        printScope.launch { build()?.let { preview = jobName to it } }
+    // where "Save as PDF" is one of the printers, its Email button attaches the same pages as a PDF, and Download
+    // saves them as a PDF or as the form's [editable] file (Excel for the abstracts, Word for the reports).
+    var preview by remember { mutableStateOf<Triple<String, String, com.example.util.BlueBookPrint.SheetFile?>?>(null) }
+    fun printForm(jobName: String, editable: com.example.util.BlueBookPrint.SheetFile? = null, build: suspend () -> String?) {
+        printScope.launch { build()?.let { preview = Triple(jobName, it, editable) } }
     }
-    preview?.let { (jobName, html) ->
+    preview?.let { (jobName, html, editable) ->
         com.example.ui.components.PrintPreview(
-            title = jobName, html = html,
+            title = jobName, html = html, editable = editable,
             onPrint = { preview = null; com.example.util.BlueBookPrint.print(context, jobName, html) },
             onDismiss = { preview = null },
             onEmail = { preview = null; com.example.util.BlueBookPrint.email(context, jobName, html) }
@@ -254,7 +257,8 @@ fun ProjectDetailScreen(
                             onSaveLetter = viewModel::saveContractorLetter,
                             onDeleteLetter = viewModel::deleteContractorLetter,
                             payments = projectPayments,
-                            onPrintProfile = { printForm("Project Profile - ${currentProject.name}") { viewModel.projectProfileForm(currentProject) } },
+                            onPrintProfile = { printForm("Project Profile - ${currentProject.name}", com.example.util.BlueBookPrint.SheetFile.WORD) { viewModel.projectProfileForm(currentProject) } },
+                            onPrintBarChart = { printForm("Bar Chart - ${currentProject.name}", com.example.util.BlueBookPrint.SheetFile.EXCEL) { viewModel.barChartForm(currentProject) } },
                             today = today,
                             weeklyReports = weeklyReports,
                             onAddWeeklyReport = onAddWeeklyReportClick.takeIf { currentUser.role.hasPermission(Permission.SUBMIT_REPORT) },
@@ -275,11 +279,12 @@ fun ProjectDetailScreen(
                             when (chip) {
                                 "Weekly" -> WeeklyReportsTab(
                                     weeklyReports = weeklyReports,
+                                    facility = com.example.data.model.isCommunityFacility(currentProject.projectType),
                                     currentUserRole = currentUser.role,
                                     onAddWeeklyReportClick = onAddWeeklyReportClick,
                                     onEditWeeklyReportClick = { viewModel.weeklyReportToEdit.value = it; onAddWeeklyReportClick() },
                                     onDeleteWeeklyReportClick = { viewModel.deleteWeeklyReport(it) },
-                                    onPrintWeeklyReportClick = { report -> printWithSignatories = SignatoriesKind.WEEKLY to { s: com.example.util.Signatories -> printForm("Weekly Report - ${report.reportingWeek}") { viewModel.weeklyReportForm(currentProject, report, s) } } }
+                                    onPrintWeeklyReportClick = { report -> printWithSignatories = SignatoriesKind.WEEKLY to { s: com.example.util.Signatories -> printForm("Weekly Report - ${report.reportingWeek}", com.example.util.BlueBookPrint.SheetFile.WORD) { viewModel.weeklyReportForm(currentProject, report, s) } } }
                                 )
                                 "Monthly" -> MonthlyReportsTab(project = currentProject,
                                     monthlyReports = monthlyReports,
@@ -291,7 +296,10 @@ fun ProjectDetailScreen(
                                     onSignOffClick = { report, roleType, status, notes ->
                                         viewModel.updateMonthlySignoff(report, roleType, status, notes)
                                     },
-                                    onPrintMonthClick = { month, weeks -> printWithSignatories = SignatoriesKind.MONTHLY to { s: com.example.util.Signatories -> printForm("Monthly Report - $month") { viewModel.monthlyReportForm(currentProject, month, weeks, s) } } }
+                                    onPrintMonthClick = { month, weeks -> printWithSignatories = SignatoriesKind.MONTHLY to { s: com.example.util.Signatories -> printForm("Monthly Report - $month", com.example.util.BlueBookPrint.SheetFile.WORD) { viewModel.monthlyReportForm(currentProject, month, weeks, s) } } },
+                                    // The monthly report's signatories: Prepared by and Noted by print on the inspection report.
+                                    onPrintInspectionClick = { month -> printWithSignatories = SignatoriesKind.MONTHLY to { s: com.example.util.Signatories -> printForm("Monthly Inspection Report - $month", com.example.util.BlueBookPrint.SheetFile.WORD) { viewModel.monthlyInspectionForm(currentProject, month, s) } } },
+                                    onSaveInspection = { month, saved, weeks, inspection -> viewModel.saveMonthlyInspection(currentProject.id, month, saved, weeks, inspection) }
                                 )
                             "Lots" -> SubdivisionPlanTab(
                                 project = currentProject,
@@ -415,7 +423,11 @@ fun ProjectDetailScreen(
                                 )
                                 "Weather" -> WeatherChartTab(
                                     dailyWeatherLogs = dailyWeatherLogs,
-                                    weeklyReports = weeklyReports
+                                    weeklyReports = weeklyReports,
+                                    project = project,
+                                    documents = pendingDocuments,
+                                    declarations = unworkableDeclarations,
+                                    onSaveDeclaration = if (currentUser.role.hasPermission(Permission.EDIT_REPORT)) { month, days, notice -> viewModel.saveUnworkableDeclaration(project.id, month, days, notice) } else null
                                 )
                                 "Issues" -> IssuesTab(
                                     issues = projectIssues,
@@ -428,6 +440,11 @@ fun ProjectDetailScreen(
                             }
                         }
                     }
+                    ProjectSection.CHART -> com.example.ui.detail.sections.BarChartSection(
+                        currentProject, pendingDocuments, LocalDate.now(),
+                        onSave = { json: String -> viewModel.saveBarChart(currentProject.id, json) }
+                            .takeIf { currentUser.role.hasPermission(Permission.MANAGE_BAR_CHART) }
+                    )
                     ProjectSection.ACTUAL -> {
                         val canUpload = currentUser.role.hasPermission(Permission.SUBMIT_REPORT)
                         com.example.ui.detail.sections.ActualAccomplishmentSection(
@@ -439,7 +456,7 @@ fun ProjectDetailScreen(
                             onDelete = (viewModel::deleteAbstract).takeIf { canUpload },
                             onPrintAbstract = { abstract ->
                                 printWithSignatories = SignatoriesKind.MONTHLY to { s: com.example.util.Signatories ->
-                                    printForm("Abstract of Physical Accomplishment - As of ${com.example.util.ProjectSchedule.displayDate(abstract.asOf)}") {
+                                    printForm("Abstract of Physical Accomplishment - As of ${com.example.util.ProjectSchedule.displayDate(abstract.asOf)}", com.example.util.BlueBookPrint.SheetFile.EXCEL) {
                                         viewModel.actualAbstractForm(currentProject, abstract, s)
                                     }
                                 }
@@ -448,7 +465,7 @@ fun ProjectDetailScreen(
                                 val saleable = com.example.util.SdpSummary.of(allSitesSdpItems).saleable.count
                                 printWithSignatories = SignatoriesKind.BILLING to { s: com.example.util.Signatories ->
                                     // Not the detailed abstract's name, so the two PDFs do not replace each other.
-                                    printForm("Billing Abstract - As of ${com.example.util.ProjectSchedule.displayDate(abstract.asOf)}") {
+                                    printForm("Billing Abstract - As of ${com.example.util.ProjectSchedule.displayDate(abstract.asOf)}", com.example.util.BlueBookPrint.SheetFile.EXCEL) {
                                         viewModel.billingAbstractForm(currentProject, abstract, period, saleable, s)
                                     }
                                 }
@@ -463,6 +480,9 @@ fun ProjectDetailScreen(
                         actualPercent = currentProject.actualAccomplishment,
                         currentUserRole = currentUser.role,
                         isHousing = isHousingProject,
+                        isFacility = com.example.data.model.isCommunityFacility(currentProject.projectType),
+                        advances = projectAdvances,
+                        advanceAmount = com.example.data.model.advanceAmount(currentProject.contractCostOriginal),
                         landPerLot = { date ->
                             com.example.util.BillingAbstract.partAmounts(currentProject, pendingDocuments, runCatching { java.time.LocalDate.parse(date) }.getOrNull())[1] /
                                 com.example.util.BillingAbstract.units(currentProject, com.example.util.SdpSummary.of(allSitesSdpItems).saleable.count)

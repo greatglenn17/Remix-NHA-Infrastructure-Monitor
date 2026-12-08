@@ -3,6 +3,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from './logic.js';
 
+/** The start of a JPEG as a camera writes it: an APP0 segment, then the EXIF with the time taken and the place. */
+function exifJpeg(le, taken, ref = 'N') {
+  const t = new DataView(new ArrayBuffer(208)), u16 = (o, x) => t.setUint16(o, x, le), u32 = (o, x) => t.setUint32(o, x, le);
+  const chars = (o, s) => [...s].forEach((ch, i) => t.setUint8(o + i, ch.charCodeAt(0)));
+  const entry = (o, tag, type, count, value) => { u16(o, tag); u16(o + 2, type); u32(o + 4, count); if (typeof value === 'string') chars(o + 8, value); else u32(o + 8, value); };
+  const rationals = (o, list) => list.forEach(([n, d], i) => { u32(o + i * 8, n); u32(o + i * 8 + 4, d); });
+  chars(0, le ? 'II' : 'MM'); u16(2, 42); u32(4, 8);
+  u16(8, 2); entry(10, 0x8769, 4, 1, 60); entry(22, 0x8825, 4, 1, 100);
+  u16(60, 1); entry(62, 0x9003, 2, 20, 80); chars(80, taken);
+  u16(100, 4); entry(102, 1, 2, 2, ref); entry(114, 2, 5, 3, 160); entry(126, 3, 2, 2, 'E'); entry(138, 4, 5, 3, 184);
+  rationals(160, [[14, 1], [49, 1], [305, 10]]); rationals(184, [[120, 1], [57, 1], [0, 1]]);
+  return new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xE1, 0, 216, 0x45, 0x78, 0x69, 0x66, 0, 0, ...new Uint8Array(t.buffer)]);
+}
+
+test('a picked photo: when and where it was taken, from its EXIF', () => {
+  assert.deepEqual(L.exifDetail(exifJpeg(false, '2026:11:25 11:35:02')), { takenAt: 'Nov 25, 2026 11:35 am', lat: 14.825139, lng: 120.95 });
+  // The other byte order, just after midnight, south of the equator.
+  assert.deepEqual(L.exifDetail(exifJpeg(true, '2026:01:05 00:07:59', 'S')), { takenAt: 'Jan 5, 2026 12:07 am', lat: -14.825139, lng: 120.95 });
+  assert.equal(L.exifDetail(exifJpeg(false, '2026:11:25 13:05:00')).takenAt, 'Nov 25, 2026 1:05 pm');
+  // A camera with no clock set writes zeros: no time, the place still read.
+  assert.deepEqual(L.exifDetail(exifJpeg(false, '0000:00:00 00:00:00')), { lat: 14.825139, lng: 120.95 });
+  // Cut short, a PNG, or nothing at all: no details, and no error.
+  assert.deepEqual(L.exifDetail(exifJpeg(false, '2026:11:25 11:35:02').slice(0, 90)), {});
+  assert.deepEqual(L.exifDetail(new Uint8Array([0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10])), {});
+  assert.deepEqual(L.exifDetail(new Uint8Array(0)), {});
+  // The report stores them with the new photo, as the phone does.
+  const out = L.editedPhotos({ attachedPhotoUrlsJson: '[]', photoDetailsJson: '{}' }, { added: [['nhafile:p/n.jpg', 'Slab', L.exifDetail(exifJpeg(false, '2026:11:25 11:35:02'))]] });
+  assert.deepEqual(JSON.parse(out.photoDetailsJson), { 'nhafile:p/n.jpg': { title: 'Slab', takenAt: 'Nov 25, 2026 11:35 am', lat: 14.825139, lng: 120.95 } });
+});
+
 test('variation order: a title and lines, not the stored name', () => {
   const vo = { documentName: 'Variation Order No. 2 (Deductive) - PHP 1,500,000.50', remarks: 'Reason: Less fill | Date Approved: 2026-11-05' };
   assert.equal(L.variationTitle(vo.documentName), 'Variation Order No. 2');
@@ -127,6 +157,16 @@ test('days left, schedule words, dates, money, attachment paths', () => {
   assert.equal(L.shownWord('100% / RFO'), '100% / RFO');
   assert.equal(L.formatPhp(-1234.5), '-₱1,234.50');
   assert.equal(L.netAmount({ grossAmount: 1000, retentionPct: 10 }), 900);
+  // Retention to the centavo, half up, as the official billing has it: 10% of 1,282.35 is 128.24, not floating point's 128.23499….
+  assert.equal(L.pctOf(1282.35, 10), 128.24);
+  assert.equal(L.netAmount({ grossAmount: 1282.35, retentionPct: 10 }), 1154.11);
+  assert.equal(L.formatPhp(L.paidAmount({ grossAmount: 1282.35, retentionPct: 10, ...L.facilityDeductions(1282.35) })), '₱881.61');
+  // A community facility: 10% retention, 15% recoupment, VAT 5% ÷ 1.12 and withholding 2% ÷ 1.12, each to the centavo.
+  const cut = L.facilityDeductions(1_000_000);
+  assert.deepEqual(cut, { recoupmentAmount: 150000, vatAmount: 44642.86, withholdingAmount: 17857.14 });
+  assert.equal(L.paidAmount({ grossAmount: 1_000_000, retentionPct: 10, ...cut }), 687500);
+  assert.equal(L.paidAmount({ grossAmount: 1000, retentionPct: 10 }), 900);
+  assert.deepEqual(L.billingErrors({ date: '2026-11-10', grossAmount: '1000', withholdingAmount: 'x' }), ['The withholding tax must be a number.']);
   assert.equal(L.isOpenIssue({ status: 'Pending' }), true);
   assert.equal(L.isOpenIssue({ status: 'Resolved' }), false);
   // Saved before Pending / Resolved: Approved, No Action and Closed read as resolved; anything else stays open.
@@ -199,6 +239,32 @@ test('bar chart target: Full suspensions freeze it, Partial and pending ones do 
   assert.ok(Math.abs(L.plannedTarget(p, [open, resumed], '2026-02-09') - 5.129) < 0.001);
 });
 
+test('a suspension ends at the resumption order taking effect in it; a Partial one leaves a Full suspension on', () => {
+  const ws = approvedDoc('Work Suspension Order No. 1', 'Duration: 90 Days | Effectivity: 2026-01-01 | End: 2026-03-31 | Reason: Rain');
+  const c1 = approvedDoc('1st Continuance of Work Suspension Order No. 1', 'Duration: 90 Days | Effectivity: 2026-04-01 | End: 2026-06-29');
+  const partial = approvedDoc('Partial Work Resumption Order No. 1', 'Effectivity: 2026-02-01');
+  const wr = approvedDoc('Work Resumption Order No. 1', 'Effectivity: 2026-05-06 | Remarks: Cleared');
+  const docs = [ws, partial, c1, wr];
+  assert.equal(L.suspensionExtensionDays(docs), 90 + 35);
+  assert.equal(L.inEffect(ws, docs), ws.remarks);
+  assert.equal(L.inEffect(wr, docs), wr.remarks);
+  assert.equal(L.inEffect(c1, docs), 'Duration: 35 Days | Effectivity: 2026-04-01 | End: 2026-05-05 | Ended by Work Resumption Order No. 1 (approved for 90 days)');
+  assert.equal(L.remarksText(L.inEffect(c1, docs)), 'Duration: 35 Days · Effectivity: Apr 1, 2026 · End: May 5, 2026 · Ended by Work Resumption Order No. 1 (approved for 90 days)');
+  assert.equal(L.isSuspendedOn(docs, '2026-05-05'), true);
+  assert.equal(L.isSuspendedOn(docs, '2026-05-06'), false);
+  // Not until the resumption order is approved; one on the continuance's first day leaves it no days.
+  assert.equal(L.inEffect(c1, [ws, c1, { ...wr, status: 'Pending' }]), c1.remarks);
+  const first = approvedDoc('Work Resumption Order No. 1', 'Effectivity: 2026-04-01');
+  assert.equal(L.suspensionExtensionDays([ws, c1, first]), 90);
+  assert.equal(L.inEffect(c1, [ws, c1, first]), `${c1.remarks} | No days: Work Resumption Order No. 1 took effect on its first day`);
+  // A suspension still open takes its end from the order; a Partial resumption ends a Partial suspension.
+  const open = approvedDoc('Work Suspension Order No. 3', 'Duration: 0 Days | Effectivity: 2026-08-01');
+  assert.equal(L.inEffect(open, [open, approvedDoc('Work Resumption Order No. 3', 'Effectivity: 2026-08-11')]),
+    'Duration: 10 Days | Effectivity: 2026-08-01 | End: 2026-08-10 | Ended by Work Resumption Order No. 3');
+  const pws = approvedDoc('Partial Work Suspension Order No. 2', 'Duration: 30 Days | Effectivity: 2026-07-01 | End: 2026-07-30 | Items: Roads');
+  assert.equal(L.suspensionExtensionDays([pws, approvedDoc('Partial Work Resumption Order No. 2', 'Effectivity: 2026-07-11')]), 10);
+});
+
 test('status: Suspended during an approved Full suspension, back when it ends or work resumes', () => {
   const p = { ...chartProject([sih]), status: 'On-going', actualAccomplishment: 50 };
   const full = approvedDoc('Work Suspension Order No. 1', 'Duration: 30 Days | Effectivity: 2026-01-21 | End: 2026-02-20');
@@ -251,6 +317,23 @@ test('bar chart target: a revised chart applies from its effective date', () => 
   assert.equal(L.plannedTarget(p, [before], '2026-03-01'), 60);
   const later = approvedDoc('Work Suspension Order No. 2', 'Duration: 5 Days | Effectivity: 2026-03-02 | End: 2026-03-07');
   assert.equal(L.plannedTarget(p, [before, later], '2026-03-07'), 61);
+});
+
+test('bar chart target: suspension days an approved time extension covers do not stop the clock again', () => {
+  // A 100-day contract; Time Extension No. 1 adds 30 days and the revised chart, from Mar 1, runs to day 130.
+  const revised = { label: 'Revised No. 1', effective: '2026-03-01', items: [{ name: 'All works', amount: 100, bars: [[1, 130]] }] };
+  const p = { ...chartProject([revised]), contractDurationDays: 100 };
+  const te = approvedDoc('Time Extension No. 1 - 30 Days', '');
+  const ws = approvedDoc('Work Suspension Order No. 1', 'Duration: 20 Days | Effectivity: 2026-03-10 | End: 2026-03-29');
+  // May 20 is day 140: the chart ran out on day 130, so 100% though 20 days were suspended.
+  assert.equal(L.planOn(p, [te, ws], '2026-05-20').plannedPct, 100);
+  assert.equal(L.planOn(p, [ws], '2026-05-20').day, 120); // no extension: the clock stops
+  // Only the extension's days: 40 suspended against 30 covered stop it for 10.
+  const longer = approvedDoc('Work Suspension Order No. 1', 'Duration: 40 Days | Effectivity: 2026-03-10 | End: 2026-04-18');
+  assert.equal(L.planOn(p, [te, longer], '2026-05-20').day, 130);
+  // Days suspended before the chart took effect are drawn in it already and use up the extension.
+  const before = approvedDoc('Work Suspension Order No. 2', 'Duration: 30 Days | Effectivity: 2026-01-11 | End: 2026-02-09');
+  assert.equal(L.planOn(p, [te, before, ws], '2026-05-20').day, 120);
 });
 
 test('suspension End: the effectivity date is day 1, old one-day-late Ends read right', () => {
@@ -335,11 +418,12 @@ test('website edits: a new billing is the record the app uploads, with share and
   const ctx = { uuid: 'b1', projectUuid: 'p', assignedUids: ['me'], uid: 'me', now: 7 };
   // A 10,000,000 contract with 500,000 already billed (gross); this billing is 1,500,000 gross.
   const earlier = [{ grossAmount: 100000 }, { grossAmount: '400000' }];
-  const f = { name: ' 3rd Progress Billing ', dvNo: 'DV-1', date: '2026-11-10', periodCovered: 'November 1 - 30, 2026', billingType: '', grossAmount: '1,500,000', units: '', unitPrice: '', retentionPct: '10' };
+  const f = { name: ' 3rd Progress Billing ', dvNo: 'DV-1', date: '2026-11-10', periodCovered: 'November 1 - 30, 2026', billingType: '', grossAmount: '1,500,000', units: '', unitPrice: '', retentionPct: '10', vatAmount: '66,964.29' };
   const r = L.newPaymentRecord(ctx, f, earlier, 10_000_000);
   assert.deepEqual({ ...r, data: undefined }, { uuid: 'b1', type: 'project_payments', projectUuid: 'p', assignedUids: ['me'], revision: 1, updatedAt: 7, updatedByUid: 'me', isDeleted: false, data: undefined });
   assert.deepEqual(JSON.parse(r.data), { name: '3rd Progress Billing', dvNo: 'DV-1', date: '2026-11-10', periodCovered: 'November 1 - 30, 2026', grossAmount: 1500000,
-    percentage: 15, balanceAmount: 8000000, balancePercentage: 80, fileUrl: '', billingType: '', units: 0, unitPrice: 0, retentionPct: 10 });
+    percentage: 15, balanceAmount: 8000000, balancePercentage: 80, fileUrl: '', billingType: '', units: 0, unitPrice: 0, retentionPct: 10,
+    recoupmentAmount: 0, vatAmount: 66964.29, withholdingAmount: 0 });
   assert.deepEqual(L.newPaymentAudit(r), { actionType: 'Payment Creation', details: 'Created payment billing: 3rd Progress Billing (DV-1)', oldValue: '',
     newValue: 'Billing: 3rd Progress Billing, DV: DV-1, Gross: ₱1500000, Retention: 10%' });
   // A housing billing: units × amount per unit, named after its type when the name is blank.
@@ -522,6 +606,10 @@ test('new developer request: the order it files is named and worded as the phone
   // Continuances list 1st to last whatever order the cloud gives them in, old names included.
   const later = [{ documentName: '3rd Continuance of Work Suspension Order No. 1' }, { documentName: 'Continuance No. 2 of Work Suspension No. 1 (Partial)' }, ...docs];
   assert.deepEqual(L.continuances(s1, later).map(d => parseInt(L.orderLabel(d.documentName), 10)), [1, 2, 3]);
+  // The lists of orders too: suspensions and resumptions by their Effectivity, time extensions and variation orders by their number, one without it last.
+  const on = (documentName, day) => ({ documentName, remarks: day ? `Duration: 5 Days | Effectivity: ${day}` : '' });
+  assert.deepEqual(L.byEffectivity([on('Work Suspension Order No. 3', ''), on('Partial Work Suspension Order No. 2', '2026-09-01'), on('Work Suspension Order No. 1', '2026-08-01')]).map(d => d.documentName.slice(-1)), ['1', '2', '3']);
+  assert.deepEqual(L.byOrderNumber([on('Time Extension'), on('Time Extension No. 10 - 4 Days'), on('Time Extension No. 2 - 4 Days')]).map(d => d.documentName), ['Time Extension No. 2 - 4 Days', 'Time Extension No. 10 - 4 Days', 'Time Extension']);
   assert.equal(L.suspensionExtensionDays(docs), 6); // 10 suspended days, 4 already claimed
   assert.deepEqual(L.chartItemNames({ barChartJson: JSON.stringify([{ effective: '2026-01-01', items: [{ name: 'Roads' }, { name: 'Drainage' }] }]) }), ['Roads', 'Drainage']);
   assert.deepEqual(L.chartItemNames({}), []);
@@ -581,7 +669,8 @@ test('editing a billing: fields only, or a changed gross that moves its own and 
   const form = { name: ' B fixed ', dvNo: ' DV-2 ', date: '2026-11-12', periodCovered: 'Nov', billingType: '', grossAmount: '200', retentionPct: '10' };
   const same = L.editedBillings(payments, payments[1], form, cost);
   assert.equal(same.length, 1);
-  assert.deepEqual(same[0][1], { name: 'B fixed', dvNo: 'DV-2', date: '2026-11-12', periodCovered: 'Nov', grossAmount: 200, billingType: '', units: 0, unitPrice: 0, retentionPct: 10 });
+  assert.deepEqual(same[0][1], { name: 'B fixed', dvNo: 'DV-2', date: '2026-11-12', periodCovered: 'Nov', grossAmount: 200, billingType: '', units: 0, unitPrice: 0, retentionPct: 10,
+    recoupmentAmount: 0, vatAmount: 0, withholdingAmount: 0 });
   const moved = L.editedBillings(payments, payments[1], { ...form, grossAmount: '250' }, cost);
   assert.deepEqual(moved.map(([p]) => p.uuid), ['b', 'c']);
   assert.deepEqual([moved[0][1].grossAmount, moved[0][1].percentage, moved[0][1].balanceAmount, moved[0][1].balancePercentage], [250, 25, 650, 65]);
@@ -734,6 +823,37 @@ test('new weekly report: the week, the lines from the chart or the scope, the re
   assert.deepEqual(L.weeklyLines({ dateStarted: '2026-01-01', scopeOfWork: scope }, [], '2026-02-20').map(l => [l.weightPct, l.targetPct]), [[0, null], [70, null], [30, null]]);
   assert.deepEqual(L.weeklyLines({ scopeOfWork: '' }, [], '2026-02-20').map(l => [l.weightPct, l.targetPct]), [[0, null], [0, null], [0, null]]);
 
+  // A community facility: the lines are the bar chart's own items (else the scope's), read back as saved, never folded.
+  const hall = { ...project, projectType: 'Community Facility' };
+  assert.deepEqual(L.weeklyLines(hall, [], '2026-02-20'), [{ name: 'Roads', weightPct: 60, targetPct: 51 }, { name: 'Housing units', weightPct: 40, targetPct: 1 }]);
+  assert.deepEqual(L.weeklyLines({ projectType: 'Community Facility', scopeOfWork: scope }, [], '2026-02-20'), [{ name: 'Land development', weightPct: 70, targetPct: null }, { name: 'Housing units', weightPct: 30, targetPct: null }]);
+  assert.deepEqual(L.weeklyLines({ projectType: 'Community Facility', scopeOfWork: '' }, [], '2026-02-20'), []);
+  const hallReport = { reportingWeek: 'Feb 14, 2026 - Feb 20, 2026', accomplishmentItemsJson: JSON.stringify([{ itemDescription: 'Roads', weightPct: 60, targetPct: 51, actualPct: 50 }, { itemDescription: 'Roofing', weightPct: 40, targetPct: 1, actualPct: 0 }]) };
+  assert.deepEqual(L.accomplishmentOf(hallReport.accomplishmentItemsJson, true).map(a => a.itemDescription), ['Roads', 'Roofing']);
+  assert.deepEqual(L.weeklyStart(hallReport, true).lines, [{ name: 'Roads', target: '51.00', actual: '50.00' }, { name: 'Roofing', target: '1.00', actual: '0.00' }]);
+  assert.deepEqual(L.carriedActuals([hallReport], true), [{ name: 'Roads', actual: '50.00' }, { name: 'Roofing', actual: '0.00' }]);
+  // With the week's abstract the lines are the abstract's works: the weight by the work's amount, the actual its
+  // subtotal's (an overrun reads 100), and the target the chart's for the chart items that belong to the work, by
+  // their amounts: "Housing units" is a row under ROOFING WORKS on the abstract, so it counts there. A work with no
+  // chart item has a target of 0.
+  const hallAbstract = { rowsJson: JSON.stringify([{ kind: 'part', no: 'I', name: 'ROADS' }, { kind: 'subtotal', name: 'Sub-Total (Roads)', amount: 50, toDate: [null, null, 100.5] },
+    { kind: 'part', no: 'II', name: 'ROOFING WORKS' }, { kind: 'item', no: 'A', name: 'Housing Units', amount: 30 }, { kind: 'subtotal', name: 'Sub-Total (Roofing Works)', amount: 30, toDate: [null, null, 12.3] },
+    { kind: 'part', no: 'III', name: 'EXTRA WORKS' }, { kind: 'subtotal', name: 'Sub-Total (Extra Works)', amount: 20, toDate: [null, null, 0] }, { kind: 'total', name: 'GRAND TOTAL', amount: 100 }]) };
+  assert.deepEqual(L.weeklyLines(hall, [], '2026-02-20', hallAbstract), [{ name: 'ROADS', weightPct: 50, targetPct: 51, actual: '100.00' },
+    { name: 'ROOFING WORKS', weightPct: 30, targetPct: 1, actual: '12.30' }, { name: 'EXTRA WORKS', weightPct: 20, targetPct: 0, actual: '0.00' }]);
+  // No chart: the targets are typed. An abstract with no works to read: the chart's items, as before the first abstract.
+  assert.deepEqual(L.weeklyLines({ projectType: 'Community Facility', scopeOfWork: scope }, [], '2026-02-20', hallAbstract).map(l => [l.name, l.targetPct]), [['ROADS', null], ['ROOFING WORKS', null], ['EXTRA WORKS', null]]);
+  assert.deepEqual(L.weeklyLines(hall, [], '2026-02-20', { rowsJson: '[]' }).map(l => l.name), ['Roads', 'Housing units']);
+  // The Actual Accomplishment tab's table has the same works, then the overall; only the overall for an abstract with no works.
+  assert.deepEqual(L.abstractStanding(hall, [], { ...hallAbstract, asOf: '2026-02-20', overallPct: 53.69 }), [
+    { name: 'ROADS', target: 51, actual: 100, diff: 49 }, { name: 'ROOFING WORKS', target: 1, actual: 12.3, diff: 11.3 },
+    { name: 'EXTRA WORKS', target: 0, actual: 0, diff: 0 }, { name: 'Overall', target: 31, actual: 53.69, diff: 22.69 }]);
+  assert.deepEqual(L.abstractStanding(hall, [], { rowsJson: '[]', asOf: '2026-02-20', overallPct: 5 }).map(r => r.name), ['Overall']);
+  // A chart item belongs to the work whose name, or one of whose rows' names, it is most like: a typo or a shorter wording still matches.
+  const works = [{ names: ['ARCHITECTURAL WORKS', 'Construction of Perimeter Fence and Gate', 'Construction of Guard House'] }, { names: ['MISCELLANEOUS WORKS'] }, { names: ['MASONRY WORKS'] }];
+  assert.deepEqual(['Architectural Works', 'Construction of Perimeter Fence', 'Misccellaneous Works', 'Masonry Works', 'Landscaping'].map(n => L.workOf(n, works)), [0, 0, 1, 2, -1]);
+  assert.deepEqual([L.nameLikeness('Flag-pole', 'FLAG POLE'), L.nameLikeness('A', 'A'), L.nameLikeness('Roads', '')], [1, 0, 0]);
+
   const f = {
     first: '2026-02-14',
     lines: [{ ...lines[0], target: '0.00', actual: '' }, { ...lines[1], target: '51.00', actual: '50' }, { ...lines[2], target: '1.00', actual: '' }],
@@ -776,6 +896,17 @@ test('new weekly report: the week, the lines from the chart or the scope, the re
   assert.equal(L.newWeeklyReport(f, project, 'x', [{ uuid: 'later', reportingWeek: 'Feb 21, 2026 - Feb 27, 2026' }], [{ asOf: '2026-01-30' }]).projectFields, null);
   // No dates on the project: day counts are 0, as on the phone.
   assert.deepEqual((({ daysElapsed, remainingDays }) => [daysElapsed, remainingDays])(JSON.parse(L.newWeeklyReport(f, {}, 'x').build({}).data)), [0, 0]);
+  // Photos picked in the form are saved with the report, and the first is the project's card photo even for a late entry.
+  const shot = L.newWeeklyReport(f, project, 'x', [{ uuid: 'later', reportingWeek: 'Feb 21, 2026 - Feb 27, 2026' }], [], [['nhafile:p/n1.jpg', 'Slab'], ['nhafile:p/n2.jpg', '']]);
+  const shotData = JSON.parse(shot.build({}).data);
+  assert.deepEqual(JSON.parse(shotData.attachedPhotoUrlsJson), ['nhafile:p/n1.jpg', 'nhafile:p/n2.jpg']);
+  assert.deepEqual(JSON.parse(shotData.photoDetailsJson), { 'nhafile:p/n1.jpg': { title: 'Slab', takenAt: '' }, 'nhafile:p/n2.jpg': { title: '', takenAt: '' } });
+  assert.deepEqual(shot.projectFields, { latestUpdatePhotoUrl: 'nhafile:p/n1.jpg' });
+  // The form's weather is saved with the report, one row a day as the phone writes them.
+  const week = L.weekDays('Feb 14, 2026 - Feb 20, 2026').map((date, i) => ({ date, hours: Array(24).fill(i ? 'FAIR' : 'RAINY') }));
+  const wx = JSON.parse(L.newWeeklyReport({ ...f, weather: week }, project, 'x').build({}).data)._weather;
+  assert.deepEqual(wx.map(w => [w.date, w.dayOfWeek]).slice(0, 2), [['2026-02-14', 'Saturday'], ['2026-02-15', 'Sunday']]);
+  assert.deepEqual([wx.length, wx[0].hourlyConditionsCsv, wx[6].hourlyConditionsCsv], [7, Array(24).fill('RAINY').join(','), Array(24).fill('FAIR').join(',')]);
 });
 
 test('weekly report edit: the form starts from the saved report, keeps what it does not show, and deletes like the phone', () => {
@@ -793,7 +924,7 @@ test('weekly report edit: the form starts from the saved report, keeps what it d
   };
   const start = L.weeklyStart(report);
   assert.equal(start.first, '2026-02-14');
-  assert.deepEqual(start.lines, [{ target: '0.00', actual: '0.00' }, { target: '20.00', actual: '15.50' }, { target: '20.00', actual: '10.00' }]);
+  assert.deepEqual(start.lines, [{ name: 'Land Acquisition', target: '0.00', actual: '0.00' }, { name: 'Land Development', target: '20.00', actual: '15.50' }, { name: 'Housing Construction', target: '20.00', actual: '10.00' }]);
   assert.deepEqual(start.manpower, [{ designation: 'Foreman', count: 2, remarks: 'night shift' }]);
   assert.deepEqual(start.activities, [{ from: 'Monday', to: 'Wednesday', description: 'Excavation', remarks: 'ok' }, { from: 'Whole week', to: '', description: 'Hauling', remarks: '' }]);
   assert.equal(start.equipment[0].status, 'On standby');
@@ -812,6 +943,11 @@ test('weekly report edit: the form starts from the saved report, keeps what it d
   assert.deepEqual(JSON.parse(edit.changes.issuesJson), [{ description: 'Rain', actionTaken: 'Moved', remarks: 'see log', actionBy: 'Contractor/Developer' }]);
   assert.deepEqual(edit.projectFields, { targetAccomplishment: 20, actualAccomplishment: 20.5 });
   assert.deepEqual(edit.audit, { actionType: 'Edited Weekly Report', details: 'Modified report for Week 7: February 14 - February 20, 2026' });
+  // A photo picked in the form goes after the report's own; the card photo is still the newest report's first.
+  const withShot = L.editedWeeklyReport(report, f, project, [{ ...report, createdAtTimestamp: 5 }], [], [['nhafile:p/n.jpg', 'Gate']]);
+  assert.deepEqual(JSON.parse(withShot.changes.attachedPhotoUrlsJson), ['nhafile:p/a.jpg', 'nhafile:p/n.jpg']);
+  assert.deepEqual(JSON.parse(withShot.changes.photoDetailsJson), { 'nhafile:p/n.jpg': { title: 'Gate', takenAt: '' } });
+  assert.deepEqual(withShot.projectFields, { targetAccomplishment: 20, actualAccomplishment: 20.5, latestUpdatePhotoUrl: 'nhafile:p/a.jpg' });
 
   // A day later: the label is rewritten, the day counts move, and weather outside the new week is dropped.
   const moved = L.editedWeeklyReport(report, { ...f, first: '2026-02-15' }, project);
@@ -819,6 +955,15 @@ test('weekly report edit: the form starts from the saved report, keeps what it d
   assert.deepEqual([moved.changes.daysElapsed, moved.changes.remainingDays], [52, 313]);
   assert.deepEqual(moved.changes._weather.map(w => w.date), ['2026-02-15', '2026-02-20']);
   assert.equal(moved.audit.details, 'Modified report for Feb 15, 2026 - Feb 21, 2026');
+  // A day painted in the form is saved with the edit, the other stored days exactly as they were, and the entry says so.
+  const rainy = Array(24).fill('RAINY');
+  const rained = L.editedWeeklyReport(report, { ...f, weather: [{ date: '2026-02-16', hours: rainy }] }, project);
+  assert.deepEqual(rained.changes._weather.map(w => [w.date, w.hourlyConditionsCsv.slice(0, 4)]), [['2026-02-14', 'FAIR'], ['2026-02-15', 'FAIR'], ['2026-02-16', 'RAIN'], ['2026-02-20', 'FAIR']]);
+  assert.equal(rained.changes._weather[0], report._weather[0]);
+  assert.equal(rained.audit.details, 'Modified report and weather for Week 7: February 14 - February 20, 2026');
+  // With the week moved too, a day painted outside the new week is dropped like the stored ones.
+  const movedWet = L.editedWeeklyReport(report, { ...f, first: '2026-02-15', weather: [{ date: '2026-02-14', hours: rainy }, { date: '2026-02-21', hours: rainy }] }, project);
+  assert.deepEqual(movedWet.changes._weather.map(w => w.date), ['2026-02-15', '2026-02-20', '2026-02-21']);
 
   // The project follows the edit only while no other report is for a later week; the report itself does not count.
   const others = [report, { uuid: 'r2', reportingWeek: 'Feb 21, 2026 - Feb 27, 2026' }];
@@ -993,7 +1138,7 @@ test('monthly report: the record a first save of recommendations makes, and the 
       reportingMonth: 'September 2026', scopeWeightPct: 100, scopeTargetPct: 38, scopeActualPct: 36.5, paymentsJson: '[]',
       unworkableDaysCount: 0, workableDaysCount: 0, cpesIssuesJson: '[]', recommendations: 'Fast-track the drainage works.',
       preparedByName: 'Engr. Cruz', preparedByStatus: 'Reviewed', checkedByName: '', checkedByStatus: 'Pending Review',
-      notedByName: '', notedByStatus: 'Pending Review', auditTrailJson: '', accomplishmentItemsJson: '[]',
+      notedByName: '', notedByStatus: 'Pending Review', auditTrailJson: '', accomplishmentItemsJson: '[]', inspectionJson: '{}',
     },
   });
   // A month with no weekly report stands at 0.
@@ -1031,22 +1176,126 @@ test('delete project: the Super Admin, or an Engineer Admin assigned to it, and 
     { projectUuid: 'p1', isDeleted: true, updatedAt: 1794292093231, updatedByUid: 'u1' });
 });
 
-test('bar chart editor: drafts from the scope or the saved chart, bars as month and cell, the errors and what is saved', () => {
+test('bar chart sheet: days are painted as work, in a colour or cleared, bars that touch join, and a kept draft comes back only for the chart it was made from', () => {
+  const none = [{ sm: '', sd: '', em: '', ed: '' }], bar = (sm, sd, em, ed) => ({ sm: String(sm), sd: String(sd), em: String(em), ed: String(ed) });
+  const item = (bars = none, marks = []) => ({ name: 'A', amount: 1, bars, marks });
+  // The chart's own colours: one for days with no work (a suspension), one for days of work (a variation order).
+  const colors = [{ name: 'Suspension No. 1', color: '#FFD966', work: false }, { name: 'Variation Order No. 1', color: '#FF7C80', work: true }];
+  // Work: a day next to a bar lengthens it; one apart starts another; a month is 30 days.
+  const first = L.paintDays(item(), 1, 5, 'work', colors);
+  assert.deepEqual(first, item([bar(1, 1, 1, 5)]));
+  assert.deepEqual(L.paintDays(first, 6, 6, 'work', colors).bars, [bar(1, 1, 1, 6)]);
+  assert.deepEqual(L.paintDays(first, 31, 35, 'work', colors).bars, [bar(1, 1, 1, 5), bar(2, 1, 2, 5)]);
+  // Erase: a day in the middle splits the bar; the last day cleared leaves the empty bar the form starts with; a bar that does not read is dropped.
+  assert.deepEqual(L.paintDays(item([bar(1, 1, 1, 15)]), 7, 7, 'erase', colors).bars, [bar(1, 1, 1, 6), bar(1, 8, 1, 15)]);
+  assert.deepEqual(L.paintDays(first, 1, 5, 'erase', colors), item());
+  assert.deepEqual(L.paintDays(item([bar(1, 1, 1, 5), bar(9, 9, 1, 1)]), 1, 5, 'erase', colors).bars, none);
+  // A colour with no work takes its days off the bar, so they carry no cost; a colour of work puts them on it.
+  const drawn = L.paintDays(L.paintDays(item([bar(1, 1, 1, 10)]), 4, 6, 0, colors), 9, 12, 1, colors);
+  assert.deepEqual(drawn, item([bar(1, 1, 1, 3), bar(1, 7, 1, 12)], [[4, 6, 0], [9, 12, 1]]));
+  const draft = { label: 'Revised No. 1', effective: '2026-06-01', colors, items: [drawn] };
+  const saved = L.draftVersion(draft);
+  assert.deepEqual(saved, { label: 'Revised No. 1', effective: '2026-06-01', items: [{ name: 'A', amount: 1, bars: [[1, 3], [7, 12]], marks: [[4, 6, 0], [9, 12, 1]] }], colors });
+  assert.deepEqual(L.dayFills(saved.items[0], colors, 13), ['work', 'work', 'work', 0, 0, 0, 'work', 'work', 1, 1, 1, 1, null]);
+  // Work painted over coloured days takes the colour off; a coloured day shows only where it agrees with the bar typed since.
+  assert.deepEqual(L.paintDays(drawn, 4, 12, 'work', colors), item([bar(1, 1, 1, 12)]));
+  assert.deepEqual(L.draftVersion({ ...draft, items: [{ ...drawn, bars: [bar(1, 1, 1, 5)] }] }).items[0], { name: 'A', amount: 1, bars: [[1, 5]], marks: [[6, 6, 0]] });
+  // Saved and opened again it is the same draft; a chart with no colour is saved without the keys, as the phone writes it.
+  const project = { dateStarted: '2026-01-05', scopeOfWork: '', barChartJson: JSON.stringify([{ ...saved, effective: '2026-01-05' }]) };
+  assert.deepEqual(L.chartDrafts(project), [{ ...draft, effective: '2026-01-05' }]);
+  assert.equal(L.chartJson([{ label: 'Original', effective: '2026-01-05', colors: [], items: [first] }]), '[{"label":"Original","effective":"2026-01-05","items":[{"name":"A","amount":1,"bars":[[1,5]]}]}]');
+  // Anything else in the JSON is not a colour or a coloured day: a colour goes into a style, so only #RRGGBB is kept.
+  assert.deepEqual(L.chartColors({ colors: [{ name: 7, color: 'red;x:url(//e)', work: 'yes' }, null] }), [{ name: '7', color: '#FFD966', work: false }, { name: '', color: '#FFD966', work: false }]);
+  assert.deepEqual(L.dayFills({ bars: [[1, 2]], marks: [[2, 1, 0], [3, 4, 9], 'x', [3, 4, 0, 0], [5, 99999, 0], [3, 3, 0]] }, colors, 4), ['work', 'work', 0, null]);
+  // A colour is added unnamed, which keeps Save off; the revised chart copies the colours and the coloured days.
+  assert.deepEqual([L.newColor([]), L.newColor(colors)], [{ name: '', color: '#FFD966', work: false }, { name: '', color: '#9DC3E6', work: false }]);
+  const two = [{ ...draft, label: 'Original', effective: '2026-01-05' }, L.revisedDraft([draft])];
+  assert.deepEqual([two[1].colors, two[1].items[0].marks], [colors, drawn.marks]);
+  assert.notEqual(two[1].colors[0], colors[0]);
+  two[1].colors.push(L.newColor(two[1].colors));
+  assert.ok(L.chartErrors(two, { dateStarted: '2026-01-05', contractCostOriginal: 1 }, []).includes('Revised No. 1: name every colour'));
+  // "Work is done on these days" ticked: the suspension's days join the bar; the colour removed, they are plain work and the next colour moves up.
+  const worked = L.colorWork(draft, 0, true);
+  assert.deepEqual(L.draftVersion(worked).items[0], { name: 'A', amount: 1, bars: [[1, 12]], marks: [[4, 6, 0], [9, 12, 1]] });
+  assert.deepEqual(L.draftVersion(L.colorWork(worked, 0, false)), saved);
+  assert.deepEqual(L.draftVersion(L.dropColor(worked, 0)), { ...saved, items: [{ name: 'A', amount: 1, bars: [[1, 12]], marks: [[9, 12, 0]] }], colors: [colors[1]] });
+  // Months drawn: to the last bar or coloured day, the contract duration, or what Add month asked for.
+  const plain = { label: 'Original', effective: '2026-01-05', colors: [], items: [item([bar(1, 1, 3, 2)])] };
+  assert.deepEqual([L.sheetMonths(plain, 0), L.sheetMonths(plain, 240), L.sheetMonths(plain, 240, 9), L.sheetMonths({ ...plain, items: [] }, '')], [3, 8, 9, 1]);
+  assert.equal(L.sheetMonths({ ...plain, items: [item([bar(1, 1, 9999, 1)])] }, 0), 120);
+  assert.equal(L.sheetMonths({ ...plain, colors, items: [item([bar(1, 1, 3, 2)], [[100, 125, 0]])] }, 0), 5);
+  // The kept draft: back as the drafts when made from the chart saved now; not for another chart, or anything else in the box.
+  const kept = JSON.stringify(L.chartKept('[saved]', [draft]));
+  assert.deepEqual(L.keptChart(kept, '[saved]'), [draft]);
+  assert.deepEqual(L.keptChart('{"base":"","drafts":[{"label":"x","effective":"","items":[{"name":"A","amount":1,"bars":[]}]}]}', ''), [{ label: 'x', effective: '', colors: [], items: [{ name: 'A', amount: 1, bars: [], marks: [] }] }]); // kept before there were colours
+  assert.deepEqual([L.keptChart(kept, '[other]'), L.keptChart(null, ''), L.keptChart('{"base":"","drafts":[{"label":"x"}]}', ''), L.keptChart('{"base":"","drafts":[{"label":"x","effective":"","items":[{"name":"A","amount":1,"bars":[{"sm":1}]}]}]}', '')], [null, null, null, null]);
+  // The line under the sheet: the original against the original contract, a revised chart against the revised contract after a Variation Order.
+  const priced = { scopeOfWork: '', contractCostOriginal: 5000000 }, vo = [{ documentName: 'Variation Order No. 1 (Additive) - PHP 500,000.00', status: 'Approved' }];
+  assert.deepEqual(L.chartTotalNote(0, 5000000, priced, vo), { ok: true, text: 'Chart total ₱5,000,000.00: equals the original contract (₱5,000,000.00).' });
+  assert.deepEqual(L.chartTotalNote(1, 5500000, priced, vo), { ok: true, text: 'Chart total ₱5,500,000.00: equals the revised contract (₱5,500,000.00).' });
+  assert.deepEqual(L.chartTotalNote(1, 5000000, priced, vo), { ok: false, text: 'Chart total ₱5,000,000.00: ₱500,000.00 less than the revised contract (₱5,500,000.00). It still equals the original contract.' });
+  assert.deepEqual(L.chartTotalNote(1, 5600000, priced, []), { ok: false, text: 'Chart total ₱5,600,000.00: ₱600,000.00 more than the contract (₱5,000,000.00).' });
+});
+
+test('bar chart suspension: days of no work are put into an item or the whole project, the later work moves, and taking them out moves it back', () => {
+  const made = (name, ...bars) => L.draftItems([{ name, amount: 1, bars }])[0];
+  const colors = [{ name: 'Suspension No. 1', color: '#FFD966', work: false }];
+  const saved = items => L.draftVersion({ label: 'Revised No. 1', effective: '2026-06-01', colors, items }).items.map(i => [i.name, i.bars, i.marks ?? []]);
+  // One item: days 41 to 70 are the suspension, so the 40 days of work left start on day 71; its 61 days of work are still 61.
+  const running = L.insertDays(made('Running', [20, 80]), 41, 70, 0);
+  assert.deepEqual(saved([running]), [['Running', [[20, 40], [71, 110]], [[41, 70, 0]]]]);
+  // A second suspension inside the first's later work moves that again, and the first suspension stays where it is.
+  assert.deepEqual(saved([L.insertDays(running, 81, 90, 0)]), [['Running', [[20, 40], [71, 80], [91, 120]], [[41, 70, 0], [81, 90, 0]]]]);
+  // Taken out, the work is back as it was; days the item works on are not taken out this way.
+  assert.deepEqual(L.removeDays(running, 41, 70), made('Running', [20, 80]));
+  assert.equal(L.removeDays(running, 35, 70), null);
+  // The whole project: an item finished before the suspension is left alone; one under way is cut; one not started moves whole.
+  const items = [made('Done', [1, 30]), made('Running', [20, 80]), made('Later', [90, 120])];
+  const suspended = L.suspendDays(items, 41, 70, 0);
+  assert.deepEqual(saved(suspended), [['Done', [[1, 30]], []], ['Running', [[20, 40], [71, 110]], [[41, 70, 0]]], ['Later', [[120, 150]], [[41, 70, 0]]]]);
+  const version = L.draftVersion({ label: 'Revised No. 1', effective: '2026-06-01', colors, items: suspended });
+  assert.deepEqual(L.suspendedFills(version, colors, 72).slice(38), [null, null, ...Array(30).fill(0), null, null]); // what the Whole project row shows
+  assert.equal(L.sheetMonths({ label: 'R', effective: '', colors, items: suspended }, 120), 5); // the months follow the work moved later
+  assert.deepEqual(L.suspendDays(suspended, 41, 70, 'erase'), items);
+  // Erasing on the Whole project row never takes work out: an item that works on those days is left as it is.
+  assert.deepEqual(saved(L.suspendDays(suspended, 31, 40, 'erase')), [['Done', [[1, 30]], []], ['Running', [[20, 40], [71, 110]], [[41, 70, 0]]], ['Later', [[110, 140]], [[31, 60, 0]]]]);
+  // Pointing at a day: the project's planned % by the end of it. A is a quarter of the money over days 1 to 10, B the rest over 11 to 20.
+  const two = { items: [{ name: 'A', amount: 100, bars: [[1, 10]] }, { name: 'B', amount: 300, bars: [[11, 20]] }] };
+  assert.deepEqual([5, 10, 15, 20, 40].map(d => L.chartPctOn(two, d)), [12.5, 25, 62.5, 100, 100]);
+  assert.equal(L.chartPctOn({ items: [] }, 5), 0);
+  // The sheet's headings: day 1 is the start date, so month 1 of a project started on Jan 5 runs to Feb 3 and month 2 starts on Feb 4.
+  assert.deepEqual([1, 5, 30, 31].map(d => L.chartDayDate('2026-01-05', d)), ['2026-01-05', '2026-01-09', '2026-02-03', '2026-02-04']);
+  assert.equal(L.chartDayDate('', 5), null);
+  // A chart holds 120 months: work that would pass them is left where it is.
+  const far = made('Far', [3500, 3590]);
+  assert.equal(L.insertDays(far, 3400, 3420, 0), far);
+  // Add column, pressed on month 2 day 16 (day 46): an empty day goes in there with no colour and the later work moves a day; pressed again, another.
+  const column = L.suspendDays(items, 46, 46, null);
+  assert.deepEqual(saved(column), [['Done', [[1, 30]], []], ['Running', [[20, 45], [47, 81]], []], ['Later', [[91, 121]], []]]);
+  assert.deepEqual(saved(L.suspendDays(column, 46, 46, null)), [['Done', [[1, 30]], []], ['Running', [[20, 45], [48, 82]], []], ['Later', [[92, 122]], []]]);
+  // Remove column takes it out and the work is back; the page leaves a column an item works on (removeDays is null for it).
+  assert.deepEqual(L.suspendDays(column, 46, 46, 'erase'), items);
+  assert.equal(L.removeDays(column[1], 45, 45), null);
+});
+
+test('bar chart editor: drafts from the scope or the saved chart, bars as month and day, the errors and what is saved', () => {
   const scope = JSON.stringify([{ name: 'Land development', amount: 3000000, weightPct: 60 }, { name: 'Housing units', amount: 2000000, weightPct: 40 }]);
   const project = { projectUuid: 'p1', assignedUids: ['u1'], dateStarted: '2026-01-05', scopeOfWork: scope, contractCostOriginal: 5000000, barChartJson: '' };
   // No chart yet: one "Original" chart of the scope items from the start date, each with an empty bar; nothing to save until the bars read.
   const fresh = L.chartDrafts(project);
-  assert.deepEqual(fresh, [{ label: 'Original', effective: '2026-01-05', items: [
-    { name: 'Land development', amount: 3000000, bars: [{ sm: '', sc: '', em: '', ec: '' }] }, { name: 'Housing units', amount: 2000000, bars: [{ sm: '', sc: '', em: '', ec: '' }] }] }]);
-  assert.deepEqual(L.chartErrors(fresh, project, []), ['Original: check the bars of Land development, Housing units (month 1+, cell 5, 10 … 30)']);
+  assert.deepEqual(fresh, [{ label: 'Original', effective: '2026-01-05', colors: [], items: [
+    { name: 'Land development', amount: 3000000, bars: [{ sm: '', sd: '', em: '', ed: '' }], marks: [] }, { name: 'Housing units', amount: 2000000, bars: [{ sm: '', sd: '', em: '', ed: '' }], marks: [] }] }]);
+  assert.deepEqual(L.chartErrors(fresh, project, []), ['Original: check the bars of Land development, Housing units (month 1+, day 1 to 30)']);
   assert.equal(L.chartDrafts({ ...project, dateStarted: '' }), null);
-  // A bar: From month 1 cell 5 is day 1; To month 8 cell 30 is day 240.
-  assert.deepEqual(L.draftBar({ sm: '1', sc: '5', em: '8', ec: '30' }), [1, 240]);
-  assert.deepEqual(L.draftBar({ sm: ' 5 ', sc: '5', em: '18', ec: '30' }), [121, 540]);
-  assert.deepEqual([{ sm: '0', sc: '5', em: '2', ec: '30' }, { sm: '1', sc: '7', em: '2', ec: '30' }, { sm: '3', sc: '5', em: '2', ec: '30' }, { sm: '1', sc: '5', em: 'x', ec: '30' },
-    { sm: '1', sc: '35', em: '2', ec: '30' }, { sm: '1.5', sc: '5', em: '2', ec: '30' }].map(L.draftBar), [null, null, null, null, null, null]);
-  fresh[0].items[0].bars[0] = { sm: '1', sc: '5', em: '8', ec: '30' };
-  fresh[0].items[1].bars = [{ sm: '5', sc: '5', em: '18', ec: '30' }];
+  // A bar: From month 1 day 1 is day 1; To month 8 day 30 is day 240. A revised chart's bars start and end on any day.
+  assert.deepEqual(L.draftBar({ sm: '1', sd: '1', em: '8', ed: '30' }), [1, 240]);
+  assert.deepEqual(L.draftBar({ sm: ' 5 ', sd: '1', em: '18', ed: '30' }), [121, 540]);
+  assert.deepEqual(L.draftBar({ sm: '10', sd: '6', em: '10', ed: '26' }), [276, 296]);
+  assert.deepEqual(L.draftBar({ sm: '2', sd: '7', em: '2', ed: '7' }), [37, 37]);
+  assert.deepEqual([{ sm: '0', sd: '1', em: '2', ed: '30' }, { sm: '1', sd: '0', em: '2', ed: '30' }, { sm: '3', sd: '1', em: '2', ed: '30' }, { sm: '1', sd: '1', em: 'x', ed: '30' },
+    { sm: '1', sd: '31', em: '2', ed: '30' }, { sm: '1.5', sd: '1', em: '2', ed: '30' }, { sm: '2', sd: '8', em: '2', ed: '7' }].map(L.draftBar), [null, null, null, null, null, null, null]);
+  fresh[0].items[0].bars[0] = { sm: '1', sd: '1', em: '8', ed: '30' };
+  fresh[0].items[1].bars = [{ sm: '5', sd: '1', em: '18', ed: '30' }];
   assert.deepEqual(L.chartErrors(fresh, project, []), []);
   const json = L.chartJson(fresh);
   assert.equal(json, '[{"label":"Original","effective":"2026-01-05","items":[{"name":"Land development","amount":3000000,"bars":[[1,240]]},{"name":"Housing units","amount":2000000,"bars":[[121,540]]}]}]');
@@ -1069,15 +1318,33 @@ test('bar chart editor: drafts from the scope or the saved chart, bars as month 
   const vo = [{ documentName: 'Variation Order No. 1 (Additive) - PHP 500,000.00', status: 'Approved' }];
   two[1].label = 'Revised No. 1';
   assert.deepEqual(L.chartErrors(two, saved, vo), []);
-  assert.deepEqual(L.chartErrors([{ label: 'Original', effective: '2026-01-05', items: [] }], { ...project, scopeOfWork: '' }, []), ['Original: import the Excel file, or add the Scope of Works items to the project first']);
+  // With the Variation Order the latest revised chart must total the revised contract, not the original; one before it may still total the original.
+  const stale = [two[0], { ...two[1], items: two[0].items }];
+  assert.deepEqual(L.chartErrors(stale, saved, vo), ['Revised No. 1: the chart totals ₱5,000,000.00 but the contract amount is ₱5,500,000.00']);
+  assert.deepEqual(L.chartErrors([...stale, { ...two[1], label: 'Revised No. 2', effective: '2026-09-01' }], saved, vo), []);
+  // A revised chart's items can be renamed, added and removed: each needs a name of its own, and the chart an item.
+  two[1].items.push({ ...L.emptyItem(), bars: [{ sm: '1', sd: '1', em: '1', ed: '30' }] });
+  assert.deepEqual(L.chartErrors(two, saved, vo), ['Revised No. 1: name every item']);
+  two[1].items[2].name = ' Housing units ';
+  assert.deepEqual(L.chartErrors(two, saved, vo), ['Revised No. 1: two items are named Housing units']);
+  two[1].items[2].name = ' Drainage ';
+  two[1].items[1].amount = 2000000;
+  two[1].items[2].amount = 500000;
+  assert.deepEqual(L.chartErrors(two, saved, vo), []);
+  assert.deepEqual(JSON.parse(L.chartJson(two))[1].items[2], { name: 'Drainage', amount: 500000, bars: [[1, 30]] });
+  assert.deepEqual(L.chartErrors([two[0], { ...two[1], items: [] }], saved, vo), ['Revised No. 1: add an item, or import the Excel file']);
+  // The original's names are not typed, so two of a name from an Excel file do not keep Save off.
+  assert.deepEqual(L.chartErrors([{ ...two[0], items: [two[0].items[0], { ...two[0].items[1], name: 'Land development' }] }], saved, []), []);
+  assert.deepEqual(L.chartErrors([{ label: 'Original', effective: '2026-01-05', colors: [], items: [] }], { ...project, scopeOfWork: '' }, []), ['Original: import the Excel file, or add the Scope of Works items to the project first']);
   // An imported sheet (chart-excel.js) replaces a chart's items; its notes say what was read and where a bar is not its Duration.
   const sheet = { name: 'Revised', items: [{ name: 'Mobilization', amount: 1000, bars: [[1, 10], [41, 45]] }, { name: 'Earthworks', amount: 3000.5, bars: [[11, 40]] }, { name: 'Turnover', amount: 999.5, bars: [] }],
     durations: { Mobilization: 10, Earthworks: 30 } };
   assert.deepEqual(L.draftItems(sheet.items), [
-    { name: 'Mobilization', amount: 1000, bars: [{ sm: '1', sc: '5', em: '1', ec: '10' }, { sm: '2', sc: '15', em: '2', ec: '15' }] },
-    { name: 'Earthworks', amount: 3000.5, bars: [{ sm: '1', sc: '15', em: '2', ec: '10' }] },
-    { name: 'Turnover', amount: 999.5, bars: [{ sm: '', sc: '', em: '', ec: '' }] }]);
+    { name: 'Mobilization', amount: 1000, bars: [{ sm: '1', sd: '1', em: '1', ed: '10' }, { sm: '2', sd: '11', em: '2', ed: '15' }], marks: [] },
+    { name: 'Earthworks', amount: 3000.5, bars: [{ sm: '1', sd: '11', em: '2', ed: '10' }], marks: [] },
+    { name: 'Turnover', amount: 999.5, bars: [{ sm: '', sd: '', em: '', ed: '' }], marks: [] }]);
   assert.deepEqual(L.importNotes(sheet), ['Read 3 items from the sheet "Revised".', 'Mobilization: the bar covers 15 days but its Duration says 10.']);
+  assert.equal(L.importNotes({ ...sheet, colors: [{ name: 'WSO 1' }, { name: 'CWSO 1.1' }] })[1], 'Took the colours of its legend: WSO 1, CWSO 1.1.');
   assert.deepEqual([[0, 5000000], [0, 5500000], [1, 5500000], [1, 5000000], [1, 5200000]].map(([i, total]) => L.chartTotalMatches(i, total, project, vo)), [true, false, true, true, false]);
   assert.equal(L.chartJson([]), '');
   assert.deepEqual([L.chartAudit(json), L.chartAudit('')], [{ actionType: 'Bar Chart', details: 'Saved the approved bar chart' }, { actionType: 'Bar Chart', details: 'Removed the approved bar chart' }]);
@@ -1543,7 +1810,7 @@ test('abstracts: what is billed never passes the actual, and the billing abstrac
     { uuid: 'w2', reportingWeek: 'Mar 8, 2025 - Mar 14, 2025', actualAccomplishmentPct: 10.74, accomplishmentItemsJson: lines(50, 25.21, 1) }];
   assert.equal(L.latestWeekly(weekly).uuid, 'w2');
   assert.equal(L.latestWeekly([]), undefined);
-  assert.deepEqual(L.carriedActuals(weekly), [{ actual: '50.00' }, { actual: '25.21' }, { actual: '1.00' }]);
+  assert.deepEqual(L.carriedActuals(weekly), [{ name: 'Land Acquisition', actual: '50.00' }, { name: 'Land Development', actual: '25.21' }, { name: 'Housing Construction', actual: '1.00' }]);
   assert.deepEqual(L.carriedActuals([]), []);
   assert.deepEqual(L.partAmounts(project, [], '2025-03-14'), [1000000, 2000000, 7000000]);
   assert.deepEqual(L.partAmounts({ scopeOfWork: '' }, [], '2025-03-14'), [0, 0, 0]);
@@ -1732,6 +1999,11 @@ test('the next abstract takes housing construction items in houses: each house i
   assert.equal(L.nextAbstractRows(rows, typed)[3].period[1], 170400);
   assert.deepEqual(L.abstractHouses(rows, typed, 370, true), { 1: 12, 3: 120, 5: 12.5 }); // a saved abstract's quantities back as houses
   assert.ok(Number.isNaN(L.abstractHouses(rows, { 3: NaN }, 370)[3]));
+  // The New abstract's hint beside a house line's previous: 3,408 sq.m of 10,508 over 370 units is 120 units.
+  assert.equal(L.houseUnitsText(rows[3], 3408, 370), '≈ 120 units');
+  assert.equal(L.houseUnitsText(rows[3], 1000, 370), '≈ 35.21 units');
+  assert.equal(L.houseUnitsText(rows[3], 28.4, 370), '≈ 1 unit');
+  assert.equal(L.houseUnitsText(rows[3], null, 370), '≈ 0 units');
   // A quantity that does not split evenly comes back to the houses typed.
   assert.deepEqual(L.abstractHouses(rows, L.abstractHouses(rows, { 3: 7 }, 9), 9, true), { 3: 7 });
   // The last house gives the QTY exactly, however the abstracts before it rounded, and no more.
@@ -1930,4 +2202,95 @@ test('a new weekly report starts with the latest report\'s manpower and equipmen
   const start = L.MANPOWER_START.map(designation => ({ designation, count: 0 }));
   assert.deepEqual(L.carriedCrew([]), { manpower: start, equipment: [] });
   assert.deepEqual(L.carriedCrew([r('Oct 19, 2026 - Oct 25, 2026', [], [])]).manpower, start);
+});
+
+test('a community facility advance payment: 15% of the original contract, paid in full, recouped by the billings after it', () => {
+  assert.equal(L.advanceAmount({ contractCostOriginal: 10_000_000, contractCostRevised: 12_000_000 }), 1_500_000);
+  const advance = { uuid: 'a', billingType: L.ADVANCE_PAYMENT, grossAmount: 1_500_000 };
+  // No advance saved: the full 15% as before. With one, no more than what is left.
+  assert.equal(L.advanceLeft([], []), null);
+  assert.equal(L.facilityDeductions(2_000_000).recoupmentAmount, 300_000);
+  const b1 = { uuid: 'b1', grossAmount: 2_000_000, recoupmentAmount: 300_000 }, b2 = { uuid: 'b2', grossAmount: 7_000_000, recoupmentAmount: 1_100_000 };
+  assert.equal(L.advanceLeft([advance], [b1]), 1_200_000);
+  assert.equal(L.facilityDeductions(2_000_000, 1_200_000).recoupmentAmount, 300_000);
+  assert.equal(L.facilityDeductions(2_000_000, 100_000).recoupmentAmount, 100_000);
+  assert.equal(L.facilityDeductions(2_000_000, 0).recoupmentAmount, 0);
+  assert.equal(L.advanceLeft([advance], [b1, b2]), 100_000);
+  // An edited billing's own recoupment is not counted against it.
+  assert.equal(L.advanceLeft([advance], [b1, b2], b2), 1_200_000);
+  assert.equal(L.advanceLeft([advance], [b1, b2, { uuid: 'b3', recoupmentAmount: 100_000 }]), 0);
+
+  // Saved with its typed amount, no retention and no deductions, and never checked against the work done.
+  const f = { name: '', dvNo: '', date: '2026-11-10', periodCovered: '', billingType: L.ADVANCE_PAYMENT, grossAmount: '1,500,000', retentionPct: '10', recoupmentAmount: '225000.00', vatAmount: '66964.29' };
+  assert.deepEqual(L.billingErrors(f), []);
+  const r = JSON.parse(L.newPaymentRecord({ uuid: 'a', projectUuid: 'p', assignedUids: [], uid: 'me', now: 1 }, f, [], 10_000_000).data);
+  assert.deepEqual([r.name, r.grossAmount, r.retentionPct, r.recoupmentAmount, r.vatAmount, r.withholdingAmount, r.units, r.unitPrice], [L.ADVANCE_PAYMENT, 1_500_000, 0, 0, 0, 0, 0, 0]);
+  assert.equal(L.paidAmount(r), 1_500_000);
+  assert.deepEqual(L.billingAheadErrors({}, [], [], [], f), []);
+  // Editing or deleting it moves no balance.
+  assert.deepEqual(L.editedBillings([b1, b2], advance, { ...f, grossAmount: '1,600,000' }, 10_000_000).map(([p]) => p.uuid), ['a']);
+  assert.deepEqual(L.deletedBillingEdits([b1, b2], advance, 10_000_000), [[advance, null]]);
+});
+
+// UnworkableDaysTest uses the same project and figures.
+// Chart from Nov 1, 2026: A 600 over days 1–30 (2% of the project a day), B 400 over days 1–10 (4% a day); 100 c.d.
+const UD_PROJECT = { dateStarted: '2026-11-01', contractDurationDays: 100,
+  barChartJson: JSON.stringify([{ effective: '2026-11-01', items: [{ name: 'A', amount: 600, bars: [[1, 30]] }, { name: 'B', amount: 400, bars: [[1, 10]] }] }]) };
+
+test('plannedWorkOn: the bar chart\'s work for one day, by item', () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+  const d3 = L.plannedWorkOn(UD_PROJECT, [], '2026-11-03');
+  near(d3.total, 6); near(d3.items.A, 2); near(d3.items.B, 4);
+  near(L.plannedWorkOn(UD_PROJECT, [], '2026-11-12').total, 2); // B ended on day 10
+  near(L.plannedWorkOn(UD_PROJECT, [], '2026-11-01').total, 6); // the start date is day 1
+  near(L.plannedWorkOn(UD_PROJECT, [], '2026-12-05').total, 0); // after every bar
+  assert.equal(L.plannedWorkOn({ ...UD_PROJECT, barChartJson: '' }, [], '2026-11-03'), null);
+});
+
+test('unworkableMonth: a day is unworkable only when the contractor declared it', () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+  const day = (date, reason = 'RAIN') => ({ date, reason });
+  const declaration = { month: '2026-11', declaredDaysJson: JSON.stringify([day('2026-11-12'), day('2026-11-03'), day('2026-11-20', 'HEAT'), day('2026-12-01')]) };
+  const m = L.unworkableMonth({ project: UD_PROJECT, docs: [], declaration, month: '2026-11' });
+  assert.deepEqual(m.declared.dates, ['2026-11-03', '2026-11-12', '2026-11-20']); // December's date is another month's
+  assert.deepEqual(m.rain.dates, ['2026-11-03', '2026-11-12']); assert.deepEqual(m.heat.dates, ['2026-11-20']);
+  near(m.declared.pct, 6 + 2 + 2); near(m.rain.pct, 8); near(m.heat.pct, 2); near(m.declared.time, 3);
+  assert.deepEqual(m.items.map(i => i.name), ['A', 'B']); near(m.items[0].pct, 6); near(m.items[1].pct, 4);
+  assert.equal(m.contractDays, 30); assert.equal(m.workable, 27);
+  assert.equal(m.note, 'The contractor declared 3 unworkable days for November 2026: Nov 3 (rain), Nov 12 (rain), Nov 20 (heat index), carrying 10.00% of planned work.');
+
+  // Nothing declared: the note says so.
+  const none = L.unworkableMonth({ project: UD_PROJECT, docs: [], declaration: null, month: '2026-11' });
+  assert.equal(none.note, 'The contractor declared no unworkable days for November 2026.');
+  assert.equal(none.declared.days, 0); assert.equal(none.workable, 30);
+  // No bar chart: days and contract time only.
+  const plain = L.unworkableMonth({ project: { ...UD_PROJECT, barChartJson: '' }, docs: [], declaration: { declaredDaysJson: JSON.stringify([day('2026-11-03')]) }, month: '2026-11' });
+  assert.equal(plain.declared.pct, null); assert.deepEqual(plain.items, []);
+  assert.equal(plain.note, 'The contractor declared 1 unworkable day for November 2026: Nov 3 (rain).');
+  // Contract days: from the start date to the last day of the duration plus approved extensions.
+  const late = { ...UD_PROJECT, dateStarted: '2026-11-21' };
+  assert.equal(L.unworkableMonth({ project: late, docs: [], declaration: null, month: '2026-11' }).contractDays, 10);
+  assert.equal(L.unworkableMonth({ project: late, docs: [], declaration: null, month: '2026-10' }).contractDays, 0);
+  assert.equal(L.unworkableMonth({ project: late, docs: [], declaration: null, month: '2027-02' }).contractDays, 28);
+  assert.equal(L.unworkableMonth({ project: late, docs: [], declaration: null, month: '2027-03' }).contractDays, 0); // the 100th day is Feb 28, 2027
+  const extended = [{ documentName: 'Time Extension No. 1 - 30 Days', status: 'Approved' }];
+  assert.equal(L.unworkableMonth({ project: late, docs: extended, declaration: null, month: '2027-03' }).contractDays, 30);
+  assert.equal(L.unworkableMonth({ project: { ...UD_PROJECT, dateStarted: '' }, docs: [], declaration: null, month: '2026-11' }).contractDays, 30);
+});
+
+test('declaration records: the month\'s latest, its dates, the audit', () => {
+  const recs = [{ month: '2026-11', updatedAt: 1, declaredDaysJson: '[{"date":"2026-11-03","reason":"RAIN"}]' }, { month: '2026-11', updatedAt: 2, declaredDaysJson: 'oops' }, { month: '2026-10', updatedAt: 3 }];
+  assert.equal(L.declarationOf(recs, '2026-11'), recs[1]);
+  assert.equal(L.declarationOf(recs, '2026-09'), null);
+  assert.deepEqual(L.declaredDays(recs[1]), []);
+  assert.deepEqual(L.declaredDays({ declaredDaysJson: JSON.stringify([{ date: '2026-11-12', reason: 'HEAT' }, { date: '2026-11-03', reason: 'RAIN' }, { date: '2026-11-12', reason: 'RAIN' }, { date: 'x', reason: 'RAIN' }, { date: '2026-11-04', reason: 'WIND' }]) }),
+    [{ date: '2026-11-03', reason: 'RAIN' }, { date: '2026-11-12', reason: 'HEAT' }]);
+  const f = { month: '2026-11', days: [{ date: '2026-11-03', reason: 'RAIN' }, { date: '2026-11-09', reason: 'HEAT' }], notice: 'Text to the PE, Nov 9' };
+  const rec = L.newDeclarationRecord({ uuid: 'u', projectUuid: 'p', assignedUids: [], uid: 'me', now: 5 }, f);
+  assert.equal(rec.type, 'unworkable_declarations');
+  assert.deepEqual(JSON.parse(rec.data), { month: '2026-11', declaredDaysJson: JSON.stringify(f.days), notice: 'Text to the PE, Nov 9' });
+  assert.deepEqual(L.declarationAudit(f, recs[0]), { actionType: 'Unworkable Days',
+    details: "Contractor's declared unworkable days for November 2026: Nov 3 (rain), Nov 9 (heat index). Notice: Text to the PE, Nov 9", oldValue: 'Nov 3 (rain)', newValue: 'Nov 3 (rain), Nov 9 (heat index)' });
+  assert.deepEqual(L.declarationAudit({ month: '2026-11', days: [], notice: '' }, null),
+    { actionType: 'Unworkable Days', details: "Contractor's declared unworkable days for November 2026: none", oldValue: '', newValue: 'none' });
 });

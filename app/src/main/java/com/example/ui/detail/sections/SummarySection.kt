@@ -38,6 +38,7 @@ import com.example.ui.theme.TabularNumbers
 import com.example.ui.theme.figures
 import com.example.utils.CurrencyFormatter
 import com.example.util.AttentionFlag
+import com.example.util.BarChart
 import com.example.util.ContractCost
 import com.example.util.ProjectSchedule
 import com.example.util.SdpSummary
@@ -59,6 +60,7 @@ fun SummarySection(
     onUpdateOrderStatus: (PendingDocument, String, String) -> Unit,
     onDeleteOrder: (Long) -> Unit,
     onPrintProfile: () -> Unit = {},
+    onPrintBarChart: () -> Unit = {},
     // Adds a Pending order to Documents: a continuance, or the order a new developer request asks for.
     onAddContinuance: (name: String, remarks: String) -> Unit = { _, _ -> },
     requests: List<com.example.data.model.DeveloperRequest> = emptyList(),
@@ -93,7 +95,7 @@ fun SummarySection(
         { m -> LatestReportCard(latestReport, openIssues, missingWeek, onAddWeeklyReport, m) },
         construction?.let { c -> { m -> ConstructionCard(c, payments, today, com.example.util.BillingAbstract.units(project, c.saleable.count), m) } },
         { m -> ProfileCard(project, canEditProject, onEditProject, onPrintProfile, m, currentUserRole == UserRole.SUPER_ADMIN) },
-        { m -> BarChartCard(project, documents, today, onSaveBarChart?.let { { showBarChart = true } }, m) },
+        { m -> BarChartCard(project, documents, today, onSaveBarChart?.let { { showBarChart = true } }, m, onPrintBarChart) },
         { m ->
             KeyDatesCard(
                 project, revisedCompletion, addedDays, today, documents,
@@ -215,7 +217,7 @@ private fun KeyDatesCard(
         Text("Time extensions & suspensions", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
         if (orders.isEmpty()) EmptyLine("No time extension or suspension orders.")
         orders.forEach { doc ->
-            LogEntry(ProjectSchedule.orderLabel(doc.documentName), MaterialTheme.colorScheme.onSurface, listOf("Status: ${doc.status}", ProjectSchedule.withEnd(doc.remarks)), onClick = onOpenOrder?.let { open -> { open(doc) } })
+            LogEntry(ProjectSchedule.orderLabel(doc.documentName), MaterialTheme.colorScheme.onSurface, listOf("Status: ${doc.status}", ProjectSchedule.withEnd(BarChart.inEffect(doc, documents))), onClick = onOpenOrder?.let { open -> { open(doc) } })
         }
     }
 }

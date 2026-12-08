@@ -18,6 +18,7 @@ import com.example.data.model.SdpSites
 import com.example.data.model.WeatherCondition
 import com.example.data.model.WeeklyIssue
 import com.example.data.model.WeeklyReport
+import com.example.data.model.isCommunityFacility
 import com.example.data.model.netAmount
 import com.example.ui.theme.WeatherCloudyYellow
 import com.example.ui.theme.WeatherFairGreen
@@ -70,7 +71,9 @@ data class ContractLogs(
         fun from(project: Project, documents: List<PendingDocument>): ContractLogs {
             fun field(remarks: String, key: String) = Regex("$key: ([^|]*)").find(remarks)?.groupValues?.get(1)?.trim().orEmpty()
             fun mark(d: PendingDocument) = if (d.status.equals("Approved", ignoreCase = true)) "" else " (for approval)"
-            fun named(prefix: String) = documents.filter { it.documentName.startsWith(prefix, ignoreCase = true) }
+            // The cloud gives a project's orders in no order: suspensions and resumptions list by their Effectivity, time
+            // extensions and variation orders by their number, one without it last (the website's inOrder).
+            fun named(prefix: String) = ProjectSchedule.byNumber(documents.filter { it.documentName.startsWith(prefix, ignoreCase = true) })
             val original = ContractCost.original(project.scopeOfWork, project.contractCostOriginal)
             return ContractLogs(
                 originalCost = original,
@@ -78,16 +81,17 @@ data class ContractLogs(
                 revisedCompletion = ProjectSchedule.revisedCompletion(project.dateStarted, project.contractDurationDays, documents)
                     ?: ProjectSchedule.effectiveCompletion(project.completionDateOriginal, project.completionDateRevised),
                 // Continuances ("1st Continuance of Work Suspension Order No. 1") are listed with their suspension, without its reason again.
-                suspensions = documents.filter { it.documentName.contains("Work Suspension", ignoreCase = true) }.map { d ->
-                    val days = field(d.remarks, "Duration").substringBefore(" ").takeIf { it.isNotEmpty() }?.let { "$it calendar days – " }.orEmpty()
+                suspensions = ProjectSchedule.byEffectivity(documents.filter { it.documentName.contains("Work Suspension", ignoreCase = true) }).map { d ->
+                    val ran = BarChart.inEffect(d, documents) // the days it ran: cut short by its resumption order
+                    val days = field(ran, "Duration").substringBefore(" ").takeIf { it.isNotEmpty() }?.let { "$it calendar days – " }.orEmpty()
                     val from = BlueBookForms.date(field(d.remarks, "Effectivity"))
-                    val to = field(ProjectSchedule.withEnd(d.remarks), "End")
+                    val to = field(ProjectSchedule.withEnd(ran), "End")
                     Order(
                         ProjectSchedule.orderLabel(d.documentName), days + (if (to.isEmpty()) from else "$from to ${BlueBookForms.date(to)}"),
                         if (ProjectSchedule.isSuspension(d)) field(d.remarks, "Reason") else "", mark(d).trim()
                     )
                 },
-                resumptions = documents.filter { it.documentName.contains("Work Resumption", ignoreCase = true) }.map { d ->
+                resumptions = ProjectSchedule.byEffectivity(documents.filter { it.documentName.contains("Work Resumption", ignoreCase = true) }).map { d ->
                     ProjectSchedule.orderLabel(d.documentName) to BlueBookForms.date(field(d.remarks, "Effectivity")) + mark(d)
                 },
                 extensions = named("Time Extension").map { d ->
@@ -123,14 +127,17 @@ object BlueBookForms {
         val asOfText = asOf.format(LONG_DATE)
         row("Project Title", esc(project.name))
         row("Project Location", esc(project.location))
-        row("Projected Beneficiaries", esc(project.projectedBeneficiaries))
+        val facility = isCommunityFacility(project.projectType)
+        if (!facility) row("Projected Beneficiaries", esc(project.projectedBeneficiaries))
         row("Contractor", esc(project.contractor))
         row("Board Resolution/Date", esc(project.boardResolution))
         row("Notice of Award", esc(date(project.noticeOfAward)))
         row("Notice to Proceed", esc(date(project.noticeToProceed)))
         row("Date Commenced", esc(date(project.dateStarted)))
-        row("Land Area", esc(project.landArea))
-        row("Number of Units", esc(project.numberOfUnits))
+        if (!facility) {
+            row("Land Area", esc(project.landArea))
+            row("Number of Units", esc(project.numberOfUnits))
+        }
         row("Original Contract Amount", esc(peso(logs.originalCost)))
         row("Original Contract Duration", esc("${project.contractDurationDays} calendar days (c.d.)"))
         row("Contract Suspension/s", if (logs.suspensions.isEmpty()) "None" else "")
@@ -257,7 +264,8 @@ object BlueBookForms {
     /**
      * The monthly form for [month] ("July 2026"), as the Monthly tab shows it: progress from the
      * month's last weekly report, payments up to month end, issues dated in the month, and
-     * workable days counted from the weather logs. [saved] supplies recommendations and sign-offs.
+     * the unworkable days the contractor declared ([declarations]) with the bar chart's planned work on them, and the
+     * month's other contract days as workable. [saved] supplies recommendations and sign-offs.
      */
     fun monthlyReport(
         project: Project,
@@ -268,10 +276,10 @@ object BlueBookForms {
         issues: List<ProjectIssue>,
         logs: ContractLogs,
         documents: List<PendingDocument>,
-        weather: List<DailyHourlyWeather>,
         saved: MonthlyReport?,
         signatories: Signatories,
-        banner: String = ""
+        banner: String = "",
+        declarations: List<com.example.data.model.UnworkableDeclaration> = emptyList()
     ): String {
         val b = StringBuilder()
         b.append(header("For the Month of ${esc(month.format(MONTH))}"))
@@ -282,7 +290,8 @@ object BlueBookForms {
 
         b.append("<table><tr><th colspan='5' class='sec'>II. PROJECT STATUS</th></tr><tr><th colspan='5' class='sub'>STATUS OF ACCOMPLISHMENT</th></tr>")
         b.append("<tr><th>ITEM</th><th>% WEIGHT</th><th>TARGET ACCOMPLISHMENT</th><th>ACTUAL ACCOMPLISHMENT</th><th>TOTAL</th></tr>")
-        val items = accomplishment.ifEmpty { com.example.data.model.ACCOMPLISHMENT_LINES.map { AccomplishmentItem(it, 0.0, 0.0, 0.0) } }
+        // A community facility has no housing lines to fall back on.
+        val items = accomplishment.ifEmpty { if (isCommunityFacility(project.projectType)) emptyList() else com.example.data.model.ACCOMPLISHMENT_LINES.map { AccomplishmentItem(it, 0.0, 0.0, 0.0) } }
         items.forEach { a ->
             b.append("<tr><td>${esc(a.itemDescription)}</td><td class='n'>${pct(a.weightPct)}</td><td class='n'>${pct(a.targetPct)}</td><td class='n'>${pct(a.actualPct)}</td><td class='n'>${pct(a.weightPct * a.actualPct / 100)}</td></tr>")
         }
@@ -313,16 +322,20 @@ object BlueBookForms {
         }
         b.append("</table>")
 
-        b.append("<table><tr><th colspan='4' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th></tr>")
-        // Only months with weather logged, numbered by contract month when the start date is known.
-        val logged = workableDays(weather).filterKeys { it <= month }.toSortedMap()
+        b.append("<table><tr><th colspan='5' class='sec'>V. SUMMARY OF UNWORKABLE DAYS DUE TO WEATHER CONDITION</th></tr><tr><th>MONTH NO.</th><th>PERIOD COVERED</th><th>NO. OF WORKABLE DAYS</th><th>NO. OF UNWORKABLE DAYS</th><th>% OF PLANNED WORK</th></tr>")
+        // Every contract month to this one (this one alone without a start date), numbered by contract month. A day is
+        // unworkable only when the contractor declared it; the workable days are the month's other contract days.
         val first = start?.let { YearMonth.from(it) }
-        if (logged.isEmpty()) b.append("<tr><td colspan='4' class='empty'>No weather logged yet.</td></tr>")
-        logged.entries.forEachIndexed { i, (m, days) ->
+        val months = if (first != null && first <= month) generateSequence(first) { it.plusMonths(1) }.takeWhile { it <= month }.toList() else listOf(month)
+        val ud = months.map { UnworkableDays.month(project, documents, UnworkableDays.declarationOf(declarations, it), it) }
+        months.forEachIndexed { i, m ->
             val no = first?.let { (ChronoUnit.MONTHS.between(it, m) + 1).toInt() } ?: (i + 1)
-            b.append("<tr><td class='c'>$no</td><td>${esc(m.format(MONTH))}</td><td class='n'>${days.first}</td><td class='n'>${days.second}</td></tr>")
+            val u = ud[i]
+            b.append("<tr><td class='c'>$no</td><td>${esc(m.format(MONTH))}</td><td class='n'>${u.workable}</td><td class='n'>${u.declared.days}</td><td class='n'>${u.declared.pct?.let(::pct).orEmpty()}</td></tr>")
         }
-        b.append("<tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${logged.values.sumOf { it.first }}</td><td class='n'>${logged.values.sumOf { it.second }}</td></tr></table>")
+        val pcts = ud.mapNotNull { it.declared.pct }
+        b.append("<tr class='tot'><td colspan='2'>GRAND TOTAL</td><td class='n'>${ud.sumOf { it.workable }}</td><td class='n'>${ud.sumOf { it.declared.days }}</td><td class='n'>${if (pcts.isEmpty()) "" else pct(pcts.sum())}</td></tr>")
+        b.append("<tr><td colspan='5' class='remark'>Remark: ${esc(ud.last().note)}</td></tr></table>")
 
         b.append("<table><tr><th colspan='3' class='sec'>VI. STATUS OF SUBMISSION OF DOCUMENTARY REQUIREMENTS</th></tr><tr><th>DOCUMENT</th><th>STATUS</th><th>REMARKS</th></tr>")
         numbered(maxOf(5, documents.size)) { i -> documents.getOrNull(i).let { listOf(it?.documentName, it?.status, it?.remarks) } }.let(b::append)
@@ -347,10 +360,258 @@ object BlueBookForms {
         return page("Monthly Project Engineer's Report", b.toString(), banner, narrow = true)
     }
 
+    /** A weekly report of the month with its lists read, for [monthlyInspection]. */
+    class InspectionWeek(val report: WeeklyReport, val manpower: List<ManpowerItem>, val equipment: List<EquipmentItem>, val activities: List<DailyActivity>)
+
+    /** A photo for [monthlyInspection]: its image src, title and when it was taken. */
+    class InspectionPhoto(val src: String, val title: String, val takenAt: String)
+
+    /**
+     * [month]'s weekly reports in week order (any week with a day in it), and the last report before them: the latest
+     * whose week starts before the month and is not one of them, for the "previous" figures. web/print.js inspectionWeeks.
+     */
+    fun inspectionWeeks(all: List<WeeklyReport>, month: YearMonth): Pair<List<WeeklyReport>, WeeklyReport?> {
+        val name = month.format(MONTH)
+        val weeks = all.filter { weekInMonth(it.reportingWeek, name) }.sortedWith(com.example.ui.dialogs.WeekRange.byWeek)
+        val previous = all.filter { it !in weeks && weekStart(it.reportingWeek)?.isBefore(month.atDay(1)) == true }
+            .maxWithOrNull(com.example.ui.dialogs.WeekRange.byWeek)
+        return weeks to previous
+    }
+
+    /**
+     * The day's code on the inspection report's weather log ("F", "C", "RS", "R", "S"): the most common condition of its
+     * 8 AM–4 PM hours, the worse one on a tie; blank when none reads. web/print.js dayCode.
+     */
+    internal fun dayCode(log: DailyHourlyWeather): String {
+        val hours = log.hourlyConditionsCsv.split(",")
+        val counts = (8..16).mapNotNull { h -> runCatching { WeatherCondition.valueOf(hours[h].trim()) }.getOrNull() }.groupingBy { it }.eachCount()
+        val top = counts.entries.maxWithOrNull(compareBy({ it.value }, { it.key.ordinal }))?.key ?: return ""
+        return DAY_CODES[top.ordinal]
+    }
+
+    /** A count to one decimal, none when whole: "4", "2.5". */
+    private fun count(v: Double) = java.text.DecimalFormat("#,##0.#", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = java.math.RoundingMode.HALF_UP }.format(v)
+
+    /** A slippage at 2 decimals, "+" when ahead. */
+    private fun signed(v: Double) = (Math.round(v * 100) / 100.0 + 0.0).let { if (it > 0) "+${pct(it)}" else pct(it) }
+
+    /**
+     * The Monthly Inspection Report for [month], filled from the records: the contract figures as of month end, the
+     * month's weather day by day, progress from its last weekly report against the last one before it, manpower
+     * averaged over its weekly reports (man-days: each week's count times its days in the month not marked no work, the
+     * days the contractor declared unworkable in [declarations]),
+     * equipment from its last weekly report that lists any, the weeks' activities, the issues and letters to the
+     * contractor dated in the month, and the [photos] chosen on the Monthly tab. [inspection] gives what the records do not hold.
+     * web/print.js monthlyInspectionHtml prints the same page.
+     */
+    fun monthlyInspection(
+        project: Project,
+        month: YearMonth,
+        weeks: List<InspectionWeek>,
+        previous: WeeklyReport?,
+        weather: List<DailyHourlyWeather>,
+        issues: List<ProjectIssue>,
+        letters: List<com.example.data.model.ContractorLetter>,
+        logs: ContractLogs,
+        inspection: com.example.data.model.MonthlyInspection,
+        photos: List<InspectionPhoto>,
+        signatories: Signatories,
+        banner: String = "",
+        documents: List<PendingDocument> = emptyList(),
+        declarations: List<com.example.data.model.UnworkableDeclaration> = emptyList()
+    ): String {
+        val b = StringBuilder()
+        val first = month.atDay(1)
+        val last = month.atEndOfMonth()
+        val start = parseDate(project.dateStarted)
+        val monthNo = start?.let { (ChronoUnit.MONTHS.between(YearMonth.from(it), month) + 1).toString() }.orEmpty()
+        b.append("<h1>MONTHLY INSPECTION REPORT</h1>")
+        b.append("<table class='info'><tr><td class='lab'>MIR NO.</td><td>${esc(monthNo)}</td><td class='lab'>REPORTING MONTH</td><td>${esc(month.format(MONTH))}</td></tr>")
+        b.append("<tr><td class='lab'>PERIOD COVERED</td><td colspan='3'>${first.format(LONG_DATE)} to ${last.format(LONG_DATE)}</td></tr></table>")
+
+        // As of month end, against the completion date the orders give.
+        val end = parseDate(logs.revisedCompletion)
+        val total = if (start != null && end != null) ChronoUnit.DAYS.between(start, end).toInt() + 1 else null
+        val (elapsed, remaining) = ProjectSchedule.elapsedAndRemaining(project.dateStarted, logs.revisedCompletion, last.toString())
+        val known = total != null
+        val orders = (logs.extensions.map { "Time Extension No. ${it.no}: ${it.days} c.d." + if (it.status.isEmpty()) "" else " ${it.status}" } +
+            logs.suspensions.map { "${it.label}: ${it.value}" + if (it.status.isEmpty()) "" else " ${it.status}" }).joinToString("<br>") { esc(it) }.ifEmpty { "None" }
+        b.append("""
+            <table class='info'>
+              <tr><th colspan='4' class='sec'>I. PROJECT INFORMATION</th></tr>
+              <tr><td class='lab'>PROJECT NAME</td><td colspan='3'>${esc(project.name)}</td></tr>
+              <tr><td class='lab'>LOCATION</td><td colspan='3'>${esc(project.location)}</td></tr>
+              <tr><td class='lab'>CONTRACTOR</td><td colspan='3'>${esc(project.contractor)}</td></tr>
+              <tr><td class='lab'>IMPLEMENTING OFFICE</td><td colspan='3'>${esc(project.implementingOffice)}</td></tr>
+              <tr><td class='lab'>CONTRACT AMOUNT</td><td colspan='3'>${esc(peso(logs.revisedCost ?: logs.originalCost))}</td></tr>
+              <tr><td class='lab'>PROJECT DURATION</td><td>${project.contractDurationDays} calendar days</td><td class='lab'>DAYS ELAPSED</td><td class='nw'>${if (known) "$elapsed calendar days" else ""}</td></tr>
+              <tr><td class='lab'>PROJECT START</td><td>${esc(date(project.dateStarted))}</td><td class='lab'>% TIME ELAPSED</td><td class='nw'>${total?.takeIf { it > 0 }?.let { pct(elapsed * 100.0 / it) }.orEmpty()}</td></tr>
+              <tr><td class='lab'>COMPLETION DATE</td><td>${esc(date(project.completionDateOriginal))}</td><td class='lab'>REMAINING DAYS</td><td class='nw'>${if (known) "$remaining calendar days" else ""}</td></tr>
+              <tr><td class='lab'>TIME EXT. / SUSPENSION</td><td>$orders</td><td class='lab'>REVISED COMPLETION</td><td class='nw'>${esc(date(logs.revisedCompletion))}</td></tr>
+            </table>
+        """.trimIndent())
+
+        // The month's logged days, one log a day.
+        val days = weather.mapNotNull { log -> parseDate(log.date)?.takeIf { YearMonth.from(it) == month }?.let { it to log } }
+            .distinctBy { it.first }.toMap()
+        val codes = days.mapValues { dayCode(it.value) }
+        // No work only on the days the contractor declared unworkable; the workable days are the month's other contract days.
+        val ud = UnworkableDays.month(project, documents, UnworkableDays.declarationOf(declarations, month), month)
+        val noWork = ud.declared.dates.toSet()
+        b.append("<table><tr><th colspan='7' class='sec'>II. WEATHER SUMMARY FOR THE MONTH (NO. OF DAYS)</th></tr><tr>")
+        DAY_LABELS.forEach { b.append("<th>${esc(it)}</th>") }
+        b.append("<th>WORKABLE DAYS</th><th>UNWORKABLE DAYS</th></tr><tr>")
+        DAY_CODES.forEach { code -> b.append("<td class='c'>${codes.values.count { it == code }}</td>") }
+        b.append("<td class='c'>${ud.workable}</td><td class='c'>${noWork.size}</td></tr></table>")
+        val n = month.lengthOfMonth()
+        b.append("<table class='days'><tr><th colspan='${n + 1}' class='sec'>DAILY WEATHER LOG (F-Fair, C-Cloudy, RS-Rain Shower, R-Rainy, S-Stormy; &#10005; under NO WORK for the days the contractor declared unworkable)</th></tr>")
+        b.append("<tr><th>DAY</th>${(1..n).joinToString("") { "<th>$it</th>" }}</tr>")
+        b.append("<tr><th>WEATHER</th>${(1..n).joinToString("") { "<td>${codes[month.atDay(it)].orEmpty()}</td>" }}</tr>")
+        b.append("<tr><th>NO WORK</th>${(1..n).joinToString("") { "<td>${if (month.atDay(it) in noWork) "&#10005;" else ""}</td>" }}</tr></table>")
+
+        // Previous is the last report before the month (none: nothing done yet); to date the month's last.
+        val toDate = weeks.lastOrNull()?.report
+        val prevPlanned = previous?.targetAccomplishmentPct ?: 0.0
+        val prevActual = previous?.actualAccomplishmentPct ?: 0.0
+        fun cells(planned: Boolean) = if (toDate == null) "<td></td><td></td><td></td>" else {
+            val p = if (planned) prevPlanned else prevActual
+            val d = if (planned) toDate.targetAccomplishmentPct else toDate.actualAccomplishmentPct
+            "<td class='n'>${pct(p)}</td><td class='n'>${pct(d - p)}</td><td class='n'>${pct(d)}</td>"
+        }
+        val slip = toDate?.let { Math.round((it.actualAccomplishmentPct - it.targetAccomplishmentPct) * 100) / 100.0 }
+        fun box(on: Boolean) = if (on) "&#9746;" else "&#9744;"
+        b.append("<table><tr><th colspan='4' class='sec'>III. PHYSICAL ACCOMPLISHMENT (%)</th></tr><tr><th></th><th>PREVIOUS (TO LAST MONTH)</th><th>THIS MONTH</th><th>TO DATE</th></tr>")
+        b.append("<tr><td class='lab'>PLANNED</td>${cells(true)}</tr><tr><td class='lab'>ACTUAL</td>${cells(false)}</tr>")
+        b.append("<tr><td class='lab'>SLIPPAGE (+ ahead / &#8211; behind)</td>")
+        b.append(if (toDate == null) "<td></td><td></td><td></td>" else "<td class='n'>${signed(prevActual - prevPlanned)}</td><td class='n'>${signed((toDate.actualAccomplishmentPct - prevActual) - (toDate.targetAccomplishmentPct - prevPlanned))}</td><td class='n'>${signed(toDate.actualAccomplishmentPct - toDate.targetAccomplishmentPct)}</td>")
+        b.append("</tr><tr><td colspan='4'>STATUS: &nbsp; ${box(slip != null && slip > 0)} Ahead of Schedule &nbsp;&nbsp; ${box(slip == 0.0)} On Schedule &nbsp;&nbsp; ${box(slip != null && slip < 0)} Behind Schedule</td></tr></table>")
+
+        // Manpower by designation over the month's weeks; equipment as the last week that lists any left it.
+        val daysWorked = weeks.map { w ->
+            weekStart(w.report.reportingWeek)?.let { s -> (0L..6L).map { s.plusDays(it) }.count { YearMonth.from(it) == month && it !in noWork } } ?: 0
+        }
+        val designations = weeks.flatMap { w -> w.manpower.map { it.designation.trim() } }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        val manpower = designations.map { d ->
+            val counts = weeks.map { w -> w.manpower.filter { it.designation.trim().equals(d, ignoreCase = true) }.sumOf { it.count } }
+            Triple(d, counts.sum().toDouble() / weeks.size, counts.indices.sumOf { counts[it] * daysWorked[it] })
+        }
+        val equipment = weeks.lastOrNull { it.equipment.isNotEmpty() }?.equipment.orEmpty()
+        b.append("<table><tr><th colspan='3' class='sec'>IV. MANPOWER</th><th colspan='6' class='sec'>V. TOOLS, PLANT AND EQUIPMENT (O-Operational, I-Idle, R-Reserve)</th></tr>")
+        b.append("<tr><th rowspan='2'>DESIGNATION</th><th rowspan='2'>AVE. NO. / DAY</th><th rowspan='2'>TOTAL MAN-DAYS</th><th rowspan='2'>DESCRIPTION</th><th rowspan='2'>NO.</th><th colspan='3'>STATUS</th><th rowspan='2'>REMARKS</th></tr><tr><th>O</th><th>I</th><th>R</th></tr>")
+        repeat(maxOf(6, manpower.size, equipment.size)) { i ->
+            val m = manpower.getOrNull(i)
+            val e = equipment.getOrNull(i)
+            fun mark(s: String) = if (e != null && e.status.startsWith(s, ignoreCase = true)) "&#10003;" else ""
+            b.append("<tr><td>${esc(m?.first ?: "")}</td><td class='n'>${m?.let { count(it.second) } ?: ""}</td><td class='n'>${m?.third ?: ""}</td>")
+            b.append("<td>${esc(e?.description ?: "")}</td><td class='n'>${e?.count ?: ""}</td><td class='c'>${mark("O")}</td><td class='c'>${mark("I")}</td><td class='c'>${mark("R")}</td><td>${esc(e?.remarks ?: "")}</td></tr>")
+        }
+        b.append("<tr class='tot'><td>TOTAL</td><td class='n'>${count(manpower.sumOf { it.second })}</td><td class='n'>${manpower.sumOf { it.third }}</td><td>TOTAL</td><td class='n'>${equipment.sumOf { it.count }}</td><td colspan='4'></td></tr></table>")
+
+        // Each activity once, in the order the weeks first give it, with every remark it was given.
+        val done = linkedMapOf<String, Pair<String, MutableList<String>>>()
+        weeks.flatMap { it.activities }.filter { it.description.isNotBlank() }.forEach { a ->
+            val row = done.getOrPut(a.description.trim().lowercase()) { a.description.trim() to mutableListOf() }
+            a.remarks.trim().takeIf { it.isNotEmpty() && it !in row.second }?.let(row.second::add)
+        }
+        val work = done.values.toList()
+        b.append("<table><tr><th colspan='2' class='sec'>VI. WORK ACCOMPLISHED FOR THE MONTH</th></tr><tr><th>DESCRIPTION</th><th>REMARKS</th></tr>")
+        numbered(maxOf(5, work.size)) { i -> work.getOrNull(i).let { listOf(it?.first, it?.second?.joinToString("; ")) } }.let(b::append)
+        b.append("</table>")
+
+        b.append("<table><tr><th colspan='2' class='sec'>VII. PLANNED ACTIVITIES FOR NEXT MONTH</th></tr><tr><th>DESCRIPTION</th><th>TARGET DATE / REMARKS</th></tr>")
+        numbered(maxOf(3, inspection.planned.size)) { i -> inspection.planned.getOrNull(i).let { listOf(it?.description, it?.target) } }.let(b::append)
+        b.append("</table>")
+
+        val monthIssues = issues.filter { parseDate(it.date)?.let { d -> YearMonth.from(d) == month } ?: false }
+        b.append("<table><tr><th colspan='2' class='sec'>VIII. ISSUES / PROBLEMS ENCOUNTERED</th></tr><tr><th>ISSUE / PROBLEM</th><th>ACTION TAKEN / RECOMMENDATION</th></tr>")
+        numbered(maxOf(3, monthIssues.size)) { i ->
+            monthIssues.getOrNull(i).let { listOf(it?.description, it?.let { x -> listOf(x.actionTaken, x.remarks).filter(String::isNotBlank).joinToString("; ") }) }
+        }.let(b::append)
+        b.append("</table>")
+
+        fun typed(v: String) = if (v.isBlank()) "________" else "<b>${esc(v)}</b>"
+        b.append("<table><tr><th class='sec'>IX. SAFETY / ACCIDENT REPORT</th></tr><tr><td>No. of accidents / incidents this month: ${typed(inspection.accidents)} &nbsp;&nbsp;&nbsp; Lost-time incidents: ${typed(inspection.lostTime)}</td></tr></table>")
+
+        // Letters to the contractor sent in the month; their reference numbers are written by hand.
+        val sent = letters.filter { parseDate(it.dateSent)?.let { d -> YearMonth.from(d) == month } ?: false }.sortedBy { it.dateSent }
+        b.append("<table><tr><th colspan='4' class='sec'>X. SITE INSTRUCTION / SITE MEMORANDUM / NON-CONFORMANCE REPORT ISSUED FOR THE MONTH (If any)</th></tr><tr><th>REFERENCE NO.</th><th>DATE</th><th>SUBJECT / DESCRIPTION</th><th>STATUS</th></tr>")
+        repeat(maxOf(3, sent.size)) { i ->
+            val l = sent.getOrNull(i)
+            val status = when {
+                l == null -> ""
+                l.dateReplied.isNotBlank() -> "Replied ${date(l.dateReplied)}"
+                l.dateReceived.isNotBlank() -> "Received ${date(l.dateReceived)}"
+                else -> "Issued"
+            }
+            b.append("<tr><td></td><td>${esc(l?.dateSent?.let(::date) ?: "")}</td><td>${esc(l?.subject ?: "")}</td><td>${esc(status)}</td></tr>")
+        }
+        b.append("</table>")
+
+        b.append("<table class='photos newpage'><tr><th colspan='2' class='sec'>PHOTO DOCUMENTATION (Project: ${esc(project.name)} &nbsp; Month: ${esc(month.format(MONTH))})</th></tr>")
+        if (photos.isEmpty()) b.append("<tr><td colspan='2' class='empty'>No photos attached.</td></tr>")
+        photos.chunked(2).forEachIndexed { r, pair ->
+            b.append("<tr>")
+            pair.forEachIndexed { c, p ->
+                b.append("<td><img src='${p.src}'><div>Photo ${r * 2 + c + 1}: ${esc(p.title)}</div><div>Date taken: ${esc(p.takenAt)}</div></td>")
+            }
+            if (pair.size == 1) b.append("<td></td>")
+            b.append("</tr>")
+        }
+        b.append("</table>")
+
+        b.append("<div class='keep'><table class='sig'><tr>${signer("Prepared by:", signatories.preparedName, signatories.preparedPosition, signatories.preparedOffice)}")
+        b.append("${signer("Noted by:", signatories.notedName, signatories.notedPosition, signatories.notedOffice)}</tr></table></div>")
+        return page("Monthly Inspection Report", b.toString(), banner, narrow = true)
+    }
+
     /** One site's plan for [sdpPlan]: [image] is the framed plan as a data URI. */
     class SdpSheet(val site: String, val image: String, val summary: SdpSummary.Summary)
 
     const val LANDSCAPE_PAGE = "size: A4 landscape"
+
+    /**
+     * The bar chart [version] (0 the original) as the website's Excel download lays it out: an item a row, its bars as
+     * filled 5-day cells under Month 1, Month 2..., the cash flow, and the billing abstract's signers with Approved by
+     * left to sign. [writer] is web/shared/export.js (the app's assets), which draws the sheet on load (chartModel) and
+     * leaves it in window.nhaSheetModel for the Excel, under the NHA [banner] when given. Printed on landscape A4, shrunk
+     * to the page's width.
+     */
+    fun barChart(project: Project, version: BarChart.Version, index: Int, completion: String, s: Signatories, writer: String, banner: String = ""): String {
+        fun row(vararg cells: String) = org.json.JSONArray(cells.toList())
+        fun signer(title: String, name: String, position: String, office: String) = row(title, name, listOf(position, office).filter { it.isNotBlank() }.joinToString("\n"))
+        val info = org.json.JSONObject()
+            .put("name", version.label.ifBlank { "Chart ${index + 1}" } + if (index > 0) " · from ${date(version.effective)}" else "")
+            .put("durationDays", if (index > 0) 0 else project.contractDurationDays)
+            .put("rows", org.json.JSONArray(listOf(
+                row("PROJECT TITLE", project.name, "CONTRACT COST", peso(version.total)),
+                row("LOCATION", project.location, "CONTRACT DURATION", "${project.contractDurationDays} calendar days"),
+                row("CONTRACTOR", project.contractor, "CONTRACT PERIOD", "${date(project.dateStarted)} - ${date(completion)}"),
+            )))
+            .put("signers", org.json.JSONArray(listOf(
+                signer("Prepared by:", s.preparedName, s.preparedPosition, s.preparedOffice),
+                signer("Checked by:", s.checkedName, s.checkedPosition, s.checkedOffice),
+                signer("Reviewed by:", s.reviewedName, s.reviewedPosition, s.reviewedOffice),
+                signer("Recommending Approval:", s.notedName, s.notedPosition, s.notedOffice),
+                row("Approved by:", "", ""),
+            )))
+        if (banner.isNotEmpty()) info.put("banner", banner)
+        // "</" written as "<\/" so a name holding "</script>" cannot end the script.
+        val data = { json: String -> json.replace("</", "<\\/") }
+        return """
+            <!doctype html><html><head><meta charset='utf-8'><title>Bar Chart</title><style>
+            @page { $LANDSCAPE_PAGE; margin: 6mm; }
+            body { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; margin: 0; }
+            @media screen { html { background: #9e9e9e; } body { width: max-content; padding: 6mm; margin: 6mm auto; } }
+            table.xl td { padding: 0 2px; overflow: hidden; }
+            </style></head><body><script>$writer</script><script>
+            window.nhaSheetModel = SheetExport.chartModel(${data(BarChart.toJson(listOf(version)))}[0], ${data(info.toString())});
+            document.body.insertAdjacentHTML('beforeend', SheetExport.modelHtml(window.nhaSheetModel));
+            // 285 mm across the landscape page, in CSS px: a wider sheet prints shrunk to fit.
+            const wide = document.querySelector('table.xl').offsetWidth, fit = Math.min(1, 285 * 96 / 25.4 / wide);
+            document.head.insertAdjacentHTML('beforeend', '<style>@media print { table.xl { zoom: ' + fit + '; } }</style>');
+            </script></body></html>
+        """.trimIndent()
+    }
 
     /**
      * The subdivision plan coloured by lot progress, filling one A4 page, with a legend of saleable
@@ -417,6 +678,8 @@ object BlueBookForms {
         project: Project, documents: List<PendingDocument>, payments: List<ProjectPayment>, uploaded: ProjectAbstract,
         period: BillingAbstract.Period, units: Int, signatories: Signatories, banner: String = ""
     ): String {
+        // A community facility has no lots or units to bill by: its sheet is the abstract's own rows, as on Print abstract.
+        if (com.example.data.model.isCommunityFacility(project.projectType)) return actualAbstract(project, documents, uploaded, signatories, banner, billing = period)
         val abstract = BillingAbstract.of(project, documents, payments, uploaded, period, units)
         fun money(v: Double) = "%,.2f".format(Locale.US, v)
         // A quantity: 2 decimals at most, none when whole.
@@ -439,12 +702,15 @@ object BlueBookForms {
         val rows = abstract.parts.joinToString("") { p ->
             (p.heading?.let { "<tr><td class='c'>${it.first}</td><td colspan='14'>${it.second}</td></tr>" } ?: "") + p.lines.joinToString("", transform = ::line) + total("Subtotal (${p.name})", sumOf(p.lines))
         }
+        // A billing of housing construction alone (milestone units typed, no lots) is an abstract of milestones.
+        val milestones = (period.m1 > 0 || period.m2 > 0) && period.lots <= 0 && period.development <= 0
+        val title = if (milestones) "ABSTRACT OF MILESTONE ACCOMPLISHMENT" else "SUMMARY OF WORK ACCOMPLISHED"
         return page(
-            "Abstract of Physical Accomplishment",
+            if (milestones) "Abstract of Milestone Accomplishment" else "Summary of Work Accomplished",
             """
-            ${apaTop(period.covered.trim().let { if (it.isEmpty()) "As of ${date(uploaded.asOf)}" else "Period covered: $it" }, project, documents, abstract.targetPct, uploaded.overallPct)}
+            ${apaTop(period.covered.trim().let { if (it.isEmpty()) "As of ${date(uploaded.asOf)}" else "Period covered: $it" }, project, documents, abstract.targetPct, uploaded.overallPct, title)}
             <table class='apa'>
-              $APA_HEAD
+              ${apaHead()}
               $rows
               ${total("GRAND TOTAL", all)}
             </table>
@@ -456,28 +722,48 @@ object BlueBookForms {
         )
     }
 
-    /** The district's column layout of an Abstract of Physical Accomplishment under three header rows: 15 columns, up to TO DATE. Neither printed abstract has the sheet's BALANCE columns. */
-    private const val APA_HEAD = "<tr><th rowspan='3'>ITEM NO.</th><th rowspan='3'>ITEM DESCRIPTION</th><th rowspan='3'>QTY</th><th rowspan='3'>UNIT</th><th rowspan='3'>UNIT COST</th>" +
-        "<th rowspan='3'>AMOUNT</th><th colspan='9'>ACCOMPLISHMENT</th></tr>" +
-        "<tr><th colspan='3'>PREVIOUS</th><th colspan='3'>THIS PERIOD</th><th colspan='3'>TO DATE</th></tr>" +
-        "<tr><th>QTY</th><th>AMOUNT</th><th>% WT</th><th>QTY</th><th>AMOUNT</th><th>% WT</th><th>QTY</th><th>AMOUNT</th><th>% WT</th></tr>"
+    /**
+     * The district's column layout of an Abstract of Physical Accomplishment under three header rows: 15 columns, up to
+     * TO DATE. Neither printed abstract has the sheet's BALANCE columns. An abstract in terms of a variation order has
+     * [earlier] more columns under each of QTY, UNIT COST and AMOUNT: "Original", then "V.O.#1" on. web/print.js apaHead.
+     */
+    private fun apaHead(earlier: Int = 0): String {
+        // shortcut: the columns are named in order, not as the sheet names them; keep the sheet's names when one differs.
+        val names = (listOf("Original") + (1..earlier).map { "V.O.#$it" }).joinToString("") { "<th>$it</th>" }
+        fun over(name: String) = if (earlier > 0) "<th rowspan='2' colspan='${earlier + 1}'>$name</th>" else "<th rowspan='3'>$name</th>"
+        return "<tr><th rowspan='3'>ITEM NO.</th><th rowspan='3'>ITEM DESCRIPTION</th>${over("QTY")}<th rowspan='3'>UNIT</th>${over("UNIT COST")}" +
+            "${over("AMOUNT")}<th colspan='9'>ACCOMPLISHMENT</th></tr>" +
+            "<tr><th colspan='3'>PREVIOUS</th><th colspan='3'>THIS PERIOD</th><th colspan='3'>TO DATE</th></tr>" +
+            "<tr>${if (earlier > 0) names.repeat(3) else ""}${"<th>QTY</th><th>AMOUNT</th><th>% WT</th>".repeat(3)}</tr>"
+    }
 
     /**
-     * The top of both abstracts, under the banner: the title, the [period] line, then the project, its contract
+     * The top of both abstracts, under the banner: the [title] (the billing abstract's is SUMMARY OF WORK ACCOMPLISHED, or ABSTRACT OF MILESTONE ACCOMPLISHMENT for housing construction alone), the [period] line, then the project, its contract
      * (its duration and dates at the sheet's right edge) and, after a blank line, its target, actual and
-     * advance/slippage, the last as the two at 2 decimals each. web/print.js apaTop.
+     * advance/slippage, the last as the two at 2 decimals each. As on the district's sheet, the contract's own cost,
+     * duration and completion date stay, and what an approved variation order or time extension made of them is on the
+     * REVISED lines: "360 C.D. + 291 C.D. (T.E. 1) = 651 C.D.", the total alone when the orders' names do not give the days.
+     * web/print.js apaTop.
      */
-    private fun apaTop(period: String, project: Project, documents: List<PendingDocument>, targetPct: Double, actual: Double): String {
+    private fun apaTop(period: String, project: Project, documents: List<PendingDocument>, targetPct: Double, actual: Double, title: String = "ABSTRACT OF PHYSICAL ACCOMPLISHMENT"): String {
         fun info(label: String, value: String, label2: String = "", value2: String = "") =
-            "<tr><td class='pl'>$label</td><td class='pc'>:</td><td>${esc(value)}</td><td class='pl'>$label2</td><td>${if (label2.isEmpty()) "" else ": ${esc(value2)}"}</td></tr>"
+            "<tr><td class='pl'>$label</td><td class='pc'>${if (label.isEmpty()) "" else ":"}</td><td>${esc(value)}</td><td class='pl'>$label2</td><td>${if (label2.isEmpty()) "" else ": ${esc(value2)}"}</td></tr>"
+        val logs = ContractLogs.from(project, documents)
+        val added = ProjectSchedule.addedDays(documents)
+        val revisedDays = ProjectSchedule.revisedDurationDays(project.dateStarted, project.contractDurationDays, added, project.completionDateRevised, project.completionDateOriginal)
+        val extensions = logs.extensions.filter { it.status.isEmpty() && it.days > 0 }
+        val sum = if (added > 0 && extensions.sumOf { it.days } == added) "${project.contractDurationDays} C.D. + ${extensions.joinToString(" + ") { "${it.days} C.D. (T.E. ${it.no})" }} = " else ""
+        val time = if (revisedDays == null) emptyList() else listOf("REVISED CONTRACT DURATION" to "$sum$revisedDays C.D.", "REVISED COMPLETION DATE" to date(logs.revisedCompletion))
+        fun right(i: Int) = time.getOrNull(i) ?: ("" to "")
         return """
-            <h1>ABSTRACT OF PHYSICAL ACCOMPLISHMENT</h1>
+            <h1>$title</h1>
             <div class='period'>${esc(period)}</div>
             <table class='apa-info'>
               ${info("PROJECT NAME", project.name, "CONTRACT DURATION", "${project.contractDurationDays} C.D.")}
               ${info("LOCATION", project.location, "DATE STARTED", date(project.dateStarted))}
-              ${info("CONTRACTOR", project.contractor, "COMPLETION DATE", date(ProjectSchedule.effectiveCompletion(project.completionDateOriginal, project.completionDateRevised)))}
-              ${info("CONTRACT COST", peso(ContractCost.current(project.scopeOfWork, project.contractCostOriginal, documents)))}
+              ${info("CONTRACTOR", project.contractor, "COMPLETION DATE", date(if (revisedDays == null) ProjectSchedule.effectiveCompletion(project.completionDateOriginal, project.completionDateRevised) else project.completionDateOriginal))}
+              ${info("CONTRACT COST", peso(logs.originalCost), right(0).first, right(0).second)}
+              ${if (logs.revisedCost != null || time.size > 1) info(if (logs.revisedCost != null) "REVISED CONTRACT COST" else "", logs.revisedCost?.let(::peso).orEmpty(), right(1).first, right(1).second) else ""}
               <tr><td colspan='5'>&nbsp;</td></tr>
               ${info("TARGET ACCOMPLISHMENT", pct(targetPct))}
               ${info("ACTUAL ACCOMPLISHMENT", pct(actual))}
@@ -490,9 +776,12 @@ object BlueBookForms {
      * landscape sheet: the same top as the billing format, with the target the tab shows for its "As of" date
      * ([ProjectAbstracts.standing]'s Overall) and the abstract's own actual, then every row in the abstract's columns
      * up to TO DATE, an empty cell left blank, and the signatures. The header rows repeat on each page. Neither BALANCE
-     * nor the sheet's "EQUIVALENT TO N UNITS" columns are shown. web/print.js actualAbstractHtml prints the same page.
+     * nor the sheet's "EQUIVALENT TO N UNITS" columns are shown. An abstract in terms of a variation order (its rows have
+     * was) prints as its sheet: the Original quantity, unit cost and amount beside the V.O.'s. web/print.js actualAbstractHtml prints the same page.
+     * With [billing] (a community facility's billing abstract) it is titled SUMMARY OF WORK ACCOMPLISHED over the period
+     * covered, else its "As of" date, and signed by the billing abstract's four.
      */
-    fun actualAbstract(project: Project, documents: List<PendingDocument>, abstract: ProjectAbstract, signatories: Signatories, banner: String = ""): String {
+    fun actualAbstract(project: Project, documents: List<PendingDocument>, abstract: ProjectAbstract, signatories: Signatories, banner: String = "", billing: BillingAbstract.Period? = null): String {
         val overall = ProjectAbstracts.standing(project, documents, abstract).last()
         // A quantity: 4 decimals at most, none when whole.
         val quantity = java.text.DecimalFormat("#,##0.####", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = java.math.RoundingMode.HALF_UP }
@@ -500,20 +789,27 @@ object BlueBookForms {
         fun money(v: Double?) = n(v?.let { "%,.2f".format(Locale.US, it) })
         fun qty(v: Double?) = n(v?.let { quantity.format(it) })
         fun figures(f: List<Double?>) = qty(f.getOrNull(0)) + money(f.getOrNull(1)) + n(f.getOrNull(2)?.let(::pct))
-        val rows = ProjectAbstracts.rows(abstract.rowsJson).joinToString("") { r ->
+        val read = ProjectAbstracts.rows(abstract.rowsJson)
+        val earlier = read.maxOfOrNull { it.was.size } ?: 0
+        // A figure after the same one in each earlier column (was: 0 quantity, 1 unit cost, 2 amount).
+        fun cells(r: AbstractExcel.Row, i: Int, v: Double?, show: (Double?) -> String) = (0 until earlier).joinToString("") { j -> show(r.was.getOrNull(j)?.getOrNull(i)) } + show(v)
+        val rows = read.joinToString("") { r ->
             val name = esc(r.name).let { if (r.kind == "part" || r.kind == "group") "<b>$it</b>" else it }
-            "<tr${if (r.kind == "subtotal" || r.kind == "total") " class='tot'" else ""}><td class='c'>${esc(r.no)}</td><td>$name</td>${qty(r.qty)}<td class='c'>${esc(r.unit)}</td>" +
-                "${money(r.unitCost)}${money(r.amount)}${figures(r.prev)}${figures(r.period)}${figures(r.toDate)}</tr>"
+            "<tr${if (r.kind == "subtotal" || r.kind == "total") " class='tot'" else ""}><td class='c'>${esc(r.no)}</td><td>$name</td>${cells(r, 0, r.qty, ::qty)}<td class='c'>${esc(r.unit)}</td>" +
+                "${cells(r, 1, r.unitCost, ::money)}${cells(r, 2, r.amount, ::money)}${figures(r.prev)}${figures(r.period)}${figures(r.toDate)}</tr>"
         }
+        val asOf = "As of ${date(abstract.asOf)}"
+        val target = overall.target ?: project.targetAccomplishment
         return page(
-            "Abstract of Physical Accomplishment",
+            if (billing != null) "Summary of Work Accomplished" else "Abstract of Physical Accomplishment",
             """
-            ${apaTop("As of ${date(abstract.asOf)}", project, documents, overall.target ?: project.targetAccomplishment, overall.actual)}
+            ${if (billing != null) apaTop(billing.covered.trim().ifEmpty { null }?.let { "Period covered: $it" } ?: asOf, project, documents, target, overall.actual, "SUMMARY OF WORK ACCOMPLISHED")
+              else apaTop(asOf, project, documents, target, overall.actual)}
             <table class='apa'>
-              <thead>$APA_HEAD</thead>
+              <thead>${apaHead(earlier)}</thead>
               <tbody>$rows</tbody>
             </table>
-            <div class='keep'>${signatures(signatories, "Checked by", "Approved by")}</div>
+            <div class='keep'>${if (billing != null) billingSignatures(signatories) else signatures(signatories, "Checked by", "Approved by")}</div>
             """,
             banner,
             fullPage = true,
@@ -621,22 +917,6 @@ object BlueBookForms {
         (0 until arr.length()).joinToString("<br>") { esc(arr.getJSONObject(it).getString("name")) }
     }.getOrElse { esc(scopeJson) }
 
-    /**
-     * Workable and unworkable logged days per month. A day is unworkable when most of its
-     * 8 AM–5 PM working hours were Rainy or Stormy; days with no log are not counted.
-     */
-    internal fun workableDays(weather: List<DailyHourlyWeather>): Map<YearMonth, Pair<Int, Int>> =
-        weather.mapNotNull { log -> parseDate(log.date)?.let { it to log } }
-            .distinctBy { it.first }
-            .groupBy({ YearMonth.from(it.first) }, { it.second })
-            .mapValues { (_, logs) ->
-                val bad = logs.count { log ->
-                    val hours = log.hourlyConditionsCsv.split(",")
-                    (8..16).count { h -> runCatching { !WeatherCondition.valueOf(hours[h].trim()).isWorkable }.getOrDefault(false) } > 4
-                }
-                (logs.size - bad) to bad
-            }
-
     fun parseMonth(month: String): YearMonth? = runCatching { YearMonth.parse(month.trim(), MONTH) }.getOrNull()
 
     /** First day of a reporting week: "Oct 24, 2026 - Oct 30, 2026", or the older "Week 30: July 20 - July 26, 2026". */
@@ -717,6 +997,9 @@ object BlueBookForms {
     private val WEEK_FORMATS = listOf("MMM d, yyyy", "MMMM d, yyyy").map { DateTimeFormatter.ofPattern(it, Locale.ENGLISH) }
     // The reporting week runs Saturday to Friday.
     private val WEEK_DAYS = listOf("Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
+    // The inspection report's weather codes and names, in WeatherCondition order.
+    private val DAY_CODES = listOf("F", "C", "RS", "R", "S")
+    private val DAY_LABELS = listOf("FAIR", "CLOUDY", "RAIN SHOWER", "RAINY", "STORMY")
 
     // Print ink, not app colours: black text on white A4 paper.
     // [banner] is the NHA header image as a data URI; blank leaves it out.
@@ -741,7 +1024,8 @@ object BlueBookForms {
         td.nw { white-space: nowrap; }
         td.day { font-weight: bold; width: 18%; }
         /* Room to write a few lines; typed recommendations make it taller. Short, so the sign-offs fit under section VII. */
-        td.rec { height: 15mm; }
+        td.rec { height: 10mm; }
+        td.remark { font-style: italic; height: auto; }
         td.empty { text-align: center; color: #555; }
         tr.tot { break-before: avoid; }
         tr.tot td { font-weight: bold; }
@@ -756,6 +1040,9 @@ object BlueBookForms {
         .small { font-size: 6.5pt; }
         table.photos td { width: 50%; text-align: center; }
         table.photos img { max-width: 100%; max-height: 80mm; }
+        table.newpage { break-before: page; }
+        table.days th, table.days td { padding: 0.8mm 0.3mm; text-align: center; font-size: 7pt; }
+        table.days th.sec { text-align: left; }
         table.profile td { border: none; padding: 0.8mm 1mm; font-size: 10.5pt; }
         td.pl { width: 38%; font-weight: bold; }
         table.profile td.ps { font-weight: normal; padding-left: 10mm; }
@@ -763,7 +1050,7 @@ object BlueBookForms {
         .sig1 { margin-top: 12mm; font-size: 10.5pt; }
         table.apa-info td { border: none; padding: 0.3mm 1mm; height: auto; width: auto; white-space: nowrap; }
         /* The value takes the room between, so the contract's duration and dates sit at the sheet's right edge. */
-        table.apa-info td:nth-child(3) { width: 100%; }
+        table.apa-info td:nth-child(3) { width: 100%; white-space: normal; } /* a long name wraps so the right side stays on the page */
         table.apa { font-size: 7.5pt; }
         table.apa th, table.apa td { padding: 1mm 0.8mm; }
         img.banner { display: block; width: 100%; margin-bottom: 3mm; }

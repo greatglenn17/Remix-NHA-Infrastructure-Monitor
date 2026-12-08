@@ -126,8 +126,29 @@ class BarChartTest {
     }
 
     @Test
+    fun suspensionDays_anApprovedTimeExtensionCovers_doNotStopTheClockAgain() {
+        // A 100-day contract; Time Extension No. 1 adds 30 days and the revised chart, from Mar 1, runs to day 130. web/logic.test.mjs.
+        val revised = Version("Revised No. 1", "2026-03-01", listOf(Item("All works", 100.0, listOf(Bar(1, 130)))))
+        val p = project(listOf(revised)).copy(contractDurationDays = 100)
+        val te = approved("Time Extension No. 1 - 30 Days", "")
+        val ws = approved("Work Suspension Order No. 1", "Duration: 20 Days | Effectivity: 2026-03-10 | End: 2026-03-29")
+        val may20 = LocalDate.of(2026, 5, 20) // day 140
+        assertEquals(100.0, BarChart.targetOn(p, listOf(te, ws), may20)!!, 1e-9)
+        assertEquals(120, BarChart.planOn(p, listOf(ws), may20)!!.day) // no extension: the clock stops
+        val longer = approved("Work Suspension Order No. 1", "Duration: 40 Days | Effectivity: 2026-03-10 | End: 2026-04-18")
+        assertEquals(130, BarChart.planOn(p, listOf(te, longer), may20)!!.day)
+        val before = approved("Work Suspension Order No. 2", "Duration: 30 Days | Effectivity: 2026-01-11 | End: 2026-02-09")
+        assertEquals(120, BarChart.planOn(p, listOf(te, before, ws), may20)!!.day)
+    }
+
+    @Test
     fun json_roundTrips_andJunkIsNoChart() {
         assertEquals(listOf(sanIldefonso), BarChart.parse(BarChart.toJson(listOf(sanIldefonso))))
+        // The website's colours and coloured days pass through as they are; a chart without them has no such keys.
+        val coloured = sanIldefonso.copy(colors = """[{"name":"Suspension No. 1","color":"#FFD966","work":false}]""",
+            items = sanIldefonso.items.mapIndexed { i, item -> if (i == 0) item.copy(marks = "[[1,5,0]]") else item })
+        assertEquals(listOf(coloured), BarChart.parse(BarChart.toJson(listOf(coloured))))
+        assertEquals(false, BarChart.toJson(listOf(sanIldefonso)).contains("colors") || BarChart.toJson(listOf(sanIldefonso)).contains("marks"))
         assertEquals(emptyList<Version>(), BarChart.parse(""))
         assertEquals(emptyList<Version>(), BarChart.parse("not json"))
     }
@@ -210,12 +231,39 @@ class BarChartTest {
         assertEquals("Suspended", BarChart.withSchedule(p, listOf(ws, c1), LocalDate.of(2026, 9, 22)).status)
         assertEquals("On-going", BarChart.withSchedule(p, listOf(ws, c1), LocalDate.of(2026, 9, 23)).status)
         assertEquals(120, BarChart.suspensionExtensionDays(listOf(ws, c1)))
-        // A pending continuance adds nothing yet; a resumption cuts the suspension short (and leaves the continuance none).
+        // A pending continuance adds nothing yet. A resumption order cuts short the suspension or continuance it takes
+        // effect in (one before the continuance leaves that its days); a Partial one leaves a Full suspension on.
         assertEquals(90, BarChart.suspensionExtensionDays(listOf(ws, c1.copy(status = "Pending"))))
-        assertEquals(10, BarChart.suspensionExtensionDays(listOf(ws, c1, approved("Work Resumption Order No. 1", "Effectivity: 2026-06-05"))))
+        assertEquals(100, BarChart.suspensionExtensionDays(listOf(ws, c1, approved("Work Resumption Order No. 1", "Effectivity: 2026-09-03"))))
+        assertEquals(40, BarChart.suspensionExtensionDays(listOf(ws, c1, approved("Work Resumption Order No. 1", "Effectivity: 2026-06-05"))))
+        assertEquals(120, BarChart.suspensionExtensionDays(listOf(approved("Partial Work Resumption Order No. 1", "Effectivity: 2026-06-05"), ws, c1)))
+        // The lists and forms give a cut suspension the days it ran; the record keeps what was approved.
+        val resumed = approved("Work Resumption Order No. 1", "Effectivity: 2026-09-03")
+        assertEquals(
+            "Duration: 10 Days | Effectivity: 2026-08-24 | End: 2026-09-02 | Ended by Work Resumption Order No. 1 (approved for 30 days)",
+            BarChart.inEffect(c1, listOf(ws, c1, resumed))
+        )
+        assertEquals(ws.remarks, BarChart.inEffect(ws, listOf(ws, c1, resumed)))
+        assertEquals(c1.remarks, BarChart.inEffect(c1, listOf(ws, c1, resumed.copy(status = "Pending"))))
+        assertEquals(
+            "${c1.remarks} | No days: Work Resumption Order No. 1 took effect on its first day",
+            BarChart.inEffect(c1, listOf(ws, c1, approved("Work Resumption Order No. 1", "Effectivity: 2026-08-24")))
+        )
         // Days already given by a time extension for a suspension are not asked for again.
         val te = approved("Time Extension No. 1 - 90 Days", "Reason: Work Suspension Order No. 1")
         assertEquals(30, BarChart.suspensionExtensionDays(listOf(ws, c1, te)))
         assertEquals(120, BarChart.suspensionExtensionDays(listOf(ws, c1, te.copy(remarks = "Reason: Typhoon"))))
+    }
+
+    // The website's colours, as its sheet shows them: a colour of no work only off the bar, one of work only on it.
+    @Test fun dayFills_showTheWebsitesColoursWhereTheyAgreeWithTheBar() {
+        val v = Version("Revised No. 1", "2026-06-01", emptyList(),
+            """[{"name":"Suspension No. 1","color":"#FFD966","work":false},{"name":"Rework","color":"bad","work":true}]""")
+        val colours = BarChart.colours(v)
+        assertEquals(listOf(BarChart.Colour("Suspension No. 1", 0xFFFFD966.toInt(), false), BarChart.Colour("Rework", 0xFFFFD966.toInt(), true)), colours)
+        val item = Item("Roads", 1.0, listOf(Bar(1, 3), Bar(6, 8)), """[[3,5,0],[7,7,1],[9,9,1],[1,1,7],[0,2,0]]""")
+        val w = BarChart.WORK
+        assertEquals(listOf(w, w, w, 0, 0, w, 1, w, null, null), BarChart.dayFills(item, colours, 10))
+        assertEquals(emptyList<Any>(), BarChart.marks(item.copy(marks = "")))
     }
 }

@@ -3,6 +3,7 @@ package com.example.util
 import com.example.data.model.ACCOMPLISHMENT_LINES
 import com.example.data.model.HOUSING_BILLING_TYPES
 import com.example.data.model.PendingDocument
+import com.example.data.model.isAdvance
 import com.example.data.model.Project
 import com.example.data.model.ProjectAbstract
 import com.example.data.model.ProjectPayment
@@ -27,9 +28,9 @@ object BillingAbstract {
     fun latestWeekly(weekly: List<WeeklyReport>): WeeklyReport? =
         weekly.maxWithOrNull(compareBy { BlueBookForms.weekStart(it.reportingWeek) ?: LocalDate.MIN })
 
-    /** A new report's Actual % starts from the latest report's, by line, so a week without a new abstract keeps the last actual. */
-    fun carriedActuals(weekly: List<WeeklyReport>): Map<String, Double> =
-        latestWeekly(weekly)?.let { parseAccomplishmentItemsList(it.accomplishmentItemsJson) }.orEmpty().associate { it.itemDescription to it.actualPct }
+    /** A new report's Actual % starts from the latest report's, by line, so a week without a new abstract keeps the last actual; [asItems] as in parseAccomplishmentItemsList. */
+    fun carriedActuals(weekly: List<WeeklyReport>, asItems: Boolean = false): Map<String, Double> =
+        latestWeekly(weekly)?.let { parseAccomplishmentItemsList(it.accomplishmentItemsJson, asItems) }.orEmpty().associate { it.itemDescription to it.actualPct }
 
     /**
      * The contract amount of each accomplishment line on [asOf], from the bar chart in force; without one from the
@@ -55,7 +56,7 @@ object BillingAbstract {
         project: Project, documents: List<PendingDocument>, payments: List<ProjectPayment>, weekly: List<WeeklyReport>,
         new: ProjectPayment, old: ProjectPayment? = null, abstracts: List<ProjectAbstract> = emptyList()
     ): List<String> {
-        if (new.billingType.isBlank() || (old != null && old.billingType == new.billingType && round2(new.grossAmount) <= round2(old.grossAmount))) return emptyList()
+        if (new.billingType.isBlank() || new.isAdvance || (old != null && old.billingType == new.billingType && round2(new.grossAmount) <= round2(old.grossAmount))) return emptyList()
         val abstract = ProjectAbstracts.latest(abstracts)
         val last = latestWeekly(weekly)
         val actuals = abstract?.let(ProjectAbstracts::lineActuals)
