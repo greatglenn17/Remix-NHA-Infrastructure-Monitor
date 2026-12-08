@@ -134,7 +134,7 @@ is read only.
   `draftMemoJustification` (`functions/memoDraft.js`), which has Claude write the justification in the memos' style
   and list what it could not confirm. The function refuses anyone without the `SUPER_ADMIN` claim, makes at most 50
   drafts a day for the office (`memo_drafts/{day}`, closed to clients), and uses Claude Sonnet 5.5 unless
-  `MEMO_MODEL` in `functions/.env` names another model; the form can pick Opus 5.5 instead (the function takes only these two). The API key is a Functions secret, set once with
+  `MEMO_MODEL` in `functions/.env` names another model; the form can pick Opus 5.5 instead, and high effort instead of medium, for either (the function takes only these). The API key is a Functions secret, set once with
   `firebase functions:secrets:set ANTHROPIC_API_KEY` (typed at the prompt; never in a file or commit), then
   `firebase deploy --only functions:draftMemoJustification,hosting`. Without the key, or offline, the draft from the
   records stays and the form says why.
