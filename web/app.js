@@ -3895,32 +3895,40 @@ async function memoForm(c, order) {
   const person = ([key, legend, position, office]) => {
     const v = names[key] || (key === 'prepared' ? { name: s.profile.name } : {});
     return `<fieldset class="memo-sig" data-role="${key}"><legend>${esc(legend)}</legend>
-      <label class="field">Name<input name="name" value="${esc(v.name || '')}" autocomplete="off"></label>
-      <label class="field">Position<input name="position" value="${esc(v.position || position || '')}" autocomplete="off"></label>
-      <label class="field">Office<input name="office" value="${esc(v.office || office || c.project.implementingOffice || '')}" autocomplete="off"></label></fieldset>`;
+      <label class="field"><span>Name</span><input name="name" value="${esc(v.name || '')}" autocomplete="off"></label>
+      <label class="field"><span>Position</span><input name="position" value="${esc(v.position || position || '')}" autocomplete="off"></label>
+      <label class="field"><span>Office</span><input name="office" value="${esc(v.office || office || c.project.implementingOffice || '')}" autocomplete="off"></label></fieldset>`;
   };
   const d = document.createElement('dialog');
-  d.className = 'help edit-form';
+  d.className = 'help edit-form memo-form';
   d.innerHTML = `<form novalidate>
     <h2>Memo: ${esc(m.long)}</h2>
     <p class="muted">Contract cost ${esc(P.peso(m.cost))}, ${esc(why)}: MC 2020-053 has it approved by the ${esc(approver)}.${esc(cap)}</p>
-    <label class="field">Date of the memo<input type="date" name="date" value="${today()}" required></label>
-    <label class="field">Date of the contractor's letter<input type="date" name="letter" value="${esc(letter)}"></label>
-    <label class="field">Justification (drafted from the records: check and complete it; a blank line starts a new paragraph)<textarea name="justification" rows="9">${esc(m.justification)}</textarea></label>
-    <div><button type="button" class="text-btn" data-ai>${icon('edit', 'sm')}Draft with AI</button>
-    <select name="model" aria-label="AI model"><option value="claude-sonnet-5-5">Sonnet 5.5 (faster, cheaper)</option><option value="claude-opus-5-5">Opus 5.5 (stronger, costs more)</option></select>
-    <select name="effort" aria-label="AI effort"><option value="medium">Medium effort</option><option value="high">High effort (slower, costs more)</option></select>
-    <small class="muted" data-ai-note>${letterRef ? "Reads the contractor's letter attached to the latest request and the records." : 'No scanned letter on the request: the AI works from the records only.'}</small></div>
+    <div class="memo-pair">
+      <label class="field">Date of the memo<input type="date" name="date" value="${today()}" required></label>
+      <label class="field">Date of the contractor's letter<input type="date" name="letter" value="${esc(letter)}"></label>
+    </div>
+    <div class="memo-ai">
+      <div class="memo-ai-row">
+        <button type="button" class="btn" data-ai>${icon('edit', 'sm')}Draft with AI</button>
+        <label class="field">Model<select name="model"><option value="claude-sonnet-5-5">Sonnet 5.5 · faster, cheaper</option><option value="claude-opus-5-5">Opus 5.5 · stronger, costs more</option></select></label>
+        <label class="field">Effort<select name="effort"><option value="medium">Medium</option><option value="high">High · slower, costs more</option></select></label>
+      </div>
+      <small class="muted" data-ai-note>${letterRef ? "Reads the contractor's letter attached to the latest request, and the records." : "No scanned letter on the latest request (Documents → Developer Requests): the AI works from the records only."}</small>
+    </div>
+    <label class="field">Justification · drafted from the records: check and complete it; a blank line starts a new paragraph<textarea name="justification" rows="9">${esc(m.justification)}</textarea></label>
     ${m.affected ? `<label class="field">Number of affected housing units<textarea name="affected" rows="2">${esc(m.affected)}</textarea></label>` : ''}
-    <label class="field">Recommendation<textarea name="recommendation" rows="4">${esc(m.recommendation)}</textarea></label>
+    <label class="field">Recommendation<textarea name="recommendation" rows="5">${esc(m.recommendation)}</textarea></label>
+    <h3>Signatories</h3>
     ${roles.map(person).join('')}
-    ${m.letter ? `<fieldset class="memo-sig" data-to><legend>Letter to the contractor (signed by the approver above)</legend>
+    ${m.letter ? `<h3>Letter to the contractor</h3>
+      <fieldset class="memo-sig" data-to><legend>Addressee (the letter is signed by the approver)</legend>
       <label class="field">Addressed to<input name="name" value="${esc(to.name || '')}" autocomplete="off"></label>
       <label class="field">Position<input name="position" value="${esc(to.position || '')}" autocomplete="off"></label>
       <label class="field">Salutation<input name="salutation" value="${esc(to.salutation || 'Dear Sir/Madam:')}" autocomplete="off"></label>
-      <label class="field">Address of ${esc(c.project.contractor || 'the contractor')}<textarea name="address" rows="3">${esc(to.address || '')}</textarea></label></fieldset>` : ''}
+      <label class="field wide">Address of ${esc(c.project.contractor || 'the contractor')}<textarea name="address" rows="2">${esc(to.address || '')}</textarea></label></fieldset>` : ''}
     <div class="form-foot"><div class="error" role="alert"></div>
-    <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button>${m.letter ? '<button type="button" class="btn" data-letter>Download letter</button>' : ''}<button class="btn">Download memo</button></div></div>
+    <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button>${m.letter ? '<button type="button" class="btn secondary" data-letter>Download letter</button>' : ''}<button class="btn">Download memo</button></div></div>
   </form>`;
   const form = d.querySelector('form'), err = d.querySelector('.error');
   // A new letter date redrafts the justification, unless it was already edited.
