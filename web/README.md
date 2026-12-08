@@ -120,6 +120,15 @@ is read only.
   letter is the latest request of that type), with the affected housing units for a housing project, for the engineer
   to check; the names, positions and offices typed are kept in the user's own `users/{uid}/memo/signatories`, not
   in the code.
+- **Draft with AI** in that form sends the contractor's scanned letter (the PDF or photo attached to the latest
+  developer request of that type) and the memo's records (`M.factsText`) to the callable Cloud Function
+  `draftMemoJustification` (`functions/memoDraft.js`), which has Claude write the justification in the memos' style
+  and list what it could not confirm. The function refuses anyone without the `SUPER_ADMIN` claim, makes at most 50
+  drafts a day for the office (`memo_drafts/{day}`, closed to clients), and uses Claude Sonnet 5.5 unless
+  `MEMO_MODEL` in `functions/.env` names another model. The API key is a Functions secret, set once with
+  `firebase functions:secrets:set ANTHROPIC_API_KEY` (typed at the prompt; never in a file or commit), then
+  `firebase deploy --only functions:draftMemoJustification,hosting`. Without the key, or offline, the draft from the
+  records stays and the form says why.
 - **Add file** on Documents → Related Files is the app's Add Related Project Document form: one of its document types
   or a title typed in, a reference, the status, remarks and the scanned copy, with the app's "Uploaded project
   document" audit entry. **Attach copy** / **Edit** on a file attaches, replaces or removes its scanned copy, with the

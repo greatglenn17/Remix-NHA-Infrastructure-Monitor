@@ -15,6 +15,10 @@
 .cxx
 local.properties
 .env
+.env.*
+!.env.example
+# Cloud Functions secrets for the emulator (the API key lives in Secret Manager, never in git)
+.secret.local
 debug.keystore
 cloud_sync.json
 

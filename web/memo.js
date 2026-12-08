@@ -162,6 +162,14 @@ export function suspensionMemo({ project, docs, order, letterDate = '' }) {
   };
 }
 
+/** What the AI draft is given besides the letter (functions/memoDraft.js): the order, the contractual data and the records draft. */
+export const factsText = (m, order) => [
+  `Order: ${m.long} (${m.partial ? 'partial' : 'full'})`, `Order remarks: ${order.remarks || '-'}`,
+  `Days suspended with this order: ${m.totalDays}`, '', 'Contractual data:',
+  ...m.rows.map(([label, value, sub]) => `${label}: ${value}${sub ? ` ${sub}` : ''}`),
+  ...(m.affected ? ['', `Affected housing units: ${m.affected}`] : []), '', 'Draft from the records:', m.justification,
+].join('\n');
+
 /* ---------- The Word file ---------- */
 
 const xml = v => String(v ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

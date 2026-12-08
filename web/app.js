@@ -3872,8 +3872,9 @@ function editRequest(c, r) {
  */
 async function memoForm(c, order) {
   const requestType = /work resumption/i.test(order.documentName) ? L.REQUEST_TYPES[2] : /continuance/i.test(L.orderLabel(order.documentName)) ? L.REQUEST_TYPES[1] : L.REQUEST_TYPES[0];
-  const letter = c.of('developer_requests').filter(r => r.requestType === requestType && r.dateRequested)
-    .sort((a, b) => (b.dateReceived || '').localeCompare(a.dateReceived || ''))[0]?.dateRequested || '';
+  const request = c.of('developer_requests').filter(r => r.requestType === requestType)
+    .sort((a, b) => (b.dateReceived || '').localeCompare(a.dateReceived || ''))[0];
+  const letter = request?.dateRequested || '', letterRef = L.storagePathOf(request?.requestFileUrl) ? request.requestFileUrl : '';
   const saved = doc(db, 'users', s.user.uid, 'memo', 'signatories');
   const names = await getDoc(saved).then(d => d.data() || {}).catch(() => ({}));
   const draft = letterDate => M.suspensionMemo({ project: c.project, docs: c.documents, order, letterDate });
@@ -3897,6 +3898,8 @@ async function memoForm(c, order) {
     <label class="field">Date of the memo<input type="date" name="date" value="${today()}" required></label>
     <label class="field">Date of the contractor's letter<input type="date" name="letter" value="${esc(letter)}"></label>
     <label class="field">Justification (drafted from the records: check and complete it; a blank line starts a new paragraph)<textarea name="justification" rows="9">${esc(m.justification)}</textarea></label>
+    <div><button type="button" class="text-btn" data-ai>${icon('edit', 'sm')}Draft with AI</button>
+    <small class="muted" data-ai-note>${letterRef ? "Reads the contractor's letter attached to the latest request and the records." : 'No scanned letter on the request: the AI works from the records only.'}</small></div>
     ${m.affected ? `<label class="field">Number of affected housing units<textarea name="affected" rows="2">${esc(m.affected)}</textarea></label>` : ''}
     <label class="field">Recommendation<textarea name="recommendation" rows="4">${esc(m.recommendation)}</textarea></label>
     ${roles.map(person).join('')}
@@ -3908,6 +3911,27 @@ async function memoForm(c, order) {
   form.letter.onchange = () => { const next = draft(form.letter.value); if (form.justification.value === m.justification) form.justification.value = next.justification; m = next; };
   const done = () => { d.close(); d.remove(); };
   d.querySelector('[data-cancel]').onclick = done;
+  // The AI draft runs in the project's Cloud Functions (draftMemoJustification), which hold the key and check the role.
+  const ai = d.querySelector('[data-ai]'), note = d.querySelector('[data-ai-note]');
+  ai.onclick = async () => {
+    if (!navigator.onLine) { note.textContent = 'You are offline. Connect to the internet, then try again.'; return; }
+    ai.disabled = true; note.textContent = 'Drafting… this takes up to a minute.';
+    try {
+      const F = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js');
+      const fns = F.getFunctions(app, 'asia-southeast1');
+      if (emulator) F.connectFunctionsEmulator(fns, '127.0.0.1', 5001);
+      const { data } = await F.httpsCallable(fns, 'draftMemoJustification', { timeout: 130_000 })({
+        kind: m.kind, facts: M.factsText(draft(form.letter.value), order), letterRef: letterRef || null,
+      });
+      form.justification.value = data.justification;
+      note.textContent = data.unconfirmed.length ? `Check these before you sign: ${data.unconfirmed.join('; ')}` : 'Drafted by AI from the letter and the records. Check it before you sign.';
+    } catch (x) {
+      console.error(x);
+      note.textContent = x?.message && /^functions\//.test(x.code || '') && x.code !== 'functions/internal' ? x.message : 'The AI draft could not be made. The draft from the records is still there.';
+    } finally {
+      ai.disabled = false;
+    }
+  };
   form.onsubmit = async e => {
     e.preventDefault();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date.value)) { err.textContent = 'Pick the date of the memo.'; return; }
