@@ -3,6 +3,8 @@ const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
+const { getStorage } = require("firebase-admin/storage");
+const Anthropic = require("@anthropic-ai/sdk");
 
 initializeApp();
 
@@ -14,6 +16,7 @@ const { auditAlert, skipReason } = require("./auditAlert");
 const { GUARD_UID, key: projectKey, isLive, guardAction, isEmptyExtra } = require("./duplicateGuard");
 const { ORDER_GUARD_UID, APPROVERS, LEGACY_MARGIN_MS, approvedDataOf, orderFix } = require("./orderGuard");
 const { assignedKey, assignmentFix, sameButAssignment } = require("./assignmentGuard");
+const memoDraft = require("./memoDraft");
 // A phone uploads a new project first and its records right after, so the guard waits this long before it calls a
 // new duplicate empty.
 const GUARD_WAIT_MS = Number(process.env.DUPLICATE_GUARD_WAIT_MS ?? 20000);
@@ -682,4 +685,53 @@ exports.guardOrderRecord = functions.region(REGION).firestore
       console.error(`Order guard error for record ${id}:`, error);
     }
     return null;
+  });
+
+/**
+ * The AI draft of a memo's justification (the website's memo form, Draft with AI), from the contractor's scanned letter
+ * and the records the page sends. Only the Super Admin may call it (user, 2026-12-08), checked here on the server, and
+ * the office makes at most memoDraft.DAILY_LIMIT drafts a day. The API key is the ANTHROPIC_API_KEY secret
+ * (`firebase functions:secrets:set ANTHROPIC_API_KEY`): it is in no file, and never reaches a phone or a browser.
+ */
+exports.draftMemoJustification = functions.region(REGION)
+  .runWith({ secrets: ["ANTHROPIC_API_KEY"], timeoutSeconds: 120, memory: "512MB" })
+  .https.onCall(async (data, context) => {
+    const { HttpsError } = functions.https;
+    if (context.auth?.token?.role !== "SUPER_ADMIN") throw new HttpsError("permission-denied", "Only the Super Admin can draft a memo with AI.");
+    const errors = memoDraft.inputErrors(data);
+    if (errors.length) throw new HttpsError("invalid-argument", errors.join(" "));
+
+    const db = getFirestore(), day = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+    const counter = db.collection("memo_drafts").doc(day); // closed to clients by the rules' catch-all
+    await db.runTransaction(async t => {
+      const count = (await t.get(counter)).get("count") || 0;
+      if (count >= memoDraft.DAILY_LIMIT) throw new HttpsError("resource-exhausted", `The ${memoDraft.DAILY_LIMIT} AI drafts for today are used up. Use the draft from the records, or try again tomorrow.`);
+      t.set(counter, { count: count + 1, lastUid: context.auth.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    });
+
+    let letter = null;
+    if (data.letterRef) {
+      const path = memoDraft.storagePathOf(data.letterRef);
+      try {
+        const [bytes] = await getStorage().bucket().file(path).download();
+        letter = { bytes, type: path.endsWith(".pdf") ? "application/pdf" : "image/jpeg" };
+      } catch (error) {
+        console.error(`Memo draft: could not read ${path}:`, error);
+        throw new HttpsError("not-found", "The contractor's letter could not be read. Attach it again on the developer request.");
+      }
+    }
+
+    try {
+      const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+      const response = await client.beta.messages.create(memoDraft.draftRequest(data, letter, process.env.MEMO_MODEL || memoDraft.DEFAULT_MODEL));
+      const draft = memoDraft.draftOf(response);
+      if (!draft) throw new HttpsError("unavailable", "No draft came back. Use the draft from the records, or try again.");
+      return draft;
+    } catch (error) {
+      if (error instanceof HttpsError) throw error;
+      console.error("Memo draft: the API call failed:", error);
+      if (error instanceof Anthropic.AuthenticationError) throw new HttpsError("failed-precondition", "The AI key is missing or wrong. Set ANTHROPIC_API_KEY again, then redeploy the functions.");
+      if (error instanceof Anthropic.RateLimitError) throw new HttpsError("resource-exhausted", "The AI service is busy. Try again in a minute.");
+      throw new HttpsError("unavailable", "The AI service could not be reached. Use the draft from the records, or try again.");
+    }
   });

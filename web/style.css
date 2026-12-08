@@ -1165,6 +1165,8 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bc-exact-in .wk-row { padding: 0; border: 0; flex-wrap: nowrap; }
 .bc-exact-in .wk-row .field.n { flex: 0 0 84px; }
 .bc-exact-in input { width: 100%; }
+fieldset.memo-sig { margin: 0; padding: 4px 12px 12px; border: 1px solid var(--border); border-radius: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 640px) { fieldset.memo-sig { grid-template-columns: 1fr; } }
 .order-fields fieldset, fieldset.lot-billing { margin: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .order-fields legend, .lot-billing legend { padding: 0 4px; font-size: 13px; color: var(--text-2); }
 .field textarea, .field select { font: 15px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--outline); border-radius: 8px; padding: 11px 12px; width: 100%; min-height: 44px; resize: vertical; }

@@ -4,12 +4,13 @@
   "description": "NHA Monitor Cloud Functions for Custom Claims and FCM",
   "main": "index.js",
   "scripts": {
-    "test": "node --test approval.test.js auditAlert.test.js duplicateGuard.test.js orderGuard.test.js assignmentGuard.test.js && firebase emulators:exec --only firestore,auth --project demo-nha \"node --test --test-concurrency=1 purge.test.js guardProject.test.js guardOrder.test.js guardAssignment.test.js\""
+    "test": "node --test memoDraft.test.js approval.test.js auditAlert.test.js duplicateGuard.test.js orderGuard.test.js assignmentGuard.test.js && firebase emulators:exec --only firestore,auth --project demo-nha \"node --test --test-concurrency=1 purge.test.js guardProject.test.js guardOrder.test.js guardAssignment.test.js\""
   },
   "engines": {
     "node": "22"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "firebase-admin": "^14.5.0",
     "firebase-functions": "^7.4.0"
   },
