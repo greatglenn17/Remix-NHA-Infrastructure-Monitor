@@ -16,19 +16,19 @@ function storagePathOf(ref) {
 /** The checks on what the page sends; messages, none when it can go. */
 function inputErrors(d) {
   return [
-    !["WSO", "CWSO", "WRO"].includes(d?.kind) && "Unknown kind of memo.",
+    !["WSO", "CWSO", "WRO", "CTE", "VO"].includes(d?.kind) && "Unknown kind of memo.",
     (typeof d?.facts !== "string" || !d.facts.trim() || d.facts.length > MAX_FACTS) && "The records sent are missing or too long.",
     d?.letterRef && !storagePathOf(d.letterRef) && "The letter is not a file of this app.",
   ].filter(Boolean);
 }
 
-const SYSTEM = `You draft the Justification section of a memorandum of the National Housing Authority (NHA), Philippines, that recommends a contract order for approval under NHA Memorandum Circulars 2020-053 and 2021-028: a Work Suspension Order (WSO), a Continuance of Work Suspension Order (CWSO) or a Work Resumption Order (WRO).
+const SYSTEM = `You draft the Justification section of a memorandum of the National Housing Authority (NHA), Philippines, that recommends a contract order for approval under NHA Memorandum Circulars 2020-053 and 2021-028: a Work Suspension Order (WSO), a Continuance of Work Suspension Order (CWSO), a Work Resumption Order (WRO), a Contract Time Extension (CTE) or a Variation Order (VO).
 
 Write as the project engineer does: formal government English, third person ("the contractor", "this Office"), full sentences, no headings, no bullet points, no markdown. Two to four short paragraphs:
 1. The contractor's letter, its date, what it asked for (full or partial, and from what date).
 2. The cause: why the works were or must be suspended, or why they can now resume, as the letter and the records explain it, and its effect on the works.
-3. For a WSO or CWSO, the days asked for and why that period is needed; for a WRO, that the cause is resolved and from when work resumes.
-End with the recommendation sentence of the draft ("... is hereby recommended." or "With this, a ... Order shall be issued ...").
+3. For a WSO or CWSO, the days asked for and why that period is needed; for a WRO, that the cause is resolved and from when work resumes; for a CTE, the calendar days added, the orders or events that cost them and the basis (Annex E of the Revised IRR); for a VO, the items of work added, deleted or changed, whether the cost increases or decreases and by how much, and the revised contract cost.
+For a WSO, CWSO or WRO, end with the recommendation sentence of the draft ("... is hereby recommended." or "With this, a ... Order shall be issued ..."). For a CTE or VO, end as the draft ends: its Recommendation is a separate section.
 
 Use only facts from the contractor's letter and the records given. Never invent dates, days, amounts, names, annexes or causes. Keep the dates, days and order numbers of the records exactly. When the letter and the records disagree, follow the records and say so in "unconfirmed". If no letter is attached, improve the records draft without adding facts.`;
 

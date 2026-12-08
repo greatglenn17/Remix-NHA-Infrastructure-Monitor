@@ -770,11 +770,14 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .entry > .badge { justify-self: start; margin-top: 4px; }
 .entry .file, .entry .entry-edit { justify-self: start; }
 .entry-edit { margin-top: 6px; white-space: nowrap; }
+/* An order's Update status and Memo buttons, side by side. */
+.entry-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-self: start; margin-top: 6px; }
+.entry-actions > .entry-edit { margin: 0; }
 /* From 768px an entry's button sits at its right, beside the title, not on a row of its own. */
 @media (min-width: 768px) {
   .entry { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
   .entry > * { grid-column: 1; }
-  .entry > .entry-edit { grid-column: 2; grid-row: 1 / span 2; align-self: start; margin: 0; }
+  .entry > .entry-edit, .entry > .entry-actions { grid-column: 2; grid-row: 1 / span 2; align-self: start; margin: 0; }
 }
 .photo-edit { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .photo-edit li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: start; }
@@ -909,8 +912,8 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .plan-tools .danger { margin: 0 0 0 auto; }
 /* The plan's actions are outlined buttons, and Plan setup opens its tools as one tight row of them under the toolbar,
    Delete plan last in rose (user, 2026-11-25: they must read as buttons, with no dead space). */
-.lots-head .text-btn, .lots-head a.file, .pay-table .text-btn, .pay-table a.file, .plan-panel .text-btn, .entry > .entry-edit, .month-head .text-btn, .apa-foot .text-btn, .apa-actions .text-btn, #bc-page .text-btn:not([data-days]) { padding: 8px 12px; border: 1px solid var(--outline); border-radius: 6px; background: var(--field); }
-.lots-head .text-btn:hover, .lots-head a.file:hover, .pay-table .text-btn:hover, .pay-table a.file:hover, .plan-panel .text-btn:hover, #plan-setup[aria-expanded="true"], .entry > .entry-edit:hover, .month-head .text-btn:hover, .apa-foot .text-btn:hover, .apa-actions .text-btn:hover, #bc-page .text-btn:not([data-days]):hover, #bc-page [data-help][aria-expanded="true"] { background: var(--primary-container); border-color: var(--link); }
+.lots-head .text-btn, .lots-head a.file, .pay-table .text-btn, .pay-table a.file, .plan-panel .text-btn, .entry > .entry-edit, .month-head .text-btn, .apa-foot .text-btn, .apa-actions .text-btn, .entry-actions > .entry-edit, #bc-page .text-btn:not([data-days]) { padding: 8px 12px; border: 1px solid var(--outline); border-radius: 6px; background: var(--field); }
+.lots-head .text-btn:hover, .lots-head a.file:hover, .pay-table .text-btn:hover, .pay-table a.file:hover, .plan-panel .text-btn:hover, #plan-setup[aria-expanded="true"], .entry > .entry-edit:hover, .entry-actions > .entry-edit:hover, .month-head .text-btn:hover, .apa-foot .text-btn:hover, .apa-actions .text-btn:hover, #bc-page .text-btn:not([data-days]):hover, #bc-page [data-help][aria-expanded="true"] { background: var(--primary-container); border-color: var(--link); }
 .lots-head .lots-links { gap: 8px; }
 .plan-panel { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 .plan-panel[hidden] { display: none; }
