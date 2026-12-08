@@ -388,8 +388,7 @@ export function billingMemo({ project, docs, payment, payments, cbia, notarized 
     ];
   }
   return {
-    // The CBIA billing memos have no rule under the subject.
-    kind: 'BILL', roles, cost, amount: gross, number: n, rule: !cbia, subject: subject.toUpperCase(), body: body.join('\n\n'),
+    kind: 'BILL', roles, cost, amount: gross, number: n, subject: subject.toUpperCase(), body: body.join('\n\n'),
     running: `Claim for payment: ${short}, ${name}`, fileName: fileNameOf(`Billing memo - ${short}`, project),
   };
 }
@@ -424,7 +423,7 @@ const grid = (widths, rows, lines = false) => `<w:tbl><w:tblPr><w:tblW w:w="${wi
   + `<w:tblGrid>${widths.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`
   + rows.map(r => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((cell, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/></w:tcPr>${cell || p('')}</w:tc>`).join('')}</w:tr>`).join('') + '</w:tbl>';
 /** A signature as its paragraphs, the office line kept even when blank so the two columns of `signatures` line up. */
-const sign = (caption, s = {}, jc = 'left', room = 3) => [caption ? text(caption, { jc }) : '', ...Array(room).fill(blank()), text((s.name || '').toUpperCase(), { jc, bold: true }),
+const sign = (caption, s = {}, jc = 'left') => [caption ? text(caption, { jc }) : '', blank(), blank(), blank(), text((s.name || '').toUpperCase(), { jc, bold: true }),
   text(s.position || '', { jc }), text(s.office || '', { jc })].filter(Boolean);
 /**
  * The signatures, a table row each that cannot split: [left, right] paragraph lists side by side, or [one] across the
@@ -435,24 +434,21 @@ function signatures(...rows) {
   const tr = cells => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells}</w:tr>`, tc = (w, paras, span = '') => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span}</w:tcPr>${paras.join('') || blank()}</w:tc>`;
   // No cell margins, so the signatures line up with the text above them.
   return grid([4536, 4536], []).replace('<w:tblLook', '<w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook').replace('</w:tbl>', `${rows.map(([a, b], i) => {
-    const gap = i < rows.length - 1 ? [blank()] : [];
+    const gap = i < rows.length - 1 ? [blank(), blank()] : []; // two lines between signatures (GLENN, 2026-12-09)
     if (!b) return tr(tc(9072, [...a, ...gap], '<w:gridSpan w:val="2"/>'));
     const n = Math.max(a.length, b.length), pad = x => [...x, ...Array(n - x.length).fill(blank()), ...gap];
     return tr(tc(4536, pad(a)) + tc(4536, pad(b)));
   }).join('')}</w:tbl>`);
 }
-/**
- * The memo's date, MEMORANDUM, FOR (`approving`), THRU when `thru` is given, SUBJECT, and the rule under them; without
- * `rule` (the CBIA billing memos) it sits one line higher and the body follows the subject, as in those memos.
- */
-function heading(date, subject, approving, thru, rule = true) {
+/** The memo's date, MEMORANDUM, FOR (`approving`), THRU when `thru` is given, SUBJECT, and the rule under them. */
+function heading(date, subject, approving, thru) {
   const person = s => [text((s.name || '').toUpperCase(), { bold: true, jc: 'left' }), text(s.position || '', { jc: 'left' }), s.office ? text(s.office, { jc: 'left' }) : ''].join('');
   const head = [['FOR:', person(approving)], ...(thru ? [['THRU:', person(thru)]] : []), ['SUBJECT:', text(subject, { bold: true })]];
   return [
-    blank(), rule ? blank() : '', // below the letterhead, as in the template's own memo
+    blank(), blank(), // below the letterhead, as in the template's own memo
     text(longDate(date)), blank(), text('MEMORANDUM', { bold: true }), blank(),
     grid([1980, 7092], head.flatMap(([label, cell], i) => [[text(label), cell], ...(i < head.length - 1 ? [[blank(), blank()]] : [])])),
-    rule ? p('', { border: true }) + blank() : p('', { size: 12 }),
+    p('', { border: true }), blank(),
   ].join('');
 }
 
@@ -481,8 +477,8 @@ export function memoBodyXml(m, date, sig) {
     revision,
     section('Recommendation', m.recommendation),
     m.funds ? text(m.funds) + blank() : '',
-    // Two signatures a row, the page turning only between rows, with the room to sign kept.
-    signatures([[text('For consideration.'), blank(), ...sign('Prepared By:', sig.prepared)], [blank(), blank(), ...sign('Checked and reviewed by:', checked)]],
+    // Two lines after "For consideration." and between signatures, three to sign on; the page turns only between rows.
+    signatures([[text('For consideration.'), blank(), blank(), ...sign('Prepared By:', sig.prepared)], [blank(), blank(), blank(), ...sign('Checked and reviewed by:', checked)]],
       // A VO with cost: the budget certified by FMD and FSG before the approver signs (Annex F).
       ...(m.budget?.length ? [[[text('Certified Budget Allocation: ___________', { jc: 'left' }), ...sign('', fmd)], [blank(), ...sign('', fsg)]]] : []),
       [sign('Recommending Approval:', recommending, 'center')], [sign('Approved By:', approving, 'center')]),
@@ -493,10 +489,11 @@ export function memoBodyXml(m, date, sig) {
 export function billingBodyXml(m, date, sig) {
   const [signs, ...up] = m.roles.map(r => signatoryOf(sig, r)), approving = up.at(-1);
   return [
-    heading(date, m.subject, approving, up.length > 1 ? up[0] : null, m.rule),
+    heading(date, m.subject, approving, up.length > 1 ? up[0] : null),
     ...m.body.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).flatMap(x => [rich(x.replace(/\s*\n\s*/g, ' ')), blank()]),
-    // Two lines to sign on, as the district's billing memos have.
-    signatures([[text('For consideration.'), ...sign('', signs, 'left', 2)]], ...(up.length > 1 ? [[sign('Recommending Approval:', up[0], 'center', 2)]] : []), [sign('Approved:', approving, 'center', 2)]),
+    // GLENN's spacing (2026-12-09): two lines after "For consideration." and between signatures, three to sign on.
+    signatures([[text('For consideration.'), blank(), blank(), ...sign('Prepared By:', signs)]],
+      ...(up.length > 1 ? [[sign('Recommending Approval:', up[0], 'center')]] : []), [sign('Approved By:', approving, 'center')]),
   ].join('');
 }
 

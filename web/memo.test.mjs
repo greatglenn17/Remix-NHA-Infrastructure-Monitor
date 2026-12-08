@@ -194,7 +194,7 @@ test('billing memo, CBIA housing over 50M: FOR the GM THRU the Regional Manager,
   const person = name => ({ name, position: 'Position', office: `${name} Office` });
   const sig = { district: person('Signer'), regional: person('Thru'), gm: person('Boss') };
   const body = new TextDecoder().decode((await unzip(await memoDocx(await readFile(new URL('./shared/memo-template.docx', import.meta.url)), m1, '2026-11-19', sig), true))['word/document.xml']);
-  assert.ok(body.includes('THRU:') && body.includes('Recommending Approval:') && body.includes('Approved:') && !body.includes('Boss Office'));
+  assert.ok(body.includes('THRU:') && body.includes('Recommending Approval:') && body.includes('Approved By:') && body.includes('Prepared By:') && !body.includes('Boss Office'));
   assert.ok(body.indexOf('SIGNER') < body.indexOf('Recommending Approval:') && !body.includes('**'));
   assert.ok(/<w:b\/><w:bCs\/>.*?<w:t xml:space="preserve">FIFTY-SIX MILLION/.test(body)); // the amount in bold
 });
