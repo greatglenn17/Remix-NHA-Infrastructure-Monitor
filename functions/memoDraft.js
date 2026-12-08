@@ -3,6 +3,8 @@
 
 // Sonnet, as the user chose (2026-12-08); MEMO_MODEL in functions/.env changes it without a code change.
 const DEFAULT_MODEL = "claude-sonnet-5-5";
+// The models the page may pick (user, 2026-12-08): nothing else is sent to the API, whatever a client asks for.
+const MODELS = ["claude-sonnet-5-5", "claude-opus-5-5"];
 const DAILY_LIMIT = 50; // drafts a day for the whole office: a mistake or a stolen login cannot run up a bill
 const MAX_FACTS = 20000; // characters of records the page may send
 
@@ -19,6 +21,7 @@ function inputErrors(d) {
     !["WSO", "CWSO", "WRO", "CTE", "VO"].includes(d?.kind) && "Unknown kind of memo.",
     (typeof d?.facts !== "string" || !d.facts.trim() || d.facts.length > MAX_FACTS) && "The records sent are missing or too long.",
     d?.letterRef && !storagePathOf(d.letterRef) && "The letter is not a file of this app.",
+    d?.model && !MODELS.includes(d.model) && "Unknown AI model.",
   ].filter(Boolean);
 }
 
@@ -80,4 +83,4 @@ function draftOf(response) {
   }
 }
 
-module.exports = { DEFAULT_MODEL, DAILY_LIMIT, storagePathOf, inputErrors, draftRequest, draftOf };
+module.exports = { DEFAULT_MODEL, MODELS, DAILY_LIMIT, storagePathOf, inputErrors, draftRequest, draftOf };

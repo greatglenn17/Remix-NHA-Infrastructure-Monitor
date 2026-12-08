@@ -14,6 +14,8 @@ test("only an app file can be sent as the letter", () => {
   assert.equal(inputErrors({ kind: "BILLING", facts: "x" }).length, 1);
   assert.equal(inputErrors({ kind: "WSO", facts: "x".repeat(20001) }).length, 1);
   assert.equal(inputErrors(null).length, 2);
+  assert.deepEqual(inputErrors({ kind: "WRO", facts: "x", model: "claude-opus-5-5" }), []);
+  assert.equal(inputErrors({ kind: "WRO", facts: "x", model: "claude-haiku-5-5" }).length, 1);
 });
 
 test("the request: the letter first, then the records, Sonnet by default", () => {
