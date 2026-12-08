@@ -723,7 +723,7 @@ exports.draftMemoJustification = functions.region(REGION)
 
     try {
       const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-      const response = await client.beta.messages.create(memoDraft.draftRequest(data, letter, process.env.MEMO_MODEL || memoDraft.DEFAULT_MODEL));
+      const response = await client.beta.messages.create(memoDraft.draftRequest(data, letter, data.model || process.env.MEMO_MODEL || memoDraft.DEFAULT_MODEL));
       const draft = memoDraft.draftOf(response);
       if (!draft) throw new HttpsError("unavailable", "No draft came back. Use the draft from the records, or try again.");
       return draft;

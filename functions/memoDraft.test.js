@@ -14,12 +14,18 @@ test("only an app file can be sent as the letter", () => {
   assert.equal(inputErrors({ kind: "BILLING", facts: "x" }).length, 1);
   assert.equal(inputErrors({ kind: "WSO", facts: "x".repeat(20001) }).length, 1);
   assert.equal(inputErrors(null).length, 2);
+  assert.deepEqual(inputErrors({ kind: "WRO", facts: "x", model: "claude-opus-5-5" }), []);
+  assert.equal(inputErrors({ kind: "WRO", facts: "x", model: "claude-haiku-5-5" }).length, 1);
+  assert.deepEqual(inputErrors({ kind: "WRO", facts: "x", effort: "high" }), []);
+  assert.equal(inputErrors({ kind: "WRO", facts: "x", effort: "max" }).length, 1);
 });
 
 test("the request: the letter first, then the records, Sonnet by default", () => {
   const r = draftRequest({ kind: "WRO", facts: "Records here" }, { bytes: Buffer.from("%PDF"), type: "application/pdf" });
   assert.equal(r.model, DEFAULT_MODEL);
   assert.equal(r.model, "claude-sonnet-5-5");
+  assert.equal(r.output_config.effort, "medium");
+  assert.equal(draftRequest({ kind: "WSO", facts: "r", effort: "high" }, null, "claude-opus-5-5").output_config.effort, "high");
   const [doc, text] = r.messages[0].content;
   assert.equal(doc.type, "document");
   assert.equal(doc.source.data, Buffer.from("%PDF").toString("base64"));

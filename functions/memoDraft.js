@@ -3,6 +3,10 @@
 
 // Sonnet, as the user chose (2026-12-08); MEMO_MODEL in functions/.env changes it without a code change.
 const DEFAULT_MODEL = "claude-sonnet-5-5";
+// The models the page may pick (user, 2026-12-08): nothing else is sent to the API, whatever a client asks for.
+const MODELS = ["claude-sonnet-5-5", "claude-opus-5-5"];
+// And how hard it thinks, for either model: medium unless the page asks for high.
+const EFFORTS = ["medium", "high"];
 const DAILY_LIMIT = 50; // drafts a day for the whole office: a mistake or a stolen login cannot run up a bill
 const MAX_FACTS = 20000; // characters of records the page may send
 
@@ -19,6 +23,8 @@ function inputErrors(d) {
     !["WSO", "CWSO", "WRO", "CTE", "VO"].includes(d?.kind) && "Unknown kind of memo.",
     (typeof d?.facts !== "string" || !d.facts.trim() || d.facts.length > MAX_FACTS) && "The records sent are missing or too long.",
     d?.letterRef && !storagePathOf(d.letterRef) && "The letter is not a file of this app.",
+    d?.model && !MODELS.includes(d.model) && "Unknown AI model.",
+    d?.effort && !EFFORTS.includes(d.effort) && "Unknown AI effort.",
   ].filter(Boolean);
 }
 
@@ -32,7 +38,7 @@ For a WSO, CWSO or WRO, end with the recommendation sentence of the draft ("... 
 
 Use only facts from the contractor's letter and the records given. Never invent dates, days, amounts, names, annexes or causes. Keep the dates, days and order numbers of the records exactly. When the letter and the records disagree, follow the records and say so in "unconfirmed". If no letter is attached, improve the records draft without adding facts.`;
 
-/** The Messages API request for one draft. `d` is what the page sent; `letter` the letter's bytes and type, or null. */
+/** The Messages API request for one draft. `d` is what the page sent (its `effort`, if any); `letter` the letter's bytes and type, or null. */
 function draftRequest(d, letter, model = DEFAULT_MODEL) {
   const content = [];
   if (letter) {
@@ -44,11 +50,11 @@ function draftRequest(d, letter, model = DEFAULT_MODEL) {
   content.push({ type: "text", text: `${letter ? "Above is the contractor's scanned letter." : "No letter is attached."}\nMemo: ${d.kind}\n\nRecords:\n${d.facts}` });
   return {
     model,
-    max_tokens: 16000,
+    max_tokens: 32000, // room for high effort's thinking; a draft is paid by the tokens used, not this cap
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default", // a declined request is run again on a fallback model in the same call
     output_config: {
-      effort: "medium",
+      effort: d.effort || "medium",
       format: {
         type: "json_schema",
         schema: {
@@ -80,4 +86,4 @@ function draftOf(response) {
   }
 }
 
-module.exports = { DEFAULT_MODEL, DAILY_LIMIT, storagePathOf, inputErrors, draftRequest, draftOf };
+module.exports = { DEFAULT_MODEL, MODELS, EFFORTS, DAILY_LIMIT, storagePathOf, inputErrors, draftRequest, draftOf };

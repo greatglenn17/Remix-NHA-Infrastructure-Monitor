@@ -3908,6 +3908,8 @@ async function memoForm(c, order) {
     <label class="field">Date of the contractor's letter<input type="date" name="letter" value="${esc(letter)}"></label>
     <label class="field">Justification (drafted from the records: check and complete it; a blank line starts a new paragraph)<textarea name="justification" rows="9">${esc(m.justification)}</textarea></label>
     <div><button type="button" class="text-btn" data-ai>${icon('edit', 'sm')}Draft with AI</button>
+    <select name="model" aria-label="AI model"><option value="claude-sonnet-5-5">Sonnet 5.5 (faster, cheaper)</option><option value="claude-opus-5-5">Opus 5.5 (stronger, costs more)</option></select>
+    <select name="effort" aria-label="AI effort"><option value="medium">Medium effort</option><option value="high">High effort (slower, costs more)</option></select>
     <small class="muted" data-ai-note>${letterRef ? "Reads the contractor's letter attached to the latest request and the records." : 'No scanned letter on the request: the AI works from the records only.'}</small></div>
     ${m.affected ? `<label class="field">Number of affected housing units<textarea name="affected" rows="2">${esc(m.affected)}</textarea></label>` : ''}
     <label class="field">Recommendation<textarea name="recommendation" rows="4">${esc(m.recommendation)}</textarea></label>
@@ -3927,6 +3929,11 @@ async function memoForm(c, order) {
   d.querySelector('[data-cancel]').onclick = done;
   // The AI draft runs in the project's Cloud Functions (draftMemoJustification), which hold the key and check the role.
   const ai = d.querySelector('[data-ai]'), note = d.querySelector('[data-ai-note]');
+  // The model and effort last picked on this browser; Sonnet at medium until then.
+  for (const [name, start] of [['model', 'claude-sonnet-5-5'], ['effort', 'medium']]) {
+    form[name].value = localStorage.getItem(`memo-${name}`) || start;
+    form[name].onchange = () => localStorage.setItem(`memo-${name}`, form[name].value);
+  }
   ai.onclick = async () => {
     if (!navigator.onLine) { note.textContent = 'You are offline. Connect to the internet, then try again.'; return; }
     ai.disabled = true; note.textContent = 'Drafting… this takes up to a minute.';
@@ -3935,7 +3942,7 @@ async function memoForm(c, order) {
       const fns = F.getFunctions(app, 'asia-southeast1');
       if (emulator) F.connectFunctionsEmulator(fns, '127.0.0.1', 5001);
       const { data } = await F.httpsCallable(fns, 'draftMemoJustification', { timeout: 130_000 })({
-        kind: m.kind, facts: M.factsText(draft(form.letter.value), order), letterRef: letterRef || null,
+        kind: m.kind, facts: M.factsText(draft(form.letter.value), order), letterRef: letterRef || null, model: form.model.value, effort: form.effort.value,
       });
       form.justification.value = data.justification;
       note.textContent = data.unconfirmed.length ? `Check these before you sign: ${data.unconfirmed.join('; ')}` : 'Drafted by AI from the letter and the records. Check it before you sign.';
