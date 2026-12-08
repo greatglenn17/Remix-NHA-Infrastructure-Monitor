@@ -9,6 +9,7 @@ const MODELS = ["claude-sonnet-5-5", "claude-opus-5-5"];
 const EFFORTS = ["medium", "high"];
 const DAILY_LIMIT = 50; // drafts a day for the whole office: a mistake or a stolen login cannot run up a bill
 const MAX_FACTS = 20000; // characters of records the page may send
+const MAX_NOTES = 4000; // characters of the engineer's own notes
 
 /** Attachments.storagePath, as web/logic.js storagePathOf: the Storage path of an `nhafile:` reference, or null. */
 function storagePathOf(ref) {
@@ -25,6 +26,7 @@ function inputErrors(d) {
     d?.letterRef && !storagePathOf(d.letterRef) && "The letter is not a file of this app.",
     d?.model && !MODELS.includes(d.model) && "Unknown AI model.",
     d?.effort && !EFFORTS.includes(d.effort) && "Unknown AI effort.",
+    d?.notes != null && (typeof d.notes !== "string" || d.notes.length > MAX_NOTES) && "Your notes are too long.",
   ].filter(Boolean);
 }
 
@@ -36,7 +38,9 @@ Write as the project engineer does: formal government English, third person ("th
 3. For a WSO or CWSO, the days asked for and why that period is needed; for a WRO, that the cause is resolved and from when work resumes; for a CTE, the calendar days added, the orders or events that cost them and the basis (Annex E of the Revised IRR); for a VO, the items of work added, deleted or changed, whether the cost increases or decreases and by how much, and the revised contract cost.
 For a WSO, CWSO or WRO, end with the recommendation sentence of the draft ("... is hereby recommended." or "With this, a ... Order shall be issued ..."). For a CTE or VO, end as the draft ends: its Recommendation is a separate section.
 
-Use only facts from the contractor's letter and the records given. Never invent dates, days, amounts, names, annexes or causes. Keep the dates, days and order numbers of the records exactly. When the letter and the records disagree, follow the records and say so in "unconfirmed". If no letter is attached, improve the records draft without adding facts.`;
+The engineer may add notes: reasons and facts the letter leaves out, from their own knowledge of the site. Treat them as facts from the engineer, weave them into the paragraphs where they belong, and keep the formal style whatever language the notes are in.
+
+Use only facts from the contractor's letter, the engineer's notes and the records given. Never invent dates, days, amounts, names, annexes or causes. Keep the dates, days and order numbers of the records exactly. When the letter and the records disagree, follow the records and say so in "unconfirmed". If no letter is attached, improve the records draft without adding facts.`;
 
 /** The Messages API request for one draft. `d` is what the page sent (its `effort`, if any); `letter` the letter's bytes and type, or null. */
 function draftRequest(d, letter, model = DEFAULT_MODEL) {
@@ -47,7 +51,7 @@ function draftRequest(d, letter, model = DEFAULT_MODEL) {
       ? { type: "document", source: { type: "base64", media_type: "application/pdf", data } }
       : { type: "image", source: { type: "base64", media_type: "image/jpeg", data } });
   }
-  content.push({ type: "text", text: `${letter ? "Above is the contractor's scanned letter." : "No letter is attached."}\nMemo: ${d.kind}\n\nRecords:\n${d.facts}` });
+  content.push({ type: "text", text: `${letter ? "Above is the contractor's scanned letter." : "No letter is attached."}\nMemo: ${d.kind}\n\n${d.notes?.trim() ? `The engineer's notes:\n${d.notes.trim()}\n\n` : ""}Records:\n${d.facts}` });
   return {
     model,
     max_tokens: 32000, // room for high effort's thinking; a draft is paid by the tokens used, not this cap
