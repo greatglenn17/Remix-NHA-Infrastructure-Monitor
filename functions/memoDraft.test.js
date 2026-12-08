@@ -33,8 +33,8 @@ test("the request: the letter first, then the records, Sonnet by default", () =>
   assert.equal(doc.source.data, Buffer.from("%PDF").toString("base64"));
   assert.match(text.text, /scanned letter[\s\S]*Memo: WRO[\s\S]*Records here/);
   assert.equal(draftRequest({ kind: "WSO", facts: "r" }, { bytes: Buffer.from("x"), type: "image/jpeg" }).messages[0].content[0].type, "image");
-  assert.match(draftRequest({ kind: "WSO", facts: "r", notes: " Site inspected Nov 20. " }, null).messages[0].content[0].text, /Records:\nr\n\nEngineer's notes:\nSite inspected Nov 20\.$/);
-  assert.doesNotMatch(draftRequest({ kind: "WSO", facts: "r", notes: " " }, null).messages[0].content[0].text, /Engineer's notes/);
+  assert.match(draftRequest({ kind: "WSO", facts: "r", notes: " Site inspected Nov 20. " }, null).messages[0].content[0].text, /Records:\nr\n\nProject Engineer's Insight:\nSite inspected Nov 20\.$/);
+  assert.doesNotMatch(draftRequest({ kind: "WSO", facts: "r", notes: " " }, null).messages[0].content[0].text, /Insight/);
   assert.equal(draftRequest({ kind: "WSO", facts: "r" }, null, "claude-opus-5-5").messages[0].content.length, 1);
 });
 
