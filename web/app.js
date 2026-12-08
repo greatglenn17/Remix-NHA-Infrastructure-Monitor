@@ -3974,7 +3974,7 @@ async function memoForm(c, order) {
     try {
       const memo = { ...m, justification: form.justification.value, affected: form.affected?.value ?? '', recommendation: form.recommendation.value };
       const template = await fetch('shared/memo-template.docx').then(r => { if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); });
-      const bytes = asLetter ? await M.letterDocx(template, memo, form.date.value, addressee, sig[m.roles[2]], c.project.contractor)
+      const bytes = asLetter ? await M.letterDocx(template, memo, form.date.value, addressee, M.signatoryOf(sig, m.roles[2]), c.project.contractor)
         : await M.memoDocx(template, memo, form.date.value, sig);
       const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${asLetter ? 'Letter - ' : ''}${m.fileName}.docx` });

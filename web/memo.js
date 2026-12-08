@@ -12,11 +12,13 @@ export const MEMO_ROLES = [
   ['principal', 'Principal Engineer / Architect (Division Manager)', 'Principal Engineer A', ''],
   ['district', 'District Manager', 'District Manager', ''],
   ['regional', 'Regional Manager', 'Regional Manager', 'Region 3 Office'],
-  ['gm', 'General Manager', 'General Manager', 'National Housing Authority'],
+  ['gm', 'General Manager', 'General Manager', ''], // GLENN: the GM signs and is addressed with no office line
   // A VO's "Certified Budget Allocation" (Annex F, additive or with cost).
   ['fmd', 'Finance Management Department', 'Department Manager', 'FMD'],
   ['fsg', 'Financial Services Group', 'Group Manager', 'FSG'],
 ];
+/** Signatory `r`'s saved name, position and office; the General Manager's office line is left out. */
+export const signatoryOf = (sig, r) => (r === 'gm' ? { ...sig[r], office: '' } : sig[r] || {});
 const TITLE = { district: 'District Manager', regional: 'Regional Manager', gm: 'General Manager' };
 
 /**
@@ -348,15 +350,17 @@ const grid = (widths, rows, lines = false) => `<w:tbl><w:tblPr><w:tblW w:w="${wi
   + rows.map(r => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((cell, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/></w:tcPr>${cell || p('')}</w:tc>`).join('')}</w:tr>`).join('') + '</w:tbl>';
 /** A signature: its caption, room to sign, then the name in capitals and bold, the position and the office. */
 const signature = (caption, s = {}, jc = 'left') => [caption ? text(caption, { jc, keep: true }) : '', blank(), blank(), blank(),
-  text((s.name || '').toUpperCase(), { jc, bold: true, keep: true }), text(s.position || '', { jc, keep: true }), text(s.office || '', { jc })].join('');
+  text((s.name || '').toUpperCase(), { jc, bold: true, keep: true }), text(s.position || '', { jc, keep: true }), s.office ? text(s.office, { jc }) : ''].join('');
+/** `x` in one borderless table row that cannot split, so a signature block always stays on one page. */
+const together = x => grid([9072], [[x]]);
 
 /**
  * The memo's body XML. `m` is suspensionMemo's, with the engineer's edits; `date` the memo's date (yyyy-MM-dd); `sig`
  * the signatories by role, `prepared` included, each {name, position, office}.
  */
 export function memoBodyXml(m, date, sig) {
-  const [checked, recommending, approving] = m.roles.map(r => sig[r] || {});
-  const person = s => [text((s.name || '').toUpperCase(), { bold: true, jc: 'left' }), text(s.position || '', { jc: 'left' }), text(s.office || '', { jc: 'left' })].join('');
+  const [checked, recommending, approving] = m.roles.map(r => signatoryOf(sig, r));
+  const person = s => [text((s.name || '').toUpperCase(), { bold: true, jc: 'left' }), text(s.position || '', { jc: 'left' }), s.office ? text(s.office, { jc: 'left' }) : ''].join('');
   const head = [['FOR:', person(approving)], ...(m.roles[2] === 'gm' ? [['THRU:', person(recommending)]] : []), ['SUBJECT:', text(m.subject, { bold: true })]];
   const paras = t => t.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).flatMap(x => [text(x.replace(/\s*\n\s*/g, ' ')), blank()]).join('');
   const section = (title, body) => (body.trim() ? text(title, { bold: true, num: true }) + blank() + paras(body) : '');
@@ -380,12 +384,13 @@ export function memoBodyXml(m, date, sig) {
     revision,
     section('Recommendation', m.recommendation),
     m.funds ? text(m.funds) + blank() : '',
-    text('For consideration.'), blank(), blank(),
+    // From "For consideration." to the approver: one page, with the room to sign kept.
+    together([text('For consideration.'), blank(), blank(),
     grid([4536, 4536], [[signature('Prepared By:', sig.prepared), signature('Checked and reviewed by:', checked)]]),
     blank(), blank(), signature('Recommending Approval:', recommending, 'center'),
     // A VO with cost: the budget certified by FMD and FSG before the approver signs (Annex F).
     ...(m.budget?.length ? [blank(), blank(), text('Certified Budget Allocation: ___________', { jc: 'left', keep: true }), grid([4536, 4536], [[signature('', fmd), signature('', fsg)]])] : []),
-    blank(), blank(), signature('Approved By:', approving, 'center'),
+    blank(), blank(), signature('Approved By:', approving, 'center')].join('')),
   ].join('');
 }
 
@@ -401,10 +406,10 @@ export function letterBodyXml(m, date, to, signer, contractor) {
     ...[to.position, contractor, ...String(to.address || '').split('\n')].map(x => (x || '').trim()).filter(Boolean).map(x => text(x, left())), blank(),
     text(to.salutation || 'Dear Sir/Madam:', left()), blank(),
     ...m.letter.flatMap(x => [text(x), blank()]),
-    text('Very truly yours,', left({ keep: true })), blank(), blank(), blank(),
-    text((signer.name || '').toUpperCase(), left({ bold: true, keep: true })), text(signer.position || '', left({ keep: true })), text(signer.office || '', left()), blank(),
-    text('RECEIPT ACKNOWLEDGED AND CONFORME:', left({ bold: true, keep: true })),
-    ...['Signature over Printed Name', 'Official Designation', 'Date'].flatMap(x => [blank(), text('_______________________________', left({ keep: true })), text(x, left())]),
+    together([text('Very truly yours,', left()), blank(), blank(), blank(),
+      text((signer.name || '').toUpperCase(), left({ bold: true })), text(signer.position || '', left()), signer.office ? text(signer.office, left()) : '', blank(),
+      text('RECEIPT ACKNOWLEDGED AND CONFORME:', left({ bold: true })),
+      ...['Signature over Printed Name', 'Official Designation', 'Date'].flatMap(x => [blank(), text('_______________________________', left()), text(x, left())])].join('')),
   ].join('');
 }
 

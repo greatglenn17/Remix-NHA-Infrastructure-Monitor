@@ -152,3 +152,18 @@ test('the Word files: the VO memo with its table and budget block, and the lette
   const letter = await body(await letterDocx(template, m, '2026-10-05', { name: 'Juan Dela Cruz', position: 'General Manager', address: 'Quezon City', salutation: 'Dear Sir:' }, sig.regional, project.contractor));
   assert.ok(letter.includes('JUAN DELA CRUZ') && letter.includes('LAK-K Builders Co.') && letter.includes('RECEIPT ACKNOWLEDGED AND CONFORME') && letter.includes('October 5, 2026'));
 });
+
+test('over 50M: the memo FOR the GM, with no office under the GM, and the signatures kept on one page', async () => {
+  const big = { ...project, contractCostOriginal: 92877434 };
+  const m = orderMemo({ project: big, docs, order: docs.at(-1), letterDate: '2026-11-20' });
+  assert.equal(m.roles[2], 'gm');
+  const person = name => ({ name, position: 'Position', office: `${name} Office` });
+  const sig = Object.fromEntries(['prepared', 'principal', 'district', 'regional', 'gm'].map(r => [r, person(r.toUpperCase())]));
+  const template = await readFile(new URL('./shared/memo-template.docx', import.meta.url));
+  const body = new TextDecoder().decode((await unzip(await memoDocx(template, m, '2026-11-23', sig), true))['word/document.xml']);
+  assert.ok(body.includes('THRU:') && body.includes('REGIONAL Office') && !body.includes('GM Office'));
+  const tail = body.slice(body.lastIndexOf('<w:cantSplit/>', body.indexOf('For consideration.')));
+  assert.ok(tail.includes('GM</w:t>') && !tail.slice(0, tail.indexOf('For consideration.')).includes('</w:tr>')); // one row, from "For consideration." to the approver
+  const letter = new TextDecoder().decode((await unzip(await letterDocx(template, { ...m, letter: ['Body.'] }, '2026-11-23', { name: 'X' }, { name: 'GM', position: 'General Manager' }, big.contractor), true))['word/document.xml']);
+  assert.ok(letter.includes('General Manager') && !letter.includes('GM Office'));
+});
