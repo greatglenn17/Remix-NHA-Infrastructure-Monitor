@@ -76,7 +76,11 @@ fun SummarySection(
     // Housing units by stage from the subdivision plan; null hides the card.
     construction: SdpSummary.Summary? = null,
     // Saves the approved bar chart; null when this account may not change it.
-    onSaveBarChart: ((String) -> Unit)? = null
+    onSaveBarChart: ((String) -> Unit)? = null,
+    // The memo a developer request leads to (the Super Admin only; null hides Memo): OrderMemoDialog or BillingMemoDialog.
+    requestMemo: (@Composable (com.example.data.model.DeveloperRequest, () -> Unit) -> Unit)? = null,
+    // Attaches a copy (the approved one once signed) to an order.
+    onAttachOrderFile: ((PendingDocument, String) -> Unit)? = null
 ) {
     val missingWeek = WeekRange.containing(today).takeIf { onAddWeeklyReport != null && needsThisWeeksReport(project, weeklyReports, today) }
     val revisedCompletion = remember(documents, project.dateStarted, project.contractDurationDays) {
@@ -90,6 +94,8 @@ fun SummarySection(
     var showLetterDialog by remember { mutableStateOf(false) }
     var editLetter by remember { mutableStateOf<com.example.data.model.ContractorLetter?>(null) }
     var showBarChart by remember { mutableStateOf(false) }
+    var checklistFor by remember { mutableStateOf<com.example.data.model.DeveloperRequest?>(null) }
+    var memoFor by remember { mutableStateOf<com.example.data.model.DeveloperRequest?>(null) }
     // What the engineer does next comes first; the profile is reference, below.
     val cards = listOfNotNull<@Composable (Modifier) -> Unit>(
         { m -> LatestReportCard(latestReport, openIssues, missingWeek, onAddWeeklyReport, m) },
@@ -105,7 +111,9 @@ fun SummarySection(
         { m ->
             DeveloperRequestsCard(
                 requests, today, { editRequest = null; showRequestDialog = true }.takeIf { canUpdateOrders },
-                if (canUpdateOrders) { r: com.example.data.model.DeveloperRequest -> editRequest = r; showRequestDialog = true } else null, m, payments
+                if (canUpdateOrders) { r: com.example.data.model.DeveloperRequest -> editRequest = r; showRequestDialog = true } else null, m, payments,
+                onChecklist = { r -> checklistFor = r },
+                onMemo = requestMemo?.let { { r: com.example.data.model.DeveloperRequest -> memoFor = r } }
             )
         },
         { m ->
@@ -147,7 +155,9 @@ fun SummarySection(
             today = today
         )
     }
-    OrderDialogs(openOrder, documents, currentUserRole, onUpdateOrderStatus, onDeleteOrder, onAddContinuance) { openOrder = null }
+    OrderDialogs(openOrder, documents, currentUserRole, onUpdateOrderStatus, onDeleteOrder, onAddContinuance, onAttachOrderFile) { openOrder = null }
+    checklistFor?.let { r -> RequestChecklistDialog(r) { checklistFor = null } }
+    memoFor?.let { r -> requestMemo?.invoke(r) { memoFor = null } }
     if (showBarChart && onSaveBarChart != null) {
         BarChartDialog(project, documents, onDismiss = { showBarChart = false }, onSave = { onSaveBarChart(it); showBarChart = false })
     }

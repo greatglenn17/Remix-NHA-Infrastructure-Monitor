@@ -7,6 +7,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.MoveToInbox
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,7 +36,10 @@ fun DeveloperRequestsCard(
     onOpen: ((DeveloperRequest) -> Unit)?,
     modifier: Modifier,
     // The billings, to say whether a request for billing is billed yet.
-    payments: List<ProjectPayment> = emptyList()
+    payments: List<ProjectPayment> = emptyList(),
+    // The requirements checklist for packaging a request (anyone), and its memo (the Super Admin; null hides it).
+    onChecklist: ((DeveloperRequest) -> Unit)? = null,
+    onMemo: ((DeveloperRequest) -> Unit)? = null
 ) {
     val openFile = com.example.ui.components.rememberAttachmentOpener()
     SectionCard(
@@ -66,10 +71,24 @@ fun DeveloperRequestsCard(
                     r.details
                 ),
                 onClick = onOpen?.let { open -> { open(r) } },
-                trailing = r.requestFileUrl.takeIf { it.isNotBlank() }?.let { file ->
-                    {
-                        IconButton(onClick = { openFile(file) }, modifier = Modifier.testTag("developer_request_file_${r.id}")) {
-                            Icon(Icons.Default.AttachFile, contentDescription = "Open the request letter", tint = MaterialTheme.colorScheme.primary)
+                trailing = {
+                    Row {
+                        onChecklist?.let { open ->
+                            IconButton(onClick = { open(r) }, modifier = Modifier.testTag("developer_request_checklist_${r.id}")) {
+                                Icon(Icons.Default.Checklist, contentDescription = "Checklist for packaging", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        // A billing request's memo is its billing's, so it waits until a billing is saved from it.
+                        val billed = r.requestType != ProjectAttention.BILLING_REQUEST || payments.any { it.uuid == r.paymentUuid }
+                        if (onMemo != null && billed) {
+                            IconButton(onClick = { onMemo(r) }, modifier = Modifier.testTag("developer_request_memo_${r.id}")) {
+                                Icon(Icons.Default.Description, contentDescription = "Memo", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        if (r.requestFileUrl.isNotBlank()) {
+                            IconButton(onClick = { openFile(r.requestFileUrl) }, modifier = Modifier.testTag("developer_request_file_${r.id}")) {
+                                Icon(Icons.Default.AttachFile, contentDescription = "Open the request letter", tint = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }

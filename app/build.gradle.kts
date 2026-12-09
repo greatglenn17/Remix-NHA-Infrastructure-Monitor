@@ -101,6 +101,7 @@ dependencies {
   implementation(libs.pdfbox.android)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.storage)
+  implementation(libs.firebase.functions)
   implementation(libs.firebase.auth)
   implementation(libs.firebase.messaging)
   implementation(libs.firebase.crashlytics)
@@ -128,3 +129,21 @@ dependencies {
 roborazzi {
   outputDir.set(file("src/test/screenshots"))
 }
+
+// The website's memo code (web/memo.js and what it imports, web/checklists.js), copied into the app's assets under
+// memo/ at build time: assets/memo-engine.js runs it, so the phone makes the same memos as the website.
+abstract class MemoScripts : DefaultTask() {
+  @get:InputFiles abstract val scripts: ConfigurableFileCollection
+  @get:OutputDirectory abstract val out: DirectoryProperty
+
+  @TaskAction fun copy() {
+    val dir = out.get().dir("memo").asFile
+    dir.deleteRecursively()
+    dir.mkdirs()
+    scripts.forEach { it.copyTo(File(dir, it.name), overwrite = true) }
+  }
+}
+val memoScripts = tasks.register<MemoScripts>("memoScripts") {
+  scripts.from(listOf("memo.js", "logic.js", "print.js", "chart-excel.js", "checklists.js").map { file("../web/$it") })
+}
+androidComponents { onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(memoScripts, MemoScripts::out) } }
