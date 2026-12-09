@@ -3877,7 +3877,7 @@ function memoSigner(c, names, [key, legend, position, office]) {
   return `<fieldset class="memo-sig" data-role="${key}"><legend>${esc(legend)}</legend>
     <label class="field"><span>Name</span><input name="name" value="${esc(v.name || '')}" autocomplete="off"></label>
     <label class="field"><span>Position</span><input name="position" value="${esc(v.position || position || '')}" autocomplete="off"></label>
-    <label class="field"><span>Office</span><input name="office" value="${esc(v.office || office || c.project.implementingOffice || '')}" autocomplete="off"></label></fieldset>`;
+    ${key === 'gm' ? '' : `<label class="field"><span>Office</span><input name="office" value="${esc(v.office || office || c.project.implementingOffice || '')}" autocomplete="off"></label>`}</fieldset>`; // the GM prints with no office (GLENN)
 }
 
 /** Saves `bytes` as a Word file named `name`.docx. */
