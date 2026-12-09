@@ -223,6 +223,20 @@ fun ProjectDetailScreen(
             }
 
             ProjectSectionTabs(section, viewModel::setSection)
+            // The website's memos (Super Admin only): a billing's from Payments or its billing request, an order's from its request.
+            val superAdmin = currentUser.role == com.example.data.model.UserRole.SUPER_ADMIN
+            val allBillings = projectPayments + projectAdvances
+            val billingMemo: (@Composable (com.example.data.model.ProjectPayment, () -> Unit) -> Unit)? = if (!superAdmin) null else ({ payment, close ->
+                com.example.ui.detail.sections.BillingMemoDialog(currentProject, pendingDocuments, payment, allBillings, close)
+            })
+            val requestMemo: (@Composable (com.example.data.model.DeveloperRequest, () -> Unit) -> Unit)? = if (!superAdmin) null else ({ request, close ->
+                val billed = allBillings.firstOrNull { request.paymentUuid.isNotBlank() && it.uuid == request.paymentUuid }
+                if (request.requestType == ProjectAttention.BILLING_REQUEST && billed != null) {
+                    com.example.ui.detail.sections.BillingMemoDialog(currentProject, pendingDocuments, billed, allBillings, close)
+                } else {
+                    com.example.ui.detail.sections.OrderMemoDialog(currentProject, pendingDocuments, request, currentUser, close)
+                }
+            })
 
             Box(modifier = Modifier.weight(1f).nestedScroll(collapseOnScroll)) {
                 AnimatedContent(section, Modifier.fillMaxSize(), transitionSpec = { Motion.fadeThrough() }, label = "section") { section ->
@@ -266,7 +280,9 @@ fun ProjectDetailScreen(
                                 com.example.util.SdpSummary.of(allSitesSdpItems).takeIf { isHousingProject && it.saleable.count > 0 }
                             },
                             onSaveBarChart = { json: String -> viewModel.saveBarChart(currentProject.id, json) }
-                                .takeIf { currentUser.role.hasPermission(Permission.MANAGE_BAR_CHART) }
+                                .takeIf { currentUser.role.hasPermission(Permission.MANAGE_BAR_CHART) },
+                            requestMemo = requestMemo,
+                            onAttachOrderFile = { doc, file -> viewModel.updatePendingDocumentFileUrl(doc, file) }
                         )
                     }
                     ProjectSection.PROGRESS -> Column {
@@ -497,7 +513,8 @@ fun ProjectDetailScreen(
                         },
                         onDeletePayment = { viewModel.deleteProjectPayment(it) },
                         billingRequests = com.example.data.model.pendingBillingRequests(developerRequests, projectPayments),
-                        onBilledRequest = viewModel::saveDeveloperRequest
+                        onBilledRequest = viewModel::saveDeveloperRequest,
+                        billingMemo = billingMemo
                     )
                     ProjectSection.DOCUMENTS -> Column {
                         val chips = SectionChips.documents(canViewAuditLogs)
@@ -517,7 +534,8 @@ fun ProjectDetailScreen(
                                     projectId = currentProject.id,
                                     letters = contractorLetters,
                                     onSaveLetter = viewModel::saveContractorLetter,
-                                    onDeleteLetter = viewModel::deleteContractorLetter
+                                    onDeleteLetter = viewModel::deleteContractorLetter,
+                                    onAttachFile = { doc, file -> viewModel.updatePendingDocumentFileUrl(doc, file) }
                                 )
                                 "Related Files" -> RelatedFilesList(
                                     documents = pendingDocuments,

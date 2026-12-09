@@ -51,13 +51,16 @@ fun MoneySection(
     onDeletePayment: (ProjectPayment) -> Unit,
     // Requests for billing no billing came from yet (pendingBillingRequests); [onBilledRequest] saves one with its billing's uuid.
     billingRequests: List<DeveloperRequest> = emptyList(),
-    onBilledRequest: (DeveloperRequest) -> Unit = {}
+    onBilledRequest: (DeveloperRequest) -> Unit = {},
+    // The memo recommending a billing for payment (the Super Admin only; null hides Memo): BillingMemoDialog.
+    billingMemo: (@Composable (ProjectPayment, () -> Unit) -> Unit)? = null
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var billingRequest by remember { mutableStateOf<DeveloperRequest?>(null) }
     var viewingDvPayment by remember { mutableStateOf<ProjectPayment?>(null) }
     var paymentToAttachScan by remember { mutableStateOf<ProjectPayment?>(null) }
     var paymentToEdit by remember { mutableStateOf<ProjectPayment?>(null) }
+    var memoFor by remember { mutableStateOf<ProjectPayment?>(null) }
     val canManagePayments = currentUserRole.hasPermission(Permission.MANAGE_PAYMENTS)
 
     // Uploads a scanned copy straight to an existing payment
@@ -102,7 +105,8 @@ fun MoneySection(
                     PaymentCard(
                         payment = advance, onViewScan = { viewingDvPayment = advance }, onAttachScan = { viewingDvPayment = advance },
                         onDelete = { onDeletePayment(advance) }, canEdit = canManagePayments, onEdit = { paymentToEdit = advance },
-                        advanceLeft = left
+                        advanceLeft = left,
+                        onMemo = billingMemo?.let { { memoFor = advance } }
                     )
                 }
             }
@@ -123,7 +127,8 @@ fun MoneySection(
                                 },
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 canEdit = canManagePayments,
-                                onEdit = { paymentToEdit = payment }
+                                onEdit = { paymentToEdit = payment },
+                                onMemo = billingMemo?.let { { memoFor = payment } }
                             )
                         }
                         if (row.size < perRow) Spacer(Modifier.weight(1f))
@@ -138,6 +143,7 @@ fun MoneySection(
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("add_billing_button")
         )
     }
+    memoFor?.let { p -> billingMemo?.invoke(p) { memoFor = null } }
 
     // A new billing's share and balance after it, with the contract cost of today and every billing before it.
     fun added(p: ProjectPayment): ProjectPayment {

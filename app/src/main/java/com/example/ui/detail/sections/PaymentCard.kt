@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.UploadFile
@@ -40,7 +41,9 @@ fun PaymentCard(
     canEdit: Boolean = true,
     onEdit: () -> Unit = {},
     // For a community facility's advance payment: what is still to recoup of it.
-    advanceLeft: Double? = null
+    advanceLeft: Double? = null,
+    // The memo recommending it for payment (the Super Admin only; null hides it).
+    onMemo: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
     val hasScan = payment.fileUrl.isNotBlank()
@@ -73,6 +76,11 @@ fun PaymentCard(
                 if (hasScan) {
                     IconButton(onClick = onViewScan) {
                         Icon(Icons.Default.AttachFile, contentDescription = "View scanned DV", tint = scheme.primary)
+                    }
+                }
+                if (onMemo != null) {
+                    IconButton(onClick = onMemo, modifier = Modifier.testTag("payment_memo_${payment.id}")) {
+                        Icon(Icons.Default.Description, contentDescription = "Billing memo", tint = scheme.primary)
                     }
                 }
                 if (canEdit) PaymentMenu(hasScan, onEdit, onAttachScan, onDelete)

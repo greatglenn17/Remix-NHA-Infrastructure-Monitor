@@ -58,6 +58,7 @@ class ThemeGuardTest {
             "ui/dialogs/ScopeOfWorksEditor.kt",
             "ui/detail/sections/DeveloperRequests.kt",
             "ui/detail/sections/ContractorLetters.kt",
+            "ui/detail/sections/Memos.kt",
             "ui/dialogs/SignatoriesDialog.kt",
             "ui/dialogs/UpdateAvailableDialog.kt",
             "ui/dialogs/WeekRange.kt",

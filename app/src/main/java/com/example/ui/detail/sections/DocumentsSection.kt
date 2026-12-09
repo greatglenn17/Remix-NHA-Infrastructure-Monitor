@@ -64,10 +64,14 @@ fun OrderStatusDialog(
     onUpdateStatus: (PendingDocument, String, String) -> Unit,
     onDeleteDocument: (Long) -> Unit,
     onAddContinuance: (() -> Unit)? = null,
+    // Attaches the order's copy, the approved one once signed (also to an approved order); null hides it.
+    onAttachFile: ((PendingDocument, String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     // Older suspensions saved their End a day late; it reads (and saves) right from here.
     var remarks by remember(doc.id) { mutableStateOf(ProjectSchedule.withEnd(doc.remarks)) }
+    // Attached at once; a status or remarks saved after it keeps it.
+    var file by remember(doc.id) { mutableStateOf(doc.fileUrl) }
     val canApprove = currentUserRole.hasPermission(Permission.APPROVE_ORDER)
     // Only approvers set or undo Approved; others may update an order still in progress.
     val canEdit = canApprove || (currentUserRole.hasPermission(Permission.UPLOAD_DOCUMENT) && doc.status != "Approved")
@@ -81,7 +85,7 @@ fun OrderStatusDialog(
                     listOf("Pending", "Submitted", "Signed", "Notarized", "Approved").forEach { status ->
                         FilterChip(
                             selected = doc.status == status,
-                            onClick = { onUpdateStatus(doc, status, keepOrderFields(doc.remarks, remarks)); onDismiss() },
+                            onClick = { onUpdateStatus(doc.copy(fileUrl = file), status, keepOrderFields(doc.remarks, remarks)); onDismiss() },
                             enabled = canEdit && (canApprove || status != "Approved"),
                             label = { Text(status) },
                             modifier = Modifier.testTag("order_status_$status")
@@ -97,6 +101,17 @@ fun OrderStatusDialog(
                     )
                 }
                 OutlinedTextField(value = remarks, onValueChange = { remarks = it }, enabled = canEdit, label = { Text("Remarks") }, modifier = Modifier.fillMaxWidth())
+                if (onAttachFile != null && currentUserRole.hasPermission(Permission.UPLOAD_DOCUMENT)) {
+                    val approved = doc.status == "Approved"
+                    Text(
+                        if (approved) "Approved copy" else "Copy of the order (attach the approved one once signed)",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LetterFileField("copy", file, "order_file", attachedLabel = if (approved) "Approved copy attached" else "Copy attached") {
+                        file = it
+                        onAttachFile(doc, it)
+                    }
+                }
                 onAddContinuance?.let { add ->
                     OutlinedButton(shape = MaterialTheme.shapes.small, onClick = { onDismiss(); add() }, modifier = Modifier.fillMaxWidth().testTag("add_continuance_button")) {
                         Text("Add Continuance of Work Suspension")
@@ -105,7 +120,7 @@ fun OrderStatusDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onUpdateStatus(doc, doc.status, keepOrderFields(doc.remarks, remarks)); onDismiss() }, enabled = canEdit) { Text("Save remarks") }
+            TextButton(onClick = { onUpdateStatus(doc.copy(fileUrl = file), doc.status, keepOrderFields(doc.remarks, remarks)); onDismiss() }, enabled = canEdit) { Text("Save remarks") }
         },
         dismissButton = {
             Row {
@@ -283,6 +298,7 @@ fun OrderDialogs(
     onUpdateStatus: (PendingDocument, String, String) -> Unit,
     onDelete: (Long) -> Unit,
     onAddContinuance: (name: String, remarks: String) -> Unit,
+    onAttachFile: ((PendingDocument, String) -> Unit)? = null,
     onClose: () -> Unit
 ) {
     var continueFrom by remember { mutableStateOf<PendingDocument?>(null) }
@@ -290,6 +306,7 @@ fun OrderDialogs(
         OrderStatusDialog(
             it, currentUserRole, onUpdateStatus, onDelete,
             onAddContinuance = { continueFrom = it }.takeIf { _ -> ProjectSchedule.isSuspension(it) },
+            onAttachFile = onAttachFile,
             onDismiss = onClose
         )
     }
@@ -322,7 +339,9 @@ fun OrdersList(
     projectId: Long = 0,
     letters: List<com.example.data.model.ContractorLetter> = emptyList(),
     onSaveLetter: (com.example.data.model.ContractorLetter) -> Unit = {},
-    onDeleteLetter: (com.example.data.model.ContractorLetter) -> Unit = {}
+    onDeleteLetter: (com.example.data.model.ContractorLetter) -> Unit = {},
+    // Attaches an order's copy, the approved one once signed.
+    onAttachFile: ((PendingDocument, String) -> Unit)? = null
 ) {
     val canEdit = currentUserRole.hasPermission(Permission.UPLOAD_DOCUMENT)
     var openOrder by remember { mutableStateOf<PendingDocument?>(null) }
@@ -363,7 +382,7 @@ fun OrdersList(
                 }
             }
             SectionChips.VARIATION_ORDERS -> item {
-                VariationOrdersLog(documents, canEdit, { onAddOrder("Variation Order") }, currentUserRole, onUpdateStatus, onDelete)
+                VariationOrdersLog(documents, canEdit, { onAddOrder("Variation Order") }, currentUserRole, onUpdateStatus, onDelete, onAttachFile = onAttachFile)
             }
             SectionChips.LETTERS -> item {
                 ContractorLettersCard(
@@ -374,7 +393,7 @@ fun OrdersList(
         }
     }
 
-    OrderDialogs(openOrder, documents, currentUserRole, onUpdateStatus, onDelete, onAddDocument) { openOrder = null }
+    OrderDialogs(openOrder, documents, currentUserRole, onUpdateStatus, onDelete, onAddDocument, onAttachFile) { openOrder = null }
     if (letterDialog) {
         ContractorLetterDialog(
             projectId = projectId, existing = openLetter,
@@ -426,7 +445,8 @@ fun VariationOrdersLog(
     currentUserRole: UserRole,
     onUpdateStatus: (PendingDocument, String, String) -> Unit,
     onDeleteDocument: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAttachFile: ((PendingDocument, String) -> Unit)? = null
 ) {
     var openOrder by remember { mutableStateOf<PendingDocument?>(null) }
     val voLogs = ProjectSchedule.byNumber(documents.filter { it.documentName.contains("Variation Order", ignoreCase = true) })
@@ -472,7 +492,7 @@ fun VariationOrdersLog(
             )
         }
     }
-    openOrder?.let { OrderStatusDialog(it, currentUserRole, onUpdateStatus, onDeleteDocument) { openOrder = null } }
+    openOrder?.let { OrderStatusDialog(it, currentUserRole, onUpdateStatus, onDeleteDocument, onAttachFile = onAttachFile) { openOrder = null } }
 }
 
 // Any name ContractCost reads: a sign or brackets, a dash or none (older names); new ones are " - PHP 1,500,000.50".
