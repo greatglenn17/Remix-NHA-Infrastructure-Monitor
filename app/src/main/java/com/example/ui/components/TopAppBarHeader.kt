@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.clickable
@@ -137,6 +139,7 @@ fun TopAppBarHeader(
     lastSyncedAt: Long? = null,
     onRetrySync: (() -> Unit)? = null,
     onEditProfileClick: (() -> Unit)? = null,
+    profile: com.example.ui.viewmodel.ProjectViewModel.ProfileExtras = com.example.ui.viewmodel.ProjectViewModel.ProfileExtras(),
     onSignOut: (() -> Unit)? = null,
     unreadNotificationCount: Int = 0,
     onOpenNotifications: (() -> Unit)? = null,
@@ -302,48 +305,17 @@ fun TopAppBarHeader(
 
                     // Profile / Role Switcher Button Original Form
                     Box {
-                    OutlinedButton(
-                        onClick = { showUserMenu = true },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.testTag("role_switcher_button")
+                    // The account: picture (or initial) and an arrow; the menu has the name, role and the rest, as on the website.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClickLabel = "Account menu") { showUserMenu = true }
+                            .padding(2.dp)
+                            .testTag("role_switcher_button")
                     ) {
-                        Icon(
-                            imageVector = when (currentUser.role) {
-                                UserRole.SUPER_ADMIN -> Icons.Default.AdminPanelSettings
-                                UserRole.ENGINEER_ADMIN -> Icons.Default.VerifiedUser
-                                UserRole.FIELD_ENGINEER -> Icons.Default.Engineering
-                                UserRole.VIEWER -> Icons.Default.Visibility
-                                UserRole.SUPER_VIEWER -> Icons.Default.Visibility
-                            },
-                            contentDescription = "Role Icon",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = when (currentUser.role) {
-                                UserRole.SUPER_ADMIN -> "SA"
-                                UserRole.ENGINEER_ADMIN -> "EA"
-                                UserRole.FIELD_ENGINEER -> "FE"
-                                UserRole.VIEWER -> "VW"
-                                UserRole.SUPER_VIEWER -> "SV"
-                            },
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        )
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Dropdown",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
+                        ProfileAvatar(profile.photoDataUrl, currentUser.name, 36.dp)
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
                     DropdownMenu(
@@ -351,31 +323,44 @@ fun TopAppBarHeader(
                         onDismissRequest = { showUserMenu = false },
                         modifier = Modifier.background(MaterialTheme.colorScheme.surface)
                     ) {
-                        Text(
-                            text = "LOGGED IN ACCOUNT",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                            Text(
-                                text = currentUser.name,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                        // Picture, name, the role under it, then position and office; About me under them.
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            ProfileAvatar(profile.photoDataUrl, currentUser.name, 48.dp)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = currentUser.name,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                 )
+                                Text(
+                                    text = currentUser.role.label,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                )
+                                Text(
+                                    text = "${currentUser.title} • ${currentUser.office}",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            Text(
+                                text = "ABOUT ME",
+                                style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                             )
                             Text(
-                                text = "${currentUser.title} • ${currentUser.office}",
-                                style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                text = profile.aboutMe.ifBlank { "Nothing yet. Add a few words in Update profile." },
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = if (profile.aboutMe.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                                )
                             )
                         }
 
                         if (onEditProfileClick != null) {
                             DropdownMenuItem(
-                                text = { Text("Update Position & Office", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold) },
+                                text = { Text("Update profile", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold) },
                                 leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
                                 onClick = {
                                     showUserMenu = false
@@ -693,4 +678,33 @@ fun TopAppBarHeader(
     }
 }
 
+}
+
+/** The profile picture saved with the account (website or phone), else the name's first letter, in a circle. */
+@Composable
+fun ProfileAvatar(photoDataUrl: String, name: String, size: androidx.compose.ui.unit.Dp) {
+    val picture = remember(photoDataUrl) {
+        com.example.util.ProfilePhoto.bytes(photoDataUrl)?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    }
+    val shape = CircleShape
+    if (picture != null) {
+        androidx.compose.foundation.Image(
+            bitmap = picture,
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.size(size).clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+        )
+    } else {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer)
+        ) {
+            Text(
+                com.example.util.ProfilePhoto.initial(name),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = (size.value * 0.42f).sp
+            )
+        }
+    }
 }
