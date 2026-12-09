@@ -700,7 +700,10 @@ function renderDashboard() {
       <button class="text-btn" id="csv" disabled>${icon('download', 'sm')}Download list</button>
       <button class="text-btn help-btn" id="help">${icon('info')}What these mean</button>
     </div>
-    <ul class="grid" id="grid"></ul>`;
+    <div class="home">
+      <ul class="grid" id="grid"></ul>
+      <aside class="rail" id="rail" aria-label="Across your projects"></aside>
+    </div>`;
   document.getElementById('q').oninput = e => { s.q = e.target.value; redrawDashboard(); };
   document.getElementById('sort').onchange = e => { s.sort = e.target.value; redrawDashboard(); };
   // The projects shown now, after filter, search and sort, with the figures on their cards.
@@ -1015,10 +1018,19 @@ function redrawDashboard() {
   const banner = document.getElementById('portfolio');
   const focused = document.activeElement?.closest?.('#portfolio [data-kind]')?.dataset.kind;
   const onHead = document.activeElement?.matches?.('#portfolio h1');
+  const weekAgo = new Date(Date.parse(today()) - 7 * 86400000).toLocaleDateString('en-CA');
+  const fresh = inScope.filter(it => it.lastUpdate && it.lastUpdate >= weekAgo).length;
+  const flagged = inScope.filter(it => it.flags.length).length;
+  const stat = (n, label, tone = '') => `<div class="stat ${tone}"><b>${n}</b><span>${esc(label)}</span></div>`;
   const html = `
     <div class="pf-total">
+      <p class="pf-hello">${esc(greeting())}</p>
       <h1>${inScope.length} ${inScope.length === 1 ? 'project' : 'projects'}</h1>
-      <p class="pf-stats">${inScope.length - done} on-going · ${done} completed</p>
+      <p class="pf-date">${icon('event', 'sm')}${esc(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</p>
+    </div>
+    <div class="pf-stats">
+      ${stat(inScope.length - done, 'On-going')}${stat(done, 'Completed', done ? 'ok' : '')}
+      ${stat(flagged, flagged === 1 ? 'Needs attention' : 'Need attention', flagged ? 'behind' : 'ok')}${stat(fresh, 'Field updates this week')}
     </div>
     ${counts.length ? `<div class="pills" role="group" aria-label="Show only projects that are">
       ${counts.map(c => `<button class="pill ${c.tone}" data-kind="${c.kind}" aria-pressed="${s.filter === c.kind}">${icon(c.icon, 'sm')}<b>${c.n}</b> ${esc(c.label)}</button>`).join('')}
@@ -1033,6 +1045,7 @@ function redrawDashboard() {
   }
   keepInView(banner.querySelector('.pills'));
   land();
+  drawRail(inScope);
 
   const scopeEl = document.getElementById('scope');
   const onScope = document.activeElement?.closest?.('#scope [data-mine]')?.dataset.mine;
@@ -1075,6 +1088,42 @@ function redrawDashboard() {
   }
 }
 
+/** "Good afternoon, Juan": the hour's greeting, with the name from the profile once it has loaded. */
+function greeting() {
+  const h = new Date().getHours();
+  return `Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${s.profile.name ? `, ${s.profile.name}` : ''}`;
+}
+
+/** The home page's side panel: completion dates coming up, and the latest field updates, billings and issues. */
+function drawRail(items) {
+  const rail = document.getElementById('rail');
+  if (!rail) return;
+  const now = today(), go = (id, to = '') => `#/p/${esc(id)}${to}`;
+  const due = L.upcomingCompletions(items.map(it => it.p), now);
+  const acts = L.recentActivity(items.map(it => it.p), s.weekly, s.payments, s.issues);
+  const left = n => (n < 0 ? `${-n} ${n === -1 ? 'day' : 'days'} overdue` : n === 0 ? 'Due today' : `${n} ${n === 1 ? 'day' : 'days'} left`);
+  const KIND = { update: ['update', 'primary', '/progress/weekly'], billing: ['payments', 'billed', '/payments'], issue: ['notification_important', 'watch', '/progress/issues'] };
+  const html = `
+    <section class="card rail-box">
+      <h2>${icon('event')}Coming up</h2>
+      ${due.length ? `<ol class="due">${due.map(d => `<li><a href="${go(d.p.projectUuid)}">
+        <span class="due-day"><b>${esc(L.displayDate(d.day).replace(/, \d{4}$/, ''))}</b><small>${esc(d.day.slice(0, 4))}</small></span>
+        <span class="due-name"><span>${esc(d.p.name)}</span><small class="${d.left < 0 ? 'n-behind' : d.left <= 30 ? 'n-watch' : 'n-muted'}">${left(d.left)}</small></span></a></li>`).join('')}</ol>`
+        : '<p class="muted">No completion dates ahead.</p>'}
+    </section>
+    <section class="card rail-box">
+      <h2>${icon('history')}Latest activity</h2>
+      ${acts.length ? `<ol class="feed">${acts.map(a => {
+        const [ic, tone, to] = KIND[a.kind];
+        const tag = a.kind === 'issue' ? (a.resolved ? ' <span class="badge lv-ok">Resolved</span>' : a.critical ? ' <span class="badge lv-behind">Critical</span>' : '') : '';
+        return `<li><a href="${go(a.id, to)}"><span class="feed-ic t-${tone}">${icon(ic, 'sm')}</span>
+          <span class="feed-body"><span class="feed-text">${esc(a.text)}${a.amount ? ` · ${esc(L.formatPhp(a.amount))}` : ''}${tag}</span>
+          <small>${esc(a.name)} · ${esc(L.displayDate(a.day))}</small></span></a></li>`;
+      }).join('')}</ol>` : '<p class="muted">Field updates, billings and issues show here once they are saved.</p>'}
+    </section>`;
+  if (rail.drawn !== html) rail.innerHTML = rail.drawn = html;
+}
+
 function showTermHelp(terms = TERM_HELP) {
   const d = document.createElement('dialog');
   d.className = 'help';
@@ -1101,8 +1150,8 @@ function tile(it) {
   const flags = it.flags.filter(f => !['behind', 'waiting', 'overdue'].includes(f.kind));
   const completion = L.displayDate(L.effectiveCompletion(p));
   return `<li><a class="card tile" href="#/p/${esc(p.projectUuid)}">
+    <div class="photo cover" data-ref="${esc(p.latestUpdatePhotoUrl || '')}">${icon(/housing/i.test(p.projectType || '') ? 'home_work' : 'construction')}</div>
     <div class="tile-top">
-      <div class="photo" data-ref="${esc(p.latestUpdatePhotoUrl || '')}">${icon('photo_camera')}</div>
       <div class="tile-name">
         <h2>${esc(p.name)}</h2>
         <span class="loc" title="${esc(p.location || '')}">${esc(p.location || '-')}</span>
