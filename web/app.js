@@ -197,7 +197,12 @@ function drawSide() {
     const to = x => (actual ? (x === 'Monthly' ? '/monthly' : '') : `/${L.chipSlug(x)}`);
     return list.length ? `<div class="side-sub" role="group" aria-label="${label.replace(/<[^>]+>/g, '')}">${list.map(x => `<a href="#/p/${esc(m[1])}/${key}${to(x)}"${x === view ? ' aria-current="true"' : ''}>${esc(x)}${counts[x] ? ` <span class="chip-n" title="${counts[x]} ${word(x)}">${counts[x]}<span class="sr-only"> ${word(x)}</span></span>` : ''}</a>`).join('')}</div>` : '';
   };
-  const html =`${link('#/', 'apartment', '<span class="tab-long">All projects</span><span class="tab-short">Projects</span>', 'home')}
+  // On the home page (full sidebar only): every project by name, with its Work done and the bar's colour, to jump straight in.
+  const jump = at === 'home' && s.projects?.length ? `<div class="side-projects" role="group" aria-label="Go to a project"><p class="side-name">Projects</p>
+    ${[...s.projects].sort((a, b) => String(a.name).localeCompare(b.name)).map(p => `<a href="#/p/${esc(p.projectUuid)}"><i class="dot t-${workTone(p)}" aria-hidden="true"></i>
+      <span class="sp-body"><span class="sp-name">${esc(p.name)}</span>
+      <span class="sp-bar t-${workTone(p)}"><i style="width:${clamp((Number(p.actualAccomplishment) || 0) / 100) * 100}%"></i></span><small>${esc(pct(p.actualAccomplishment))} done</small></span></a>`).join('')}</div>` : '';
+  const html =`${link('#/', 'apartment', '<span class="tab-long">All projects</span><span class="tab-short">Projects</span>', 'home')}${jump}
     ${m && !open?.error && open?.project !== null ? `<div class="side-group" role="group" aria-label="${esc(name || 'Project')}"><p class="side-name" aria-hidden="true">${esc(name)}</p>
       ${SECTIONS.map(([key, label, ic]) => link(`#/p/${esc(m[1])}${key === 'summary' ? '' : `/${key}`}`, ic, label, key) + sub(key, label)).join('')}
       ${audits ? link(`#/p/${esc(m[1])}/documents/audit-log`, 'history', 'Audit log', 'audit') : ''}</div>` : ''}
@@ -289,6 +294,7 @@ onAuthStateChanged(auth, async user => {
   // Name and position for the weekly form's "Prepared by" when the project has none saved (signatoriesFor).
   getDoc(doc(db, 'users', user.uid)).then(d => { s.profile = { name: d.get('displayName') || '', title: d.get('position') || '', office: d.get('office') || '' }; }).catch(() => {});
   who.innerHTML = `
+    <span class="avatar" aria-hidden="true">${esc((user.email || '?').charAt(0).toUpperCase())}</span>
     <span class="email">${esc(user.email)}</span>
     <span class="badge view">${icon(L.isWriter(s.claims) ? 'edit' : 'visibility', 'sm')}${esc(ROLE_LABELS[s.claims.role] || 'No role yet')} · ${L.isWriter(s.claims) ? 'can edit' : 'read only'}</span>
     ${s.claims.role === 'SUPER_ADMIN' ? `<a class="text-btn who-users" href="#/users">${icon('manage_accounts', 'sm')}<span class="lbl">Users</span></a>` : ''}
@@ -647,9 +653,10 @@ function progressLine(label, value, note, noteTone, fraction, tone, big = false)
 
 // Bar: green when finished; blue on plan or slipping under 10%; amber from 10% behind; red from 15% behind or
 // once past the completion date (PortfolioRow.varianceColor's thresholds, plus the web's overdue rule).
+const workTone = (p, level = L.varianceLevel(L.slippage(p))) => (L.isCompleted(p) ? 'ok' : L.daysOverdue(p, today()) > 0 ? 'behind' : level === 'ok' || level === 'neutral' ? 'primary' : level);
 function workDone(p, big, plan = '') {
   const now = today(), level = L.varianceLevel(L.slippage(p));
-  const tone = L.isCompleted(p) ? 'ok' : L.daysOverdue(p, now) > 0 ? 'behind' : level === 'ok' || level === 'neutral' ? 'primary' : level;
+  const tone = workTone(p, level);
   // The header names what the gap is measured against (today's bar chart plan, else the stored target).
   const basis = plan && !L.isCompleted(p) && L.daysOverdue(p, now) === 0 ? ` · ${plan}` : '';
   const note = (tone === 'watch' || tone === 'behind' ? icon('warning', 'sm') : '') + esc(L.scheduleText(p, now) + basis);
@@ -1046,6 +1053,7 @@ function redrawDashboard() {
   keepInView(banner.querySelector('.pills'));
   land();
   drawRail(inScope);
+  drawSide(); // the project list under All projects
 
   const scopeEl = document.getElementById('scope');
   const onScope = document.activeElement?.closest?.('#scope [data-mine]')?.dataset.mine;

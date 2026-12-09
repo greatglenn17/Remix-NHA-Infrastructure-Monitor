@@ -8,7 +8,7 @@ const current = () => picked() || (system.matches ? 'light' : 'dark');
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name="color-scheme"]').content = theme;
-  document.querySelector('meta[name="theme-color"]').content = theme === 'light' ? '#FFFFFF' : '#0B0F17';
+  document.querySelector('meta[name="theme-color"]').content = '#0A1A44';
   const button = document.getElementById('theme');
   if (!button) return;
   // Named for what it does: the theme it switches to.
