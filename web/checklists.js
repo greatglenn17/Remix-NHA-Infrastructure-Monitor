@@ -165,7 +165,7 @@ const CSS = `<style>
 .ck { font: 10pt/1.3 Arial, Helvetica, sans-serif; color: #000; }
 .ck h1 { font-size: 11pt; text-align: center; margin: 0 0 1mm; } .ck .sub { text-align: center; font-weight: bold; color: #000; margin: 0; }
 .ck .annex { text-align: right; font-style: italic; font-weight: bold; margin: 0 0 2mm; }
-.ck .head { margin-top: 13mm; } /* GLENN: about 3 blank lines (10pt/1.3) between the title and Project Name */
+.ck .head { margin-top: 9mm; } /* GLENN: about 2 blank lines (10pt/1.3) between the title and Project Name */
 .ck .head td { border: 0; padding: 0.6mm 1mm; } .ck .head td:first-child { font-weight: bold; width: 32mm; white-space: nowrap; } .ck .head td.v { border-bottom: 0.6pt solid #000; }
 .ck table { width: 100%; border-collapse: collapse; } .ck .list th, .ck .list td { border: 0.6pt solid #000; padding: 1mm 1.5mm; vertical-align: top; text-align: left; }
 .ck .list th { text-align: center; } .ck .list th.sec { text-align: left; background: #d9d9d9; } .ck .list th.part { text-align: left; font-style: italic; }
