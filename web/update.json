@@ -1,8 +1,8 @@
 {
-  "versionCode": 350,
-  "versionName": "2.8.70",
-  "releaseNotes": "v2.8.70: Memos on the phone (Super Admin): the Memo on a developer request or a billing makes the same Word memo as the website, with Draft with AI and the letter to the contractor. Each developer request has its requirements Checklist for packaging. An order's Update status can attach its approved copy.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.70/NHA_Monitor_v2.8.70_Build350.apk",
-  "apkSha256": "4592b3d8b472c7d3bc2b1db075ffdca7c4aac397f1bb4d54701e307fea232db7",
+  "versionCode": 351,
+  "versionName": "2.8.71",
+  "releaseNotes": "v2.8.71: Print the packaging checklist on its circular's form (Annex G / CBIA checklist), on the phone and the website.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.71/NHA_Monitor_v2.8.71_Build351.apk",
+  "apkSha256": "9f85bee2556625a1e192c712851c09c895fdefea4bb8828412d4100feea945af",
   "isMandatory": false
 }
