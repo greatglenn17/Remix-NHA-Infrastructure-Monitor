@@ -783,6 +783,11 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .photo-edit li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: start; }
 .photo-new { display: grid; gap: 14px; }
 .photo-new:empty { display: none; }
+/* A related file on one line: name and status, remarks, then the copy and Edit at the right; wraps on a phone. */
+.entry.file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 8px 4px 12px; margin-top: 4px; }
+.entry.file-row > span { flex: 1 1 12em; }
+.entry.file-row > .file, .entry.file-row > small { margin-left: auto; }
+.entry.file-row > .entry-edit { margin: 0; padding: 6px 12px; }
 .entry.nested { margin-left: 24px; }
 .entry.waiting > b { color: var(--watch); }
 .n-watch { color: var(--watch); }
