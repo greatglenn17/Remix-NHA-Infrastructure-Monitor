@@ -203,6 +203,10 @@ fun netBillings(payments: List<ProjectPayment>, cost: Double = 0.0): List<Projec
 /** What a housing project bills for; land is billed per lot, M1 and M2 per housing unit. */
 val HOUSING_BILLING_TYPES = listOf("Land acquisition", "Land development", "M1 - Housing unit", "M2 - Housing unit")
 
+/** What a request for billing can be for (logic.js requestBillingTypes): a housing project's four types, any other project's advance or progress billing. */
+const val PROGRESS_BILLING = "Progress billing"
+fun requestBillingTypes(housing: Boolean): List<String> = if (housing) HOUSING_BILLING_TYPES else listOf(ADVANCE_PAYMENT, PROGRESS_BILLING)
+
 /** Land development is billed by the amount accomplished; the other housing types by whole lots or units. */
 fun billedByAmount(type: String): Boolean = type == "Land development"
 

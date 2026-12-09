@@ -229,6 +229,9 @@ fun ProjectDetailScreen(
             val billingMemo: (@Composable (com.example.data.model.ProjectPayment, () -> Unit) -> Unit)? = if (!superAdmin) null else ({ payment, close ->
                 com.example.ui.detail.sections.BillingMemoDialog(currentProject, pendingDocuments, payment, allBillings, close)
             })
+            val billingChecklist: @Composable (com.example.data.model.ProjectPayment, () -> Unit) -> Unit = { payment, close ->
+                com.example.ui.detail.sections.ChecklistDialog(currentProject, pendingDocuments, allBillings, payment, payment.name.ifBlank { payment.billingType.ifBlank { "Billing" } }, close)
+            }
             val requestMemo: (@Composable (com.example.data.model.DeveloperRequest, () -> Unit) -> Unit)? = if (!superAdmin) null else ({ request, close ->
                 val billed = allBillings.firstOrNull { request.paymentUuid.isNotBlank() && it.uuid == request.paymentUuid }
                 if (request.requestType == ProjectAttention.BILLING_REQUEST && billed != null) {
@@ -271,6 +274,7 @@ fun ProjectDetailScreen(
                             onSaveLetter = viewModel::saveContractorLetter,
                             onDeleteLetter = viewModel::deleteContractorLetter,
                             payments = projectPayments,
+                            advances = projectAdvances,
                             onPrintProfile = { printForm("Project Profile - ${currentProject.name}", com.example.util.BlueBookPrint.SheetFile.WORD) { viewModel.projectProfileForm(currentProject) } },
                             onPrintBarChart = { printForm("Bar Chart - ${currentProject.name}", com.example.util.BlueBookPrint.SheetFile.EXCEL) { viewModel.barChartForm(currentProject) } },
                             today = today,
@@ -512,9 +516,10 @@ fun ProjectDetailScreen(
                             viewModel.updateProjectPayment(payment)
                         },
                         onDeletePayment = { viewModel.deleteProjectPayment(it) },
-                        billingRequests = com.example.data.model.pendingBillingRequests(developerRequests, projectPayments),
+                        billingRequests = com.example.data.model.pendingBillingRequests(developerRequests, projectPayments + projectAdvances),
                         onBilledRequest = viewModel::saveDeveloperRequest,
-                        billingMemo = billingMemo
+                        billingMemo = billingMemo,
+                        billingChecklist = billingChecklist
                     )
                     ProjectSection.DOCUMENTS -> Column {
                         val chips = SectionChips.documents(canViewAuditLogs)

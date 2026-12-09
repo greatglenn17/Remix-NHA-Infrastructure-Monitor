@@ -162,7 +162,7 @@ data class DeveloperRequest(
 
 /** What a request for billing asks for, "12 lots · Land acquisition" (web/logic.js billingRequestText). */
 val DeveloperRequest.billingText: String
-    get() = "$units ${billingUnitName(billingType)}${if (units == 1) "" else "s"} · ${billingType.ifBlank { "-" }}"
+    get() = if (billingType in HOUSING_BILLING_TYPES) "$units ${billingUnitName(billingType)}${if (units == 1) "" else "s"} · $billingType" else billingType.ifBlank { "-" }
 
 /** The requests for billing no saved billing came from yet; one whose billing was deleted waits again (pendingBillingRequests). */
 fun pendingBillingRequests(requests: List<DeveloperRequest>, payments: List<ProjectPayment>): List<DeveloperRequest> =

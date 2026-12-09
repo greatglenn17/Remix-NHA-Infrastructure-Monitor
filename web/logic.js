@@ -1214,6 +1214,9 @@ const NUMBERED_USES = { 'Road Lot': 'RL', Easement: 'EA' };
 
 /** HOUSING_BILLING_TYPES. */
 export const HOUSING_BILLING_TYPES = ['Land acquisition', 'Land development', 'M1 - Housing unit', 'M2 - Housing unit'];
+/** What a request for billing can be for: a housing project's four types, any other project's advance or progress billing. */
+export const PROGRESS_BILLING = 'Progress billing';
+export const requestBillingTypes = housing => (housing ? HOUSING_BILLING_TYPES : [ADVANCE_PAYMENT, PROGRESS_BILLING]);
 
 /** SummarySection.BillingStatus: lots or units billed per housing billing type, and their share of `total` saleable units. */
 export const billingStatus = (payments, total) => HOUSING_BILLING_TYPES.map(type => {
@@ -1505,7 +1508,8 @@ export const REQUEST_TYPES = ['Work Suspension Order', 'Continuance of Work Susp
 export const BILLING_REQUEST = REQUEST_TYPES[5];
 
 /** BillingRequests.text: what a billing request asks for, "12 lots · Land acquisition". */
-export const billingRequestText = r => `${plural(Number(r.units) || 0, billingUnitName(r.billingType), `${billingUnitName(r.billingType)}s`)} · ${r.billingType || '-'}`;
+export const billingRequestText = r => (HOUSING_BILLING_TYPES.includes(r.billingType)
+  ? `${plural(Number(r.units) || 0, billingUnitName(r.billingType), `${billingUnitName(r.billingType)}s`)} · ${r.billingType}` : r.billingType || '-');
 
 /** BillingRequests.pending: the billing requests no saved billing came from yet (one whose billing was deleted waits again). */
 export const pendingBillingRequests = (requests, payments) =>
@@ -1534,8 +1538,8 @@ export function requestErrors(f) {
     f.datePackaged && !iso.test(f.datePackaged) && 'Pick a valid date packaged.',
     ...(f.requestType === BILLING_REQUEST ? [
       !f.dateRequested && 'Pick the date of the request.',
-      !HOUSING_BILLING_TYPES.includes(f.billingType) && 'Pick what the billing is for.',
-      !/^[1-9]\d*$/.test(String(f.units ?? '').trim()) && `Type the number of ${billingUnitName(f.billingType)}s, a whole number.`,
+      ![...HOUSING_BILLING_TYPES, ADVANCE_PAYMENT, PROGRESS_BILLING].includes(f.billingType) && 'Pick what the billing is for.',
+      HOUSING_BILLING_TYPES.includes(f.billingType) && !/^[1-9]\d*$/.test(String(f.units ?? '').trim()) && `Type the number of ${billingUnitName(f.billingType)}s, a whole number.`,
     ] : []),
   ].filter(Boolean);
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
@@ -43,7 +44,9 @@ fun PaymentCard(
     // For a community facility's advance payment: what is still to recoup of it.
     advanceLeft: Double? = null,
     // The memo recommending it for payment (the Super Admin only; null hides it).
-    onMemo: (() -> Unit)? = null
+    onMemo: (() -> Unit)? = null,
+    // Its requirements checklist (ChecklistDialog); null hides it.
+    onChecklist: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
     val hasScan = payment.fileUrl.isNotBlank()
@@ -76,6 +79,11 @@ fun PaymentCard(
                 if (hasScan) {
                     IconButton(onClick = onViewScan) {
                         Icon(Icons.Default.AttachFile, contentDescription = "View scanned DV", tint = scheme.primary)
+                    }
+                }
+                if (onChecklist != null) {
+                    IconButton(onClick = onChecklist, modifier = Modifier.testTag("payment_checklist_${payment.id}")) {
+                        Icon(Icons.Default.Checklist, contentDescription = "Checklist", tint = scheme.primary)
                     }
                 }
                 if (onMemo != null) {

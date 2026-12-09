@@ -19,17 +19,19 @@ const role = r => M.MEMO_ROLES.find(x => x[0] === r);
 const own = (list, x) => list.find(d => d.uuid && d.uuid === x.uuid) || x;
 
 export const engine = {
-  /** The checklists of a developer request, each with its items as [key, group, text], and which to show first. */
-  checklists: r => {
-    const { lists, first } = K.checklistsFor(r);
+  /** The checklists of a developer request (or a billing as one), each with its items as [key, group, text], and which to show first. */
+  checklists: (r, project, cbia, payments) => {
+    const { lists, first } = K.checklistsFor(r, { project, cbia, payments: payments || [] });
     return { first, lists: lists.map(c => ({ id: c.id, title: c.title, items: K.itemsOf(c) })) };
   },
   /** Checklist `id` of request `r` on its circular's printed form (K.checklistHtml), a whole A4 page for BlueBookPrint. */
   checklistPage: (r, project, docs, id, ticks, preparer) => {
-    const c = K.checklistsFor(r).lists.find(x => x.id === id), order = M.orderOfRequest(r, docs);
+    const c = K.CHECKLISTS.find(x => x.id === id), order = r.paymentUuid ? null : M.orderOfRequest(r, docs);
     const sheet = K.checklistHtml({ c, project, ticks, ref: order ? M.shortLabel(order.documentName) : '', cost: L.currentCost(project, docs), preparer });
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page { size: A4; margin: 12mm; } body { margin: 0; }</style></head><body>${sheet}</body></html>`;
   },
+  /** Billing `p` (a ProjectPayment) as the request the checklists take (K.billingAsRequest). */
+  billingAsRequest: p => K.billingAsRequest(p),
   /** The order a request asks for, or null (M.orderOfRequest). */
   orderOfRequest: (r, docs) => M.orderOfRequest(r, docs) || null,
   /** The memo of `order` with the line the form shows above it, and its signatories' labels. */

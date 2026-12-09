@@ -1,7 +1,7 @@
 // The packaging checklists (checklists.js): the right MC 2022-083 / MC 2021-027 list for each developer request.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECKLISTS, checklistsFor, itemsOf, checklistHtml } from './checklists.js';
+import { CHECKLISTS, checklistsFor, itemsOf, checklistHtml, billingAsRequest } from './checklists.js';
 
 test('each developer request gets its checklist first', () => {
   const first = (requestType, details = '', billingType = '') => checklistsFor({ requestType, details, billingType }).first;
@@ -40,7 +40,43 @@ test('a checklist prints as its circular form, ticked items marked', () => {
   assert.doesNotMatch(checklistHtml({ c: g1, cost: 10e6 }), /Focal Team Head/);
   assert.match(checklistHtml({ c: CHECKLISTS[3], ref: 'Time Extension No. 2 - 30 Days' }), /class="v">CTE No\. 2</);
   const cbia = checklistHtml({ c: CHECKLISTS.find(x => x.id === 'CBIA-2'), project: { contractor: 'ABC' } });
-  assert.match(cbia, /CHECKLIST 2 - CBIA CONTRACTS/);
-  assert.match(cbia, /FROM CONTRACTOR/);
+  assert.match(cbia, /Checklist 2 - CBIA CONTRACTS/i);
+  assert.match(cbia, /From Contractor/);
+  assert.match(cbia, /4\.a|>a</);
+  assert.match(cbia, /Date Notarized:/);
   assert.match(cbia, /Division Manager/);
+});
+
+test("a billing gets its family's checklist for what it bills", () => {
+  const housing = { projectType: 'Housing' }, facility = { projectType: 'Community Facility' };
+  const first = (r, o) => checklistsFor({ requestType: 'Request for billing', ...r }, o).first;
+  assert.equal(first({ billingType: 'Land acquisition' }, { project: housing }), 'CBIA-1');
+  assert.equal(first({ billingType: 'Land acquisition', paymentUuid: 'b' }, { project: housing, payments: [{ uuid: 'a', billingType: 'Land acquisition' }] }), 'CBIA-2');
+  assert.equal(first({ billingType: 'M1 - Housing unit' }, { project: housing, cbia: false }), 'BID-5');
+  assert.equal(first({ billingType: 'Land development' }, { project: housing, cbia: false }), 'BID-4');
+  assert.equal(first(billingAsRequest({ uuid: 'x', billingType: 'Advance payment', name: 'Advance payment' }), { project: facility }), 'INF-1');
+  assert.equal(first(billingAsRequest({ uuid: 'x', billingType: '', name: '1st progress billing' }), { project: facility, payments: [{ uuid: 'x' }] }), 'INF-2');
+  assert.equal(first(billingAsRequest({ uuid: 'y', billingType: '', name: '2nd progress billing' }), { project: facility, payments: [{ uuid: 'x' }, { uuid: 'y' }] }), 'INF-3');
+  assert.equal(first(billingAsRequest({ uuid: 'z', billingType: '', name: 'Final billing' }), { project: facility }), 'INF-4');
+  assert.equal(first(billingAsRequest({ uuid: 'z', billingType: '', name: 'Release of retention' }), { project: facility }), 'INF-5');
+  // A developer's request for an advance or a progress billing, before any billing is saved from it.
+  const ask = billingType => ({ uuid: 'r', requestType: 'Request for billing', billingType, details: '' });
+  assert.equal(first(ask('Advance payment'), { project: facility }), 'INF-1');
+  assert.equal(first(ask('Progress billing'), { project: facility, payments: [{ uuid: 'a', billingType: 'Advance payment' }] }), 'INF-2');
+  assert.equal(first(ask('Progress billing'), { project: facility, payments: [{ uuid: 'b', billingType: '' }] }), 'INF-3');
+  const { lists } = checklistsFor({ requestType: 'Request for billing', billingType: 'Land development' }, { project: housing });
+  assert.equal(lists.length, 21);
+  assert.equal(lists[0].id, 'CBIA-1');
+});
+
+test('the billing forms print their remarks, sub-headings and signers', () => {
+  const inf2 = checklistHtml({ c: CHECKLISTS.find(x => x.id === 'INF-2'), project: { name: 'Multi-purpose hall' } });
+  assert.match(inf2, /FIRST PROGRESS PAYMENT/);
+  assert.match(inf2, /class="part"[^>]*>Additional Documents if no advance payment has been made/);
+  assert.match(inf2, /Reviewed by:/);
+  assert.match(inf2, /OR no:/);
+  const bid1 = checklistHtml({ c: CHECKLISTS.find(x => x.id === 'BID-1') });
+  assert.match(bid1, /ANNEX A/);
+  assert.match(bid1, /Bonds - 30% of the Contract Cost/);
+  assert.match(checklistHtml({ c: CHECKLISTS.find(x => x.id === 'BID-2') }), /required if no advance payment has been made/);
 });

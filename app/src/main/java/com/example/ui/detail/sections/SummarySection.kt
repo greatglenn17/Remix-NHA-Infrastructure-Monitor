@@ -70,6 +70,8 @@ fun SummarySection(
     onSaveLetter: (com.example.data.model.ContractorLetter) -> Unit = {},
     onDeleteLetter: (com.example.data.model.ContractorLetter) -> Unit = {},
     payments: List<ProjectPayment> = emptyList(),
+    // The advance payments, which a request for billing may have become.
+    advances: List<ProjectPayment> = emptyList(),
     today: LocalDate = LocalDate.now(),
     weeklyReports: List<WeeklyReport> = emptyList(),
     onAddWeeklyReport: (() -> Unit)? = null,
@@ -111,7 +113,7 @@ fun SummarySection(
         { m ->
             DeveloperRequestsCard(
                 requests, today, { editRequest = null; showRequestDialog = true }.takeIf { canUpdateOrders },
-                if (canUpdateOrders) { r: com.example.data.model.DeveloperRequest -> editRequest = r; showRequestDialog = true } else null, m, payments,
+                if (canUpdateOrders) { r: com.example.data.model.DeveloperRequest -> editRequest = r; showRequestDialog = true } else null, m, payments + advances,
                 onChecklist = { r -> checklistFor = r },
                 onMemo = requestMemo?.let { { r: com.example.data.model.DeveloperRequest -> memoFor = r } }
             )
@@ -134,6 +136,7 @@ fun SummarySection(
     if (showRequestDialog) {
         DeveloperRequestDialog(
             projectId = project.id, existing = editRequest,
+            isHousing = project.projectType.contains("housing", ignoreCase = true),
             onDismiss = { showRequestDialog = false },
             onSave = { request, order ->
                 onSaveRequest(request)
@@ -156,7 +159,7 @@ fun SummarySection(
         )
     }
     OrderDialogs(openOrder, documents, currentUserRole, onUpdateOrderStatus, onDeleteOrder, onAddContinuance, onAttachOrderFile) { openOrder = null }
-    checklistFor?.let { r -> RequestChecklistDialog(project, documents, r) { checklistFor = null } }
+    checklistFor?.let { r -> RequestChecklistDialog(project, documents, payments + advances, r) { checklistFor = null } }
     memoFor?.let { r -> requestMemo?.invoke(r) { memoFor = null } }
     if (showBarChart && onSaveBarChart != null) {
         BarChartDialog(project, documents, onDismiss = { showBarChart = false }, onSave = { onSaveBarChart(it); showBarChart = false })
