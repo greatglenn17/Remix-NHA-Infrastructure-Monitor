@@ -15,6 +15,7 @@ import { DRIVE_SCOPE, driveFiles, copyToDrive } from './drive.js';
 import * as L from './logic.js';
 import * as P from './print.js';
 import * as M from './memo.js';
+import * as K from './checklists.js';
 import { readChartWorkbook } from './chart-excel.js';
 import { readAbstractWorkbook } from './apa-excel.js';
 import './shared/export.js'; // sets globalThis.SheetExport: the Excel and Word downloads of the print pages
@@ -1332,6 +1333,7 @@ function drawProject(page) {
   main.querySelectorAll('[data-edit-order]').forEach(b => { b.onclick = () => { const o = documents.find(x => x.uuid === b.dataset.editOrder); if (o) editOrder(c, o); }; });
   main.querySelectorAll('[data-edit-photos]').forEach(b => { b.onclick = () => { const r = c.weekly.find(x => x.uuid === b.dataset.editPhotos); if (r) editPhotos(c, r); }; });
   main.querySelectorAll('[data-edit-letter]').forEach(b => { b.onclick = () => { const l = c.of('contractor_letters').find(x => x.uuid === b.dataset.editLetter); if (l) editLetter(c, l); }; });
+  main.querySelectorAll('[data-checklist]').forEach(b => { b.onclick = () => { const r = c.of('developer_requests').find(x => x.uuid === b.dataset.checklist); if (r) checklistForm(r); }; });
   main.querySelectorAll('[data-edit-request]').forEach(b => { b.onclick = () => { const r = c.of('developer_requests').find(x => x.uuid === b.dataset.editRequest); if (r) editRequest(c, r); }; });
   if (document.getElementById('audit-results')) bindAudit(c);
   loadFiles(main);
@@ -5202,7 +5204,48 @@ function requestActions(r, editable, billed, documents) {
   const order = s.claims.role === 'SUPER_ADMIN' && !billed && M.orderOfRequest(r, documents);
   const memo = s.claims.role !== 'SUPER_ADMIN' ? '' : order ? `<button class="text-btn entry-edit" data-memo="${esc(order.uuid)}" data-memo-request="${esc(r.uuid)}">${icon('description', 'sm')}Memo</button>`
     : billed ? `<button class="text-btn entry-edit" data-bill-memo="${esc(billed.uuid)}">${icon('description', 'sm')}Memo</button>` : '';
-  return edit && memo ? `<div class="entry-actions">${edit}${memo}</div>` : edit || memo;
+  const list = K.checklistsFor(r).lists.length ? `<button class="text-btn entry-edit" data-checklist="${esc(r.uuid)}">${icon('check_circle', 'sm')}Checklist</button>` : '';
+  const all = [list, edit, memo].filter(Boolean);
+  return all.length > 1 ? `<div class="entry-actions">${all.join('')}</div>` : all.join('');
+}
+
+/**
+ * The MC 2022-083 / MC 2021-027 requirements checklist for developer request `r`, a guide for packaging it (GLENN,
+ * 2026-12-09: never listed in the memo). The ticks are the user's own, kept in users/{uid}/checklists/{request uuid}.
+ */
+async function checklistForm(r) {
+  const { lists, first } = K.checklistsFor(r), kept = doc(db, 'users', s.user.uid, 'checklists', r.uuid);
+  const saved = await getDoc(kept).then(x => x.data() || {}).catch(() => ({}));
+  const ticks = new Set(saved.ticks || []);
+  let id = lists.some(x => x.id === saved.list) ? saved.list : first;
+  const d = document.createElement('dialog');
+  d.className = 'help edit-form checklist-form';
+  const all = () => K.itemsOf(lists.find(x => x.id === id));
+  const count = () => `${all().filter(([k]) => ticks.has(k)).length} of ${all().length} ticked. A guide for packaging the request; it is not printed in the memo.`;
+  const body = () => {
+    let group = '';
+    return all().map(([k, g, t]) => (g !== group ? `<h3>${esc(group = g)}</h3>` : '')
+        + `<label class="check"><input type="checkbox" data-k="${esc(k)}"${ticks.has(k) ? ' checked' : ''}> ${esc(t)}</label>`).join('');
+  };
+  d.innerHTML = `<form novalidate>
+    <h2>Checklist: ${esc(L.requestTitle(r))}</h2>
+    ${lists.length > 1 ? `<label class="field">Checklist<select name="list">${lists.map(x => `<option value="${x.id}"${x.id === id ? ' selected' : ''}>${esc(x.title)}</option>`).join('')}</select></label>` : `<p><strong>${esc(lists[0].title)}</strong></p>`}
+    <p class="muted" data-count>${count()}</p>
+    <div data-items>${body()}</div>
+    <div class="form-foot"><div class="error" role="alert"></div><div class="actions"><button type="button" class="text-btn" data-cancel>Close</button><button class="btn">Save ticks</button></div></div>
+  </form>`;
+  const form = d.querySelector('form'), items = d.querySelector('[data-items]'), shown = d.querySelector('[data-count]'), err = d.querySelector('.error');
+  if (form.list) form.list.onchange = () => { id = form.list.value; items.innerHTML = body(); shown.textContent = count(); };
+  items.onchange = e => { const k = e.target.dataset.k; if (k) { e.target.checked ? ticks.add(k) : ticks.delete(k); shown.textContent = count(); } };
+  const done = () => { d.close(); d.remove(); };
+  d.querySelector('[data-cancel]').onclick = done;
+  d.addEventListener('cancel', e => { e.preventDefault(); done(); });
+  form.onsubmit = async e => {
+    e.preventDefault();
+    try { await setDoc(kept, { list: id, ticks: [...ticks] }); done(); savedNote(); } catch { err.textContent = 'Could not save. Try again.'; }
+  };
+  document.body.append(named(d));
+  d.showModal();
 }
 
 /** DeveloperRequestsCard: requests not yet packaged stand out, with the days since NHA received them; `editable` adds Add request and Edit. */
