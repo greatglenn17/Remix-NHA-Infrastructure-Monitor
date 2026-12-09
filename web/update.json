@@ -1,8 +1,8 @@
 {
-  "versionCode": 352,
-  "versionName": "2.8.72",
-  "releaseNotes": "v2.8.72: Billing checklists: each billing has the checklist of requirements for its contract type (CBIA, bid-out, infrastructure / community facility), on the phone and the website. The printed checklist has more space under its title.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.72/NHA_Monitor_v2.8.72_Build352.apk",
-  "apkSha256": "3985053fa906f496aa8baa284582488d0097d8807c69d7983c734c8ee31c99fd",
+  "versionCode": 353,
+  "versionName": "2.8.73",
+  "releaseNotes": "v2.8.73: The printed checklist has about two lines between its title and the project's name, and Checklist 3 reads SUCCEEDING PROGRESS PAYMENT.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.73/NHA_Monitor_v2.8.73_Build353.apk",
+  "apkSha256": "6520a8d567749918cd6e36d986273f3b42f20873da74dd6872648f66b5387672",
   "isMandatory": false
 }
