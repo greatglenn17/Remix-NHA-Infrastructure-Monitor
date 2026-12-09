@@ -1,8 +1,8 @@
 {
-  "versionCode": 351,
-  "versionName": "2.8.71",
-  "releaseNotes": "v2.8.71: Print the packaging checklist on its circular's form (Annex G / CBIA checklist), on the phone and the website.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.71/NHA_Monitor_v2.8.71_Build351.apk",
-  "apkSha256": "9f85bee2556625a1e192c712851c09c895fdefea4bb8828412d4100feea945af",
+  "versionCode": 352,
+  "versionName": "2.8.72",
+  "releaseNotes": "v2.8.72: Billing checklists: each billing has the checklist of requirements for its contract type (CBIA, bid-out, infrastructure / community facility), on the phone and the website. The printed checklist has more space under its title.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.72/NHA_Monitor_v2.8.72_Build352.apk",
+  "apkSha256": "3985053fa906f496aa8baa284582488d0097d8807c69d7983c734c8ee31c99fd",
   "isMandatory": false
 }
