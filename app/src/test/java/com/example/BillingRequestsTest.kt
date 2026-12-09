@@ -15,6 +15,7 @@ import com.example.data.model.ProjectPayment
 import com.example.data.model.UserRole
 import com.example.data.model.billingText
 import com.example.data.model.pendingBillingRequests
+import com.example.data.model.requestBillingTypes
 import com.example.ui.detail.sections.MoneySection
 import com.example.ui.theme.NHATheme
 import com.example.util.ProjectAttention
@@ -42,6 +43,9 @@ class BillingRequestsTest {
     @Test fun waitsUntilABillingIsSavedFromIt() {
         assertEquals("12 lots · Land acquisition", asked.billingText)
         assertEquals("1 housing unit · M2 - Housing unit", asked.copy(units = 1, billingType = "M2 - Housing unit").billingText)
+        // Any other project's request is for its advance or a progress billing, with no lots or units.
+        assertEquals(listOf("Advance payment", "Progress billing"), requestBillingTypes(false))
+        assertEquals("Progress billing", asked.copy(units = 0, billingType = "Progress billing").billingText)
         val requests = listOf(asked, asked.copy(uuid = "r2", paymentUuid = "p1"), asked.copy(uuid = "r3", paymentUuid = "gone"), asked.copy(uuid = "r4", requestType = "Time Extension"))
         // One whose billing was deleted waits again; other requests never do.
         assertEquals(listOf("r1", "r3"), pendingBillingRequests(requests, listOf(billing("p1"))).map { it.uuid })

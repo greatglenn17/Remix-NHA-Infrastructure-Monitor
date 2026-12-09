@@ -274,6 +274,7 @@ fun ProjectDetailScreen(
                             onSaveLetter = viewModel::saveContractorLetter,
                             onDeleteLetter = viewModel::deleteContractorLetter,
                             payments = projectPayments,
+                            advances = projectAdvances,
                             onPrintProfile = { printForm("Project Profile - ${currentProject.name}", com.example.util.BlueBookPrint.SheetFile.WORD) { viewModel.projectProfileForm(currentProject) } },
                             onPrintBarChart = { printForm("Bar Chart - ${currentProject.name}", com.example.util.BlueBookPrint.SheetFile.EXCEL) { viewModel.barChartForm(currentProject) } },
                             today = today,
@@ -515,7 +516,7 @@ fun ProjectDetailScreen(
                             viewModel.updateProjectPayment(payment)
                         },
                         onDeletePayment = { viewModel.deleteProjectPayment(it) },
-                        billingRequests = com.example.data.model.pendingBillingRequests(developerRequests, projectPayments),
+                        billingRequests = com.example.data.model.pendingBillingRequests(developerRequests, projectPayments + projectAdvances),
                         onBilledRequest = viewModel::saveDeveloperRequest,
                         billingMemo = billingMemo,
                         billingChecklist = billingChecklist

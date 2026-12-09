@@ -59,6 +59,11 @@ test("a billing gets its family's checklist for what it bills", () => {
   assert.equal(first(billingAsRequest({ uuid: 'y', billingType: '', name: '2nd progress billing' }), { project: facility, payments: [{ uuid: 'x' }, { uuid: 'y' }] }), 'INF-3');
   assert.equal(first(billingAsRequest({ uuid: 'z', billingType: '', name: 'Final billing' }), { project: facility }), 'INF-4');
   assert.equal(first(billingAsRequest({ uuid: 'z', billingType: '', name: 'Release of retention' }), { project: facility }), 'INF-5');
+  // A developer's request for an advance or a progress billing, before any billing is saved from it.
+  const ask = billingType => ({ uuid: 'r', requestType: 'Request for billing', billingType, details: '' });
+  assert.equal(first(ask('Advance payment'), { project: facility }), 'INF-1');
+  assert.equal(first(ask('Progress billing'), { project: facility, payments: [{ uuid: 'a', billingType: 'Advance payment' }] }), 'INF-2');
+  assert.equal(first(ask('Progress billing'), { project: facility, payments: [{ uuid: 'b', billingType: '' }] }), 'INF-3');
   const { lists } = checklistsFor({ requestType: 'Request for billing', billingType: 'Land development' }, { project: housing });
   assert.equal(lists.length, 21);
   assert.equal(lists[0].id, 'CBIA-1');

@@ -489,7 +489,12 @@ test('developer request edits: checks and the app audit entry', () => {
   const bill = { requestType: L.BILLING_REQUEST, dateReceived: '2026-11-01', dateRequested: '2026-10-30', billingType: 'Land acquisition', units: 12 };
   assert.deepEqual(L.requestErrors(bill), []);
   assert.deepEqual(L.requestErrors({ ...bill, dateRequested: '', billingType: '', units: 0 }),
-    ['Pick the date of the request.', 'Pick what the billing is for.', 'Type the number of housing units, a whole number.']);
+    ['Pick the date of the request.', 'Pick what the billing is for.']);
+  // Any other project's request is for its advance or a progress billing, with no lots or units.
+  assert.deepEqual(L.requestBillingTypes(false), ['Advance payment', 'Progress billing']);
+  assert.deepEqual(L.requestErrors({ ...bill, billingType: L.ADVANCE_PAYMENT, units: 0 }), []);
+  assert.deepEqual(L.requestErrors({ ...bill, billingType: 'M1 - Housing unit', units: 0 }), ['Type the number of housing units, a whole number.']);
+  assert.equal(L.billingRequestText({ units: 0, billingType: L.PROGRESS_BILLING }), 'Progress billing');
   assert.deepEqual(L.requestErrors({ ...bill, units: 1.5 }), ['Type the number of lots, a whole number.']);
   assert.equal(L.billingRequestText(bill), '12 lots · Land acquisition');
   assert.equal(L.billingRequestText({ units: 1, billingType: 'M2 - Housing unit' }), '1 housing unit · M2 - Housing unit');

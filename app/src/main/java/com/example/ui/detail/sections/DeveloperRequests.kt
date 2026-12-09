@@ -21,6 +21,7 @@ import com.example.data.model.HOUSING_BILLING_TYPES
 import com.example.data.model.ProjectPayment
 import com.example.data.model.billingText
 import com.example.data.model.billingUnitName
+import com.example.data.model.requestBillingTypes
 import com.example.ui.components.DateField
 import com.example.ui.theme.LocalNHAColors
 import com.example.util.ProjectAttention
@@ -112,21 +113,25 @@ fun DeveloperRequestDialog(
     onDelete: ((DeveloperRequest) -> Unit)?,
     documents: List<com.example.data.model.PendingDocument> = emptyList(),
     today: LocalDate = LocalDate.now(),
-    workItems: List<String> = emptyList()
+    workItems: List<String> = emptyList(),
+    // A housing project bills its four types by lots or units; any other project its advance or a progress billing.
+    isHousing: Boolean = true
 ) {
+    val billedFor = requestBillingTypes(isHousing).let { if (existing == null || existing.billingType.isBlank() || existing.billingType in it) it else listOf(existing.billingType) + it }
     var type by remember { mutableStateOf(existing?.requestType ?: ProjectAttention.REQUEST_TYPES.first()) }
     var details by remember { mutableStateOf(existing?.details ?: "") }
     var requested by remember { mutableStateOf(existing?.dateRequested ?: "") }
     var received by remember { mutableStateOf(existing?.dateReceived ?: today.toString()) }
     var packaged by remember { mutableStateOf(existing?.datePackaged ?: "") }
     var requestFile by remember { mutableStateOf(existing?.requestFileUrl ?: "") }
-    var billingType by remember { mutableStateOf(existing?.billingType?.ifBlank { null } ?: HOUSING_BILLING_TYPES.first()) }
+    var billingType by remember { mutableStateOf(existing?.billingType?.ifBlank { null } ?: billedFor.first()) }
     var unitsText by remember { mutableStateOf(existing?.units?.takeIf { it > 0 }?.toString() ?: "") }
     var expanded by remember { mutableStateOf(false) }
     val order = remember { com.example.ui.dialogs.OrderFields() }
     // A request for billing asks for its date, what is billed and how many, and files no order.
     val billing = type == ProjectAttention.BILLING_REQUEST
     val units = unitsText.trim().takeIf { Regex("[1-9]\\d*").matches(it) }?.toIntOrNull()
+    val byUnits = billingType in HOUSING_BILLING_TYPES
     val snapshot = listOf(type, details, requested, received, packaged, requestFile, billingType, unitsText) + order.snapshot()
     val initial = remember { snapshot }
     val close = com.example.ui.components.rememberDiscardGuard(snapshot != initial, onDismiss)
@@ -154,11 +159,11 @@ fun DeveloperRequestDialog(
                 if (billing) {
                     Text("Billed for", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HOUSING_BILLING_TYPES.forEach { t ->
+                        billedFor.forEach { t ->
                             FilterChip(selected = t == billingType, onClick = { billingType = t }, label = { Text(t) }, modifier = Modifier.testTag("request_billing_type_$t"))
                         }
                     }
-                    OutlinedTextField(
+                    if (byUnits) OutlinedTextField(
                         value = unitsText, onValueChange = { unitsText = it }, label = { Text("Number of ${billingUnitName(billingType)}s") }, singleLine = true,
                         isError = unitsText.isNotBlank() && units == null, supportingText = { if (unitsText.isNotBlank() && units == null) Text("Enter a whole number") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -179,13 +184,13 @@ fun DeveloperRequestDialog(
         },
         confirmButton = {
             Button(shape = MaterialTheme.shapes.small, 
-                enabled = received.isNotBlank() && if (billing) requested.isNotBlank() && units != null else existing != null || order.valid(type, documents),
+                enabled = received.isNotBlank() && if (billing) requested.isNotBlank() && (units != null || !byUnits) else existing != null || order.valid(type, documents),
                 onClick = {
                     val base = existing ?: DeveloperRequest(projectId = projectId, requestType = type)
                     onSave(
                         base.copy(
                             requestType = type, details = details.trim(), dateRequested = requested, dateReceived = received, datePackaged = packaged, requestFileUrl = requestFile,
-                            billingType = if (billing) billingType else "", units = if (billing) units ?: 0 else 0
+                            billingType = if (billing) billingType else "", units = if (billing && byUnits) units ?: 0 else 0
                         ),
                         if (existing == null && !billing) order.name(type, documents) to order.remarks(type) else null
                     )

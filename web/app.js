@@ -3802,6 +3802,10 @@ function editRequest(c, r) {
   r ||= { dateReceived: today() };
   const type = r.requestType || L.REQUEST_TYPES[0];
   const types = L.REQUEST_TYPES.includes(type) ? L.REQUEST_TYPES : [type, ...L.REQUEST_TYPES];
+  // A housing project bills its four types by lots or units; any other project its advance or a progress billing.
+  const forProject = L.requestBillingTypes(/housing/i.test(c.project.projectType || ''));
+  const billedFor = !r.billingType || forProject.includes(r.billingType) ? forProject : [r.billingType, ...forProject];
+  const pickedFor = r.billingType || (forProject.includes(L.PROGRESS_BILLING) && c.advances.length ? L.PROGRESS_BILLING : forProject[0]);
   d.innerHTML = `<form novalidate>
     <h2>${isNew ? 'New developer request' : 'Developer request'}</h2>
     <label class="field">Request for<select name="requestType">${types.map(v => `<option${v === type ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
@@ -3811,7 +3815,7 @@ function editRequest(c, r) {
     <label class="field">Date packaged (blank: not yet)<input type="date" name="datePackaged" value="${esc(r.datePackaged || '')}"></label>
     ${r.datePackaged ? '' : '<button type="button" class="text-btn" data-today>Packaged today</button>'}
     <div data-billing-fields>
-      <label class="field">Billed for<select name="billingType">${L.HOUSING_BILLING_TYPES.map(v => `<option${v === r.billingType ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <label class="field">Billed for<select name="billingType">${billedFor.map(v => `<option${v === pickedFor ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <label class="field">Number of lots<input name="units" value="${Number(r.units) > 0 ? esc(String(r.units)) : ''}" inputmode="numeric" autocomplete="off"></label>
     </div>
     ${fileField('requestFileUrl', "Developer's request letter", r.requestFileUrl)}
@@ -3829,12 +3833,13 @@ function editRequest(c, r) {
     billingFields.style.display = billing ? '' : 'none';
     if (orders) orders.style.display = billing ? 'none' : '';
     form.units.previousSibling.textContent = `Number of ${L.billingUnitName(form.billingType.value)}s`;
+    form.units.parentElement.style.display = L.HOUSING_BILLING_TYPES.includes(form.billingType.value) ? '' : 'none';
     form.dateRequested.previousSibling.textContent = `Date of developer's request${billing ? '' : ' (optional)'}`;
   })();
   const values = () => {
     const f = Object.fromEntries(new FormData(form)), billing = f.requestType === L.BILLING_REQUEST;
     return { requestType: f.requestType, details: f.details.trim(), dateRequested: f.dateRequested, dateReceived: f.dateReceived, datePackaged: f.datePackaged,
-      billingType: billing ? f.billingType : '', units: billing ? Number(f.units.trim()) || 0 : 0 };
+      billingType: billing ? f.billingType : '', units: billing && L.HOUSING_BILLING_TYPES.includes(f.billingType) ? Number(f.units.trim()) || 0 : 0 };
   };
   const order = () => orderValues(form); // a new request only
   const snapshot = () => JSON.stringify(isNew ? order() : values());
@@ -4616,7 +4621,7 @@ async function addIssue(c, f) {
  */
 function billingForm(c, old = null, request = null) {
   // An edited billing keeps its type and retention as choices, whatever the project type is now.
-  const housing = /housing/i.test(c.project.projectType || '') || Boolean(old?.billingType && !L.isAdvance(old)) || Boolean(request);
+  const housing = /housing/i.test(c.project.projectType || '') || Boolean(old?.billingType && !L.isAdvance(old)) || L.HOUSING_BILLING_TYPES.includes(request?.billingType);
   const types = !old?.billingType || L.HOUSING_BILLING_TYPES.includes(old.billingType) ? L.HOUSING_BILLING_TYPES : [old.billingType, ...L.HOUSING_BILLING_TYPES];
   // A community facility deducts recoupment, VAT and withholding too, worked out from the gross; a new one holds 10%.
   const facility = !housing && L.isCommunityFacility(c.project.projectType);
@@ -4698,7 +4703,11 @@ function billingForm(c, old = null, request = null) {
   if (old) { showType(); preview(); }
   if (canAdvance && L.isAdvance(values())) form.billingType.onchange();
   if (old && L.isAdvance(old)) showKind();
-  if (request) {
+  // An advance or progress billing request picks that kind, while the advance is still to be saved.
+  if (request && !housing && canAdvance) {
+    form.billingType.value = L.isAdvance(request) ? L.ADVANCE_PAYMENT : '';
+    form.billingType.onchange();
+  } else if (request && housing) {
     form.billingType.value = request.billingType;
     onType();
     form.units.value = String(Number(request.units) || '');
@@ -5092,7 +5101,7 @@ function bindActual(c) {
 const baseNote = (project, cost) => { const t = L.costBaseNote(L.originalCost(project), cost); return t ? `<p class="none-note">${icon('info', 'sm')}${esc(t)}</p>` : ''; };
 
 function paymentsBody({ project, payments, advances, cost, billed, of }) {
-  const editable = L.canEdit(project, s.user.uid, s.claims), asked = L.pendingBillingRequests(of('developer_requests'), payments);
+  const editable = L.canEdit(project, s.user.uid, s.claims), asked = L.pendingBillingRequests(of('developer_requests'), [...payments, ...advances]);
   // Requests for billing logged under Developer requests wait here until a billing is saved from one.
   const requests = asked.length ? section(`Billing requests (${asked.length})`, 'move_to_inbox', asked.map(r => entry(L.billingRequestText(r), [
     `Requested: ${L.displayDate(r.dateRequested)}  ·  Received: ${L.displayDate(r.dateReceived)}`,
@@ -5164,7 +5173,7 @@ function documentsBody(c, chip) {
     return ordersCard(`Variation orders (${vos.length})`, 'receipt_long', vos.map(d => entry(L.variationTitle(d.documentName), L.variationLines(d), orderExtra(d, editable), '', orderBadge(d))).join(''), 'No variation orders recorded.', add(vo));
   }
   if (chip === 'Letters to Contractor') return lettersCard(L.mergedLetters(of('contractor_letters'), documents), editable);
-  if (chip === 'Developer Requests') return requestsCard(of('developer_requests'), now, editable, c.payments, documents);
+  if (chip === 'Developer Requests') return requestsCard(of('developer_requests'), now, editable, [...c.payments, ...c.advances], documents);
   if (chip === 'Related Files') return relatedCard(L.relatedFiles(documents), editable);
   const suspensions = L.byEffectivity(documents.filter(L.isSuspension)); // the cloud gives them in no order
   const chains = suspensions.map(ws => [ws, L.continuances(ws, documents)]);

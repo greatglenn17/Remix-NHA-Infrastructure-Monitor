@@ -161,13 +161,16 @@ fun MoneySection(
             baseCost = contractCost,
             currentTotalPaid = payments.sumOf { it.grossAmount },
             onDismiss = { billingRequest = null },
-            isHousing = true,
+            // A housing type is billed by lots or units; an advance or progress billing as any other billing of the project.
+            isHousing = isHousing || request.billingType in com.example.data.model.HOUSING_BILLING_TYPES,
+            isFacility = isFacility,
+            canAdvance = isFacility && advances.isEmpty(), advanceAmount = advanceAmount, advanceLeft = advanceLeft(advances, payments),
             previous = payments,
             landPerLot = landPerLot,
             check = { billingCheck(it, null) },
             request = request,
             onSubmit = { p ->
-                onAddPayment(added(p))
+                onAddPayment(if (p.isAdvance) p else added(p))
                 onBilledRequest(request.copy(paymentUuid = p.uuid))
                 billingRequest = null
             }

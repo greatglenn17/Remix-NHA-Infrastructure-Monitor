@@ -78,6 +78,8 @@ fun AddPaymentDialog(
         .maxByOrNull { it.id }?.unitPrice
         .let { it ?: if (billedByAmount(t)) landPerLot(on).takeIf { per -> per > 0 && per.isFinite() } else null }
     val askedPrice = request?.let { priceFor(it.billingType, today.toString()) }
+    // A new facility's first billing starts as the advance; a request for billing starts as what it asks for.
+    val startsAdvance = canAdvance && (request?.let { it.billingType == ADVANCE_PAYMENT } ?: previous.isEmpty())
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var dvNo by remember { mutableStateOf(existing?.dvNo ?: "") }
     var date by remember { mutableStateOf(existing?.date ?: today.toString()) }
@@ -87,14 +89,14 @@ fun AddPaymentDialog(
         mutableStateOf(
             existing?.let { "%.2f".format(java.util.Locale.US, it.grossAmount) }
                 ?: request?.takeIf { billedByAmount(it.billingType) }?.let { r -> askedPrice?.let { "%.2f".format(java.util.Locale.US, Math.round(r.units * it * 100) / 100.0) } }
-                ?: advanceAmount.takeIf { canAdvance && previous.isEmpty() && it > 0 }?.let { "%.2f".format(java.util.Locale.US, it) }
+                ?: advanceAmount.takeIf { startsAdvance && it > 0 }?.let { "%.2f".format(java.util.Locale.US, it) }
                 ?: ""
         )
     }
     var fileUrl by remember { mutableStateOf(existing?.fileUrl ?: "") }
-    var type by remember { mutableStateOf(existing?.takeUnless { it.isAdvance }?.billingType ?: request?.billingType ?: "") }
-    // The advance is paid in full: no retention and no deductions. A new facility's first billing starts as one.
-    var advance by remember { mutableStateOf(existing?.isAdvance ?: (canAdvance && previous.isEmpty())) }
+    var type by remember { mutableStateOf(existing?.takeUnless { it.isAdvance }?.billingType ?: request?.billingType?.takeIf { it in HOUSING_BILLING_TYPES } ?: "") }
+    // The advance is paid in full: no retention and no deductions.
+    var advance by remember { mutableStateOf(existing?.isAdvance ?: startsAdvance) }
     var unitsStr by remember { mutableStateOf((existing?.units ?: request?.units)?.takeIf { it > 0 }?.toString() ?: "") }
     var priceStr by remember { mutableStateOf((existing?.unitPrice ?: askedPrice)?.takeIf { it > 0 }?.let { "%.2f".format(java.util.Locale.US, it) } ?: "") }
     val facility = isFacility && !isHousing
