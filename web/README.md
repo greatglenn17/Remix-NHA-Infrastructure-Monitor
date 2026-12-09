@@ -114,7 +114,9 @@ is read only.
   MC 2022-083 Annex G-1 to G-8 for the orders (G-9 for the specific condition under a WSO, CWSO or force majeure
   CTE; a CTE's annex picked from the reason in its details) and MC 2021-027 Checklists 1 to 7 for a CBIA billing (by
   what it bills). It is a guide only and is never printed in the memo; the ticks are the user's own, in
-  `users/{uid}/checklists/{requestUuid}`.
+  `users/{uid}/checklists/{requestUuid}`. **Print** saves the ticks and opens the checklist on its circular's form
+  (`checklistHtml`, `#/p/<id>/print/checklist-<request>`; the phone prints the same sheet): the project's lines, the
+  order's number, the ticked items marked, the signers' blocks to sign, and an Annex G-9 page when any of it is ticked.
 - **Memo** sits on the contractor's request under Developer Requests (website only, Super Admin only): a WSO, CWSO,
   WRO, CTE or VO request opens the memo for the order it asks for (`M.orderOfRequest`: its number, else the latest of
   that type) with that request's letter, and a billing request once a billing was saved from it. A request whose order

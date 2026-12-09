@@ -156,7 +156,7 @@ fun SummarySection(
         )
     }
     OrderDialogs(openOrder, documents, currentUserRole, onUpdateOrderStatus, onDeleteOrder, onAddContinuance, onAttachOrderFile) { openOrder = null }
-    checklistFor?.let { r -> RequestChecklistDialog(r) { checklistFor = null } }
+    checklistFor?.let { r -> RequestChecklistDialog(project, documents, r) { checklistFor = null } }
     memoFor?.let { r -> requestMemo?.invoke(r) { memoFor = null } }
     if (showBarChart && onSaveBarChart != null) {
         BarChartDialog(project, documents, onDismiss = { showBarChart = false }, onSave = { onSaveBarChart(it); showBarChart = false })

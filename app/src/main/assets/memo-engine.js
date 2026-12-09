@@ -24,6 +24,12 @@ export const engine = {
     const { lists, first } = K.checklistsFor(r);
     return { first, lists: lists.map(c => ({ id: c.id, title: c.title, items: K.itemsOf(c) })) };
   },
+  /** Checklist `id` of request `r` on its circular's printed form (K.checklistHtml), a whole A4 page for BlueBookPrint. */
+  checklistPage: (r, project, docs, id, ticks, preparer) => {
+    const c = K.checklistsFor(r).lists.find(x => x.id === id), order = M.orderOfRequest(r, docs);
+    const sheet = K.checklistHtml({ c, project, ticks, ref: order ? M.shortLabel(order.documentName) : '', cost: L.currentCost(project, docs), preparer });
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page { size: A4; margin: 12mm; } body { margin: 0; }</style></head><body>${sheet}</body></html>`;
+  },
   /** The order a request asks for, or null (M.orderOfRequest). */
   orderOfRequest: (r, docs) => M.orderOfRequest(r, docs) || null,
   /** The memo of `order` with the line the form shows above it, and its signatories' labels. */
