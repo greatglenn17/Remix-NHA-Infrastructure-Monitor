@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import './shared/export.js';
 import { unzip } from './chart-excel.js';
-import { suspensionMemo, suspensionChain, costChain, shortLabel, inWords, pesoWords, memoKind, orderMemo, memoDocx, letterDocx, billingMemo, nth, notarizedOf } from './memo.js';
+import { suspensionMemo, suspensionChain, costChain, shortLabel, inWords, pesoWords, memoKind, orderMemo, memoDocx, letterDocx, billingMemo, nth, notarizedOf, orderOfRequest } from './memo.js';
 
 const project = {
   name: 'Construction of 3-Storey Office Building with Commercial Units for Bulacan District Office',
@@ -225,4 +225,20 @@ test('the notarized date from the MOA or contract under Related Files', () => {
   assert.equal(notarizedOf(files, true), '2026-03-27');
   assert.equal(notarizedOf(files, false), '2025-01-24');
   assert.equal(notarizedOf([{ documentName: 'Memorandum of Agreement', remarks: 'no date yet' }], true), '');
+});
+
+test('the order a developer request asks for, for its Memo button', () => {
+  const orders = [{ documentName: 'Time Extension No. 1 (30 days)' }, { documentName: 'Time Extension No. 2 - 30 Days' }, { documentName: 'Work Suspension No. 1 (Partial)' },
+    { documentName: '1st Partial Continuance of Work Suspension Order No. 1' }, { documentName: 'Partial Work Resumption Order No. 1' },
+    { documentName: 'Variation Order No. 2 (Additive) - PHP 3,519,523.58' }, { documentName: 'Building permit' }];
+  const of = (requestType, details = '') => orderOfRequest({ requestType, details }, orders)?.documentName;
+  assert.equal(of('Variation Order', '2'), 'Variation Order No. 2 (Additive) - PHP 3,519,523.58');
+  assert.equal(of('Time Extension', '1'), 'Time Extension No. 1 (30 days)');
+  assert.equal(of('Time Extension', '30 days for rain'), 'Time Extension No. 2 - 30 Days'); // no number: the last one
+  assert.equal(of('Work Suspension Order', '1'), 'Work Suspension No. 1 (Partial)');
+  assert.equal(of('Continuance of Work Suspension Order', '1.1'), '1st Partial Continuance of Work Suspension Order No. 1');
+  assert.equal(of('Continuance of Work Suspension Order'), '1st Partial Continuance of Work Suspension Order No. 1');
+  assert.equal(of('Work Resumption Order', '1'), 'Partial Work Resumption Order No. 1');
+  assert.equal(of('Variation Order', '5'), undefined);
+  assert.equal(of('Request for billing'), undefined);
 });
