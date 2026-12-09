@@ -135,7 +135,8 @@ is read only.
   a bid contract ("Claim for release of payment", its share of the current contract cost per the SWA, or the 15%
   advance under R.A. 9184 or 12009). Over PhP 50M it goes FOR the General Manager THRU the Regional Manager, else FOR
   the Regional Manager; the District signs it. Subject and body are editable (`**text**` prints in bold); the format,
-  notarized date and law are kept per project in the same `contractor-{projectUuid}` document.
+  notarized date and law are kept per project in the same `contractor-{projectUuid}` document; the date comes first
+  from the Memorandum of Agreement or Contract Agreement under Related Files (a yyyy-MM-dd in its reference).
 - In every memo and letter the signatures are table rows that cannot split (Prepared/Checked side by side, then
   Recommending Approval and Approved centered), so the page turns only between rows and no page ends with a big
   blank. The General Manager prints with no office line.
