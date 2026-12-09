@@ -1328,7 +1328,7 @@ function drawProject(page) {
   if (relatedAdd) relatedAdd.onclick = () => relatedFile(c, null);
   main.querySelectorAll('[data-edit-related]').forEach(b => { b.onclick = () => { const f = documents.find(x => x.uuid === b.dataset.editRelated); if (f) relatedFile(c, f); }; });
   main.querySelectorAll('[data-add-order]').forEach(b => { b.onclick = () => addOrder(c, b.dataset.addOrder); });
-  main.querySelectorAll('[data-memo]').forEach(b => { b.onclick = () => { const o = documents.find(x => x.uuid === b.dataset.memo); if (o) memoForm(c, o); }; });
+  main.querySelectorAll('[data-memo]').forEach(b => { b.onclick = () => { const o = documents.find(x => x.uuid === b.dataset.memo); if (o) memoForm(c, o, c.of('developer_requests').find(x => x.uuid === b.dataset.memoRequest)); }; });
   main.querySelectorAll('[data-edit-order]').forEach(b => { b.onclick = () => { const o = documents.find(x => x.uuid === b.dataset.editOrder); if (o) editOrder(c, o); }; });
   main.querySelectorAll('[data-edit-photos]').forEach(b => { b.onclick = () => { const r = c.weekly.find(x => x.uuid === b.dataset.editPhotos); if (r) editPhotos(c, r); }; });
   main.querySelectorAll('[data-edit-letter]').forEach(b => { b.onclick = () => { const l = c.of('contractor_letters').find(x => x.uuid === b.dataset.editLetter); if (l) editLetter(c, l); }; });
@@ -3687,15 +3687,16 @@ function editOrder(c, o) {
   const statuses = L.ORDER_STATUSES.includes(o.status) ? L.ORDER_STATUSES : [o.status || '', ...L.ORDER_STATUSES];
   const hasEnd = !locked && /work suspension/i.test(o.documentName || '') && L.suspensionEnd(o.remarks);
   d.innerHTML = `<form novalidate>
-    <h2>Update status</h2>
+    <h2>Update status or attach the approved copy</h2>
     <b>${esc(L.orderLabel(o.documentName))}</b>
     <label class="field">Status<select name="status"${off}>${statuses.map(v => `<option${v === (o.status || '') ? ' selected' : ''}${v === 'Approved' && !canApprove ? ' disabled' : ''}>${esc(v)}</option>`).join('')}</select></label>
     ${canApprove ? '' : '<p class="muted">Only an Engineer Admin can approve.</p>'}
     ${hasEnd ? '<label class="field">End date<input type="date" data-end></label>' : ''}
     <label class="field">Remarks<input name="remarks" value="${esc(L.withEnd(o.remarks))}" autocomplete="off"${off}></label>
+    ${fileField('fileUrl', o.status === 'Approved' ? 'Approved copy' : 'Copy of the order (attach the approved one once signed)', o.fileUrl)}
     ${L.isSuspension(o) ? `<button type="button" class="text-btn" data-continue>${icon('add_circle', 'sm')}Add continuance of work suspension</button>` : ''}
     <div class="form-foot"><p class="error" role="alert"></p>
-    <div class="actions">${canApprove ? `<button type="button" class="text-btn danger" data-delete>${icon('delete', 'sm')}Delete order</button>` : ''}<button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn"${off}>Save</button></div></div>
+    <div class="actions">${canApprove ? `<button type="button" class="text-btn danger" data-delete>${icon('delete', 'sm')}Delete order</button>` : ''}<button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn">Save</button></div></div>
   </form>`;
   const form = d.querySelector('form'), err = d.querySelector('.error'), save = d.querySelector('.btn'), end = d.querySelector('[data-end]');
   if (end) {
@@ -3706,7 +3707,7 @@ function editOrder(c, o) {
   const snapshot = () => JSON.stringify([form.status.value, form.remarks.value]);
   const initial = snapshot();
   const done = () => { d.close(); d.remove(); };
-  const close = async () => (snapshot() === initial || await ask('Discard your changes to this order?', DISCARD)) && done();
+  const close = async () => ((snapshot() === initial && !hasPicked(form)) || await ask('Discard your changes to this order?', DISCARD)) && done();
   d.querySelector('[data-cancel]').onclick = close;
   d.addEventListener('cancel', e => { e.preventDefault(); close(); });
   const more = d.querySelector('[data-continue]');
@@ -3715,12 +3716,15 @@ function editOrder(c, o) {
   bindDelete(d, `Delete ${L.orderLabel(o.documentName)}? This cannot be undone.`, () => saveEdits(c, [[o, null, null]], 'order'));
   form.onsubmit = async e => {
     e.preventDefault();
-    const status = form.status.value, remarks = L.keepOrderFields(o.remarks, form.remarks.value);
-    if (locked || (status === (o.status || '') && remarks === (o.remarks || ''))) { done(); return; }
+    // A locked (approved) order still takes its approved copy.
+    const status = locked ? o.status : form.status.value, remarks = locked ? o.remarks : L.keepOrderFields(o.remarks, form.remarks.value);
+    const picked = hasPicked(form), moved = status !== (o.status || '') || remarks !== (o.remarks || '');
+    if (!moved && !picked) { done(); return; }
     if (!navigator.onLine) { err.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
     save.disabled = true; err.textContent = '';
     try {
-      await saveEdit(c, o, { status, remarks }, 'order', L.orderStatusAudit(o, status));
+      const files = picked ? await uploadPicked(c, form) : {};
+      await saveEdit(c, o, { status, remarks, ...files }, 'order', moved ? L.orderStatusAudit(o, status) : L.fileAttachedAudit(o, files.fileUrl ?? ''));
       done(); savedNote();
     } catch (x) {
       err.textContent = L.errorText(x, 'This account cannot edit this project.', 'Could not save. Try again.');
@@ -3967,11 +3971,11 @@ async function billingMemoForm(c, payment, payments) {
  * which MC 2020-053 picks by the contract cost and the days suspended. The names are kept for the next memo in the
  * signed-in user's own users/{uid}/memo/signatories, not in the code (the repository is public).
  */
-async function memoForm(c, order) {
+async function memoForm(c, order, asked = null) {
   const kind = M.memoKind(order.documentName), long = L.orderLabel(order.documentName);
-  // The contractor's request this memo answers: the latest of the order's kind.
+  // The contractor's request this memo answers: the one it was opened from, else the latest of the order's kind.
   const requestType = L.REQUEST_TYPES[kind === 'CTE' ? 4 : kind === 'VO' ? 3 : /work resumption/i.test(long) ? 2 : /continuance/i.test(long) ? 1 : 0];
-  const request = c.of('developer_requests').filter(r => r.requestType === requestType)
+  const request = asked || c.of('developer_requests').filter(r => r.requestType === requestType)
     .sort((a, b) => (b.dateReceived || '').localeCompare(a.dateReceived || ''))[0];
   const letter = request?.dateRequested || '', letterRef = L.storagePathOf(request?.requestFileUrl) ? request.requestFileUrl : '';
   // Kept per person: the signatories for every memo, and each project's contractor addressee for the letters.
@@ -5136,9 +5140,7 @@ function paymentsBody({ project, payments, advances, cost, billed, of }) {
 const entry = (title, lines, extra = '', cls = '', tag = '') => `<div class="entry ${cls}"><b>${esc(title)}${tag}</b>${lines.filter(x => x && x.trim()).map(x => `<span>${esc(x)}</span>`).join('')}${extra}</div>`;
 /** An order's attached copy and, when `editable`, the button that opens its status. */
 const orderExtra = (d, editable) => {
-  const buttons = (editable ? `<button class="text-btn entry-edit" data-edit-order="${esc(d.uuid)}">${icon('edit', 'sm')}Update status</button>` : '')
-    // The memo recommending the order: the Super Admin's alone (user, 2026-12-08).
-    + (s.claims.role === 'SUPER_ADMIN' && M.memoKind(d.documentName) ? `<button class="text-btn entry-edit" data-memo="${esc(d.uuid)}">${icon('description', 'sm')}Memo</button>` : '');
+  const buttons = editable ? `<button class="text-btn entry-edit" data-edit-order="${esc(d.uuid)}">${icon('edit', 'sm')}Update status</button>` : '';
   return (d.fileUrl ? fileLink(d.fileUrl, 'Attached copy') : '') + (buttons ? `<div class="entry-actions">${buttons}</div>` : '');
 };
 /** An order's status as a badge: green once Approved, amber while it waits. */
@@ -5160,7 +5162,7 @@ function documentsBody(c, chip) {
     return ordersCard(`Variation orders (${vos.length})`, 'receipt_long', vos.map(d => entry(L.variationTitle(d.documentName), L.variationLines(d), orderExtra(d, editable), '', orderBadge(d))).join(''), 'No variation orders recorded.', add(vo));
   }
   if (chip === 'Letters to Contractor') return lettersCard(L.mergedLetters(of('contractor_letters'), documents), editable);
-  if (chip === 'Developer Requests') return requestsCard(of('developer_requests'), now, editable, c.payments);
+  if (chip === 'Developer Requests') return requestsCard(of('developer_requests'), now, editable, c.payments, documents);
   if (chip === 'Related Files') return relatedCard(L.relatedFiles(documents), editable);
   const suspensions = L.byEffectivity(documents.filter(L.isSuspension)); // the cloud gives them in no order
   const chains = suspensions.map(ws => [ws, L.continuances(ws, documents)]);
@@ -5191,8 +5193,20 @@ function lettersCard(letters, editable = false) {
   }).join('')), '', add);
 }
 
+/**
+ * A request's Edit button and, for the Super Admin, Memo (user, 2026-12-09: the memo answers the request): on the
+ * order it asks for, or on the billing saved from a billing request.
+ */
+function requestActions(r, editable, billed, documents) {
+  const edit = editable ? `<button class="text-btn entry-edit" data-edit-request="${esc(r.uuid)}">${icon('edit', 'sm')}${r.datePackaged ? 'Edit' : 'Edit or mark packaged'}</button>` : '';
+  const order = s.claims.role === 'SUPER_ADMIN' && !billed && M.orderOfRequest(r, documents);
+  const memo = s.claims.role !== 'SUPER_ADMIN' ? '' : order ? `<button class="text-btn entry-edit" data-memo="${esc(order.uuid)}" data-memo-request="${esc(r.uuid)}">${icon('description', 'sm')}Memo</button>`
+    : billed ? `<button class="text-btn entry-edit" data-bill-memo="${esc(billed.uuid)}">${icon('description', 'sm')}Memo</button>` : '';
+  return edit && memo ? `<div class="entry-actions">${edit}${memo}</div>` : edit || memo;
+}
+
 /** DeveloperRequestsCard: requests not yet packaged stand out, with the days since NHA received them; `editable` adds Add request and Edit. */
-function requestsCard(requests, now, editable = false, payments = []) {
+function requestsCard(requests, now, editable = false, payments = [], documents = []) {
   const add = editable ? `<button class="text-btn" id="request-add">${icon('add_circle', 'sm')}Add request</button>` : '';
   // Newest received first, like ProjectDao's ORDER BY dateReceived DESC.
   const newest = [...requests].sort((a, b) => (b.dateReceived || '').localeCompare(a.dateReceived || ''));
@@ -5204,8 +5218,7 @@ function requestsCard(requests, now, editable = false, payments = []) {
       `Requested: ${L.displayDate(r.dateRequested)}  ·  Received: ${L.displayDate(r.dateReceived)}`,
       r.datePackaged ? `Packaged: ${L.displayDate(r.datePackaged)}` : `Not yet packaged${waiting == null ? '' : ` · ${waiting} days since received`}`,
       title === (r.requestType || '-') && r.details?.trim() && `Details: ${r.details}`, // an order number is in the title instead
-    ], (r.requestFileUrl ? fileLink(r.requestFileUrl, 'Request letter') : '')
-      + (editable ? `<button class="text-btn entry-edit" data-edit-request="${esc(r.uuid)}">${icon('edit', 'sm')}${r.datePackaged ? 'Edit' : 'Edit or mark packaged'}</button>` : ''),
+    ], (r.requestFileUrl ? fileLink(r.requestFileUrl, 'Request letter') : '') + requestActions(r, editable, billed, documents),
     r.datePackaged ? '' : 'waiting');
   }).join('') : emptyLine('No requests from the developer.'), '', add);
 }

@@ -35,6 +35,18 @@ export function suspensionChain(cost, days) {
 /** MC 2020-053's tables for a contract time extension or a variation order: by the contract cost alone. */
 export const costChain = cost => (cost > 50_000_000 ? ['district', 'regional', 'gm'] : ['principal', 'district', 'regional']);
 
+/**
+ * The order `r` (a developer request) asks for, among `docs`: the one of the same name ("Variation Order No. 2"), or,
+ * when the request names no number, the last of its type; null for a billing request or when none is filed.
+ */
+export function orderOfRequest(r, docs) {
+  const key = name => L.orderLabel(name).replace(/\bPartial /gi, '').replace(/\s+(-\s.*|\(.*\))$/, '').trim().toLowerCase();
+  const title = L.requestTitle(r).toLowerCase(), orders = L.byOrderNumber(docs.filter(d => memoKind(d.documentName)));
+  if (r.requestType === L.BILLING_REQUEST) return null;
+  return /\bno\. /.test(title) ? orders.find(d => key(d.documentName) === title) || null
+    : orders.filter(d => key(d.documentName).replace(/ no\. .*$/, '').replace(/^\d+\w\w /, '') === title).at(-1) || null;
+}
+
 /** "Work Suspension Order No. 2" as the memos write it: "WSO No. 2", "CWSO 2.1", "PWRO No. 1". */
 export function shortLabel(name) {
   const long = L.orderLabel(name);

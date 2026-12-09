@@ -108,9 +108,12 @@ is read only.
   the phone, only the Super Admin and Engineer Admins set or undo Approved and delete an order; a Field Engineer
   updates one that is not yet approved. A changed status gets the app's "Updated document status" audit entry; a
   remarks-only edit and a delete get none, as on the phone. A suspension's form also has **Add continuance of work
-  suspension**. The phone has no scan on an order, so none is attached here.
-- **Memo** on a work suspension, continuance or resumption order (Documents → Suspension / Resumption; website only,
-  Super Admin only) makes the memorandum recommending it for approval as an editable Word file (`memo.js`), on the
+  suspension**. The same form attaches the order's copy (the approved, signed one once approved), also to an order
+  already approved; the phone shows it as the order's file.
+- **Memo** sits on the contractor's request under Developer Requests (website only, Super Admin only): a WSO, CWSO,
+  WRO, CTE or VO request opens the memo for the order it asks for (`M.orderOfRequest`: its number, else the latest of
+  that type) with that request's letter, and a billing request once a billing was saved from it. A request whose order
+  is not recorded yet has no Memo button. The memo on a work suspension, continuance or resumption order makes the memorandum recommending it for approval as an editable Word file (`memo.js`), on the
   district's letterhead (`shared/memo-template.docx`, the district's own WRO memo with its body taken out: `{{BODY}}`
   is where the memo goes, `{{RUNNING}}` the later pages' header). The contractual data and every order before it come
   from the records, in date order, then the variation orders, time extensions and revised cost, duration and
@@ -120,7 +123,7 @@ is read only.
   letter is the latest request of that type), with the affected housing units for a housing project, for the engineer
   to check; the names, positions and offices typed are kept in the user's own `users/{uid}/memo/signatories`, not
   in the code.
-- **Memo** on a time extension or a variation order (Documents → Time Extensions / Variation Orders) makes the
+- The memo on a time extension or a variation order makes the
   MC 2021-028 memo for it (Annex E-2 / F-2; E-1 / F-1 above PhP 50M, with THRU): the same contractual data, then a
   Revision of Contract table of every approved CTE (days, revised duration and completion) or VO (amount, revised
   cost, items), the current one marked "(This CTE)" / "(This V.O.)". A CTE for a suspension names the suspension
