@@ -1,8 +1,8 @@
 {
-  "versionCode": 353,
-  "versionName": "2.8.73",
-  "releaseNotes": "v2.8.73: The printed checklist has about two lines between its title and the project's name, and Checklist 3 reads SUCCEEDING PROGRESS PAYMENT.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.73/NHA_Monitor_v2.8.73_Build353.apk",
-  "apkSha256": "6520a8d567749918cd6e36d986273f3b42f20873da74dd6872648f66b5387672",
+  "versionCode": 354,
+  "versionName": "2.8.74",
+  "releaseNotes": "v2.8.74: Your profile picture and About me. Tap your picture at the top right to see your name, role, position and About me; add a picture and About me in Update profile. The same picture shows on the website.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.74/NHA_Monitor_v2.8.74_Build354.apk",
+  "apkSha256": "75c1dad78cfc11d00a66cb2119d5d2c50b3922c4eac28fc9c69a261df6f0ed96",
   "isMandatory": false
 }
