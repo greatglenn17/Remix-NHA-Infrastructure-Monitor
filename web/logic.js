@@ -423,6 +423,32 @@ export function billedLabel(billed, cost) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /** The day the project's newest weekly report was added (getLatestWeeklyReportTimes), yyyy-MM-dd in local time; null with none. */
+/** The home page's Coming up: unfinished projects by completion date, most overdue first. `left` is days to go (below 0: overdue). */
+export function upcomingCompletions(projects, today, max = 5) {
+  const now = isoDay(today);
+  return projects.filter(p => !isCompleted(p) && isoDay(effectiveCompletion(p)) != null)
+    .map(p => ({ p, day: effectiveCompletion(p), left: Math.round((isoDay(effectiveCompletion(p)) - now) / 86400000) }))
+    .sort((a, b) => a.left - b.left).slice(0, max);
+}
+
+/** The home page's Latest activity: field updates, billings and issues across projects, newest first. Maps are projectUuid to records. */
+export function recentActivity(projects, weekly, payments, issues, max = 8) {
+  const out = [];
+  for (const { projectUuid: id, name } of projects) {
+    for (const r of weekly.get(id) || []) {
+      const t = Number(r.createdAtTimestamp) || 0;
+      if (t) out.push({ kind: 'update', id, name, day: new Date(t).toLocaleDateString('en-CA'), at: t, text: `Field update${r.submittedByStaff ? ` by ${r.submittedByStaff}` : ''}` });
+    }
+    for (const x of payments.get(id) || []) {
+      if (isoDay(x.date) != null) out.push({ kind: 'billing', id, name, day: x.date.trim(), at: 0, text: x.name || 'Billing', amount: Number(x.grossAmount) || 0 });
+    }
+    for (const x of issues.get(id) || []) {
+      if (isoDay(x.date) != null) out.push({ kind: 'issue', id, name, day: x.date.trim(), at: Number(x.timestamp) || 0, text: x.description || 'Issue', critical: Number(x.isCritical) === 1, resolved: /resolved/i.test(x.status || '') });
+    }
+  }
+  return out.sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at).slice(0, max);
+}
+
 export function latestReportDay(weekly) {
   const at = Math.max(0, ...weekly.map(r => Number(r.createdAtTimestamp) || 0));
   return at ? new Date(at).toLocaleDateString('en-CA') : null;

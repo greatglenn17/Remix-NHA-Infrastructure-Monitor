@@ -2299,3 +2299,19 @@ test('declaration records: the month\'s latest, its dates, the audit', () => {
   assert.deepEqual(L.declarationAudit({ month: '2026-11', days: [], notice: '' }, null),
     { actionType: 'Unworkable Days', details: "Contractor's declared unworkable days for November 2026: none", oldValue: '', newValue: 'none' });
 });
+
+test('home page: coming up and latest activity', () => {
+  const a = { projectUuid: 'a', name: 'A', completionDateOriginal: '2026-12-01', completionDateRevised: '-', actualAccomplishment: 60 };
+  const b = { projectUuid: 'b', name: 'B', completionDateOriginal: '2027-01-08', completionDateRevised: '', actualAccomplishment: 30 };
+  const done = { projectUuid: 'c', name: 'C', completionDateOriginal: '2026-12-20', actualAccomplishment: 100 };
+  assert.deepEqual(L.upcomingCompletions([b, done, a], '2026-12-09').map(x => [x.p.name, x.left]), [['A', -8], ['B', 30]]);
+  const at = Date.UTC(2026, 11, 2, 4);
+  const acts = L.recentActivity([a, b],
+    new Map([['a', [{ createdAtTimestamp: at, submittedByStaff: 'Engr. X' }]]]),
+    new Map([['b', [{ date: '2026-12-05', name: '1st billing', grossAmount: '1000' }, { date: '' }]]]),
+    new Map([['a', [{ date: '2026-11-20', description: 'Rebar late', isCritical: 1, status: 'Pending' }]]]));
+  assert.deepEqual(acts.map(x => [x.kind, x.name, x.day, x.text]), [
+    ['billing', 'B', '2026-12-05', '1st billing'], ['update', 'A', '2026-12-02', 'Field update by Engr. X'], ['issue', 'A', '2026-11-20', 'Rebar late']]);
+  assert.equal(acts[2].critical, true);
+  assert.equal(acts[0].amount, 1000);
+});

@@ -92,7 +92,44 @@ small { font-size: 12px; }
 .icon.sm { font-size: 16px; font-variation-settings: 'opsz' 20; }
 
 /* Top app bar (TopAppBarHeader) */
-.appbar { position: sticky; top: 0; z-index: 2; background: var(--bar-bg); color: var(--bar-text); border-bottom: 1px solid var(--border); }
+.appbar { position: sticky; top: 0; z-index: 2; color: var(--bar-text); border-bottom: 0;
+  /* NHA blue in both themes, with the logo's blue, yellow and green as a thin stripe under it. */
+  --bar-text: #FFFFFF; --bar-text-2: rgb(255 255 255 / 0.78); --bar-chip: rgb(255 255 255 / 0.14); --bar-link: #FFFFFF;
+  background: radial-gradient(120% 220% at 0% 0%, rgb(2 67 236 / 0.55), transparent 55%), linear-gradient(90deg, #0A1A44, #10307F 55%, #1442B8);
+  box-shadow: 0 2px 12px rgb(2 12 40 / 0.25); }
+.appbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 3px;
+  background: linear-gradient(90deg, #0243EC 0 40%, #FFE600 40% 70%, #00881C 70%); }
+.brand img { filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.35)); }
+.avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font: 600 13px var(--sans); color: #0A1A44;
+  background: linear-gradient(135deg, #FFE600, #FFC400); box-shadow: 0 0 0 2px rgb(255 255 255 / 0.25); }
+.avatar.big { width: 48px; height: 48px; font-size: 20px; }
+img.avatar { object-fit: cover; background: var(--surface-variant); }
+/* The account menu (app.js drawWho): picture, name and role in the bar; the rest drops down under it. */
+.acct { position: relative; }
+.acct > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 4px 10px 4px 4px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgb(255 255 255 / 0.22); color: var(--bar-text); }
+.acct > summary::-webkit-details-marker { display: none; }
+.acct > summary:hover, .acct[open] > summary { background: var(--bar-chip); }
+.acct-who { display: grid; line-height: 1.25; min-width: 0; }
+.acct-who b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.acct-who small { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--bar-text-2); white-space: nowrap; }
+.acct-who .icon { font-size: 14px; }
+.acct[open] > summary > .icon:last-child { transform: rotate(180deg); }
+.acct-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 5; width: 300px; max-width: calc(100vw - 24px); padding: 8px; display: grid; gap: 2px;
+  background: var(--surface-solid); color: var(--text); border: 1px solid var(--outline); border-radius: 14px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.35); }
+.acct-head { display: flex; gap: 12px; align-items: center; padding: 8px 8px 12px; border-bottom: 1px solid var(--border); }
+.acct-head > div { display: grid; gap: 2px; min-width: 0; }
+.acct-head b { font-size: 15px; } .acct-head .acct-role { color: var(--link); font-weight: 600; } .acct-head small { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.acct-about { padding: 10px 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.acct-about h3 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); margin-bottom: 4px; }
+.acct-about p { font-size: 13px; line-height: 1.45; white-space: pre-line; }
+.acct-item { font: 500 14px var(--sans); display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); cursor: pointer; text-align: left; }
+.acct-item:hover { background: var(--surface-variant); }
+.acct-item .icon { color: var(--text-2); }
+.pic-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.pic-pick { cursor: pointer; }
+.pic-pick:focus-within { outline: 2px solid var(--accent); }
 .appbar-in { max-width: 1320px; margin: 0 auto; padding: 10px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 /* The app's logo beside the title, as in TopAppBarHeader. */
 .brand { text-decoration: none; color: var(--bar-text); display: flex; align-items: center; gap: 10px; margin-right: auto; min-width: 0; }
@@ -101,10 +138,8 @@ small { font-size: 12px; }
 .brand b { font-size: 16px; font-weight: 600; letter-spacing: -0.1px; }
 .brand-text > span { font-size: 12px; font-weight: 600; letter-spacing: 0.6px; color: var(--bar-text-2); }
 #who { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--bar-text-2); }
-#who .badge.view { background: var(--bar-chip); color: var(--bar-text-2); }
-#who .text-btn, #theme { color: var(--bar-link); }
-#theme { flex: none; }
-#who .text-btn:hover, #theme:hover { background: var(--bar-chip); }
+#who .text-btn { color: var(--bar-link); border: 1px solid rgb(255 255 255 / 0.22); border-radius: 999px; padding: 6px 12px; }
+#who .text-btn:hover { background: var(--bar-chip); }
 #who:empty { display: none; }
 
 main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
@@ -211,11 +246,22 @@ body.signed-out main { max-width: none; padding: 0; }
 .saved { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 4; width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 8px 14px; border-radius: 8px; font-size: 13px; color: var(--ok); background: var(--surface-solid); border: 1px solid var(--outline); pointer-events: none; }
 
 /* Dashboard: District Portfolio Command Banner */
-.portfolio { padding: 20px 24px; display: grid; grid-template-columns: auto 1fr; gap: 16px 32px; align-items: center; }
-.portfolio h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; text-transform: uppercase; }
+/* A welcome, not a form: the site photo behind a wash of the card colour, strongest under the text. */
+.portfolio { padding: 24px 28px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 32px; align-items: center;
+  background: linear-gradient(100deg, var(--surface-solid) 30%, color-mix(in srgb, var(--surface-solid) 82%, transparent) 60%, color-mix(in srgb, var(--hero-start) 40%, transparent)),
+    url(signin-bg.webp) right 30% / cover no-repeat var(--surface-solid); }
+.portfolio h1 { font-size: 34px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; text-transform: uppercase; }
 .portfolio .pf-total p { color: var(--text-2); font-size: 14px; }
-/* The total is a headline figure, not a footnote. */
-.pf-stats { margin-top: 6px; }
+.pf-total { display: grid; gap: 6px; }
+.portfolio .pf-hello { font-size: 15px; color: var(--link); font-weight: 600; }
+.pf-date { display: flex; align-items: center; gap: 6px; }
+/* The banner's figures: counts only (never a total cost, never an average across projects). */
+.pf-stats { display: grid; grid-template-columns: repeat(4, minmax(96px, auto)); gap: 10px; }
+.stat { display: grid; gap: 2px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border); background: color-mix(in srgb, var(--surface-solid) 78%, transparent); backdrop-filter: blur(6px); }
+.stat b { font: 600 28px/1.1 var(--mono); letter-spacing: -0.02em; }
+.stat span { font-size: 12px; color: var(--text-2); max-width: 12ch; line-height: 1.3; }
+.stat.ok b { color: var(--ok); } .stat.behind b { color: var(--behind); }
+.portfolio .pills { grid-column: 1 / -1; justify-content: flex-start; }
 /* PortfolioCounts: the banner's filters. Red only for overdue and behind; the rest stay quiet with a coloured icon. */
 .pills { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
 .pill { font: 400 14px var(--sans); white-space: nowrap; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 14px; border-radius: 999px;
@@ -258,14 +304,43 @@ body.signed-out main { max-width: none; padding: 0; }
 .btn.danger { background: var(--behind); color: var(--bg); }
 
 /* Project cards */
-.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 12px; }
-.tile { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; color: inherit; text-decoration: none; height: 100%; min-width: 0;
+/* The projects, with the side panel (Coming up, Latest activity) at the right; under them on a narrow screen. */
+.home { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; }
+.grid > .empty { grid-column: 1 / -1; }
+.rail { display: grid; gap: 16px; position: sticky; top: 88px; }
+.rail:empty { display: none; }
+.rail-box { padding: 16px 18px; display: grid; gap: 12px; }
+.rail-box h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.rail-box h2 .icon { text-transform: none; letter-spacing: 0; color: var(--link); } /* an uppercased name is not a ligature */
+.rail ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rail li a { display: flex; gap: 12px; align-items: center; padding: 8px; margin: 0 -8px; border-radius: 8px; color: inherit; text-decoration: none; }
+.rail li a:hover { background: var(--surface-variant); }
+.due-day { flex: none; width: 52px; display: grid; justify-items: center; padding: 6px 0; border-radius: 8px; background: var(--primary-container); color: var(--on-primary-container); line-height: 1.15; }
+.due-day b { font-size: 14px; } .due-day small { font-size: 11px; opacity: 0.8; }
+.due-name, .feed-body { min-width: 0; display: grid; gap: 2px; font-size: 14px; }
+.due-name > span, .feed-text { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
+.due-name small, .feed-body small { font-size: 12px; }
+.feed-body small { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-ic { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; align-self: flex-start; }
+.feed-ic.t-primary { color: var(--accent); background: var(--primary-container); }
+.feed-ic.t-billed { color: var(--billed); background: color-mix(in srgb, var(--billed) 16%, transparent); }
+.feed-ic.t-watch { color: var(--watch); background: var(--watch-c); }
+.feed-text .badge { font-size: 11px; padding: 1px 7px; vertical-align: 1px; }
+.tile { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; color: inherit; text-decoration: none; height: 100%; min-width: 0; overflow: hidden;
   transition: transform 150ms ease-out, border-color 150ms ease-out; }
 .tile:hover { transform: translateY(-2px); border-color: var(--primary-line); }
 @media (prefers-reduced-motion: reduce) { .tile:hover { transform: none; } }
 .tile-top { display: flex; gap: 12px; align-items: flex-start; }
 .photo { width: 48px; height: 48px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-variant); color: var(--text-2); display: grid; place-items: center; flex: none; overflow: hidden; }
 .photo img { width: 100%; height: 100%; object-fit: cover; }
+/* The card's latest field photo across its top; a tinted band with the project's kind until one is uploaded. */
+.photo.cover { width: auto; height: 148px; margin: -14px -16px 2px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
+  background: linear-gradient(135deg, var(--hero-start), color-mix(in srgb, var(--hero-start) 35%, var(--surface-variant))); color: rgb(255 255 255 / 0.7); }
+.photo.cover > .icon { font-size: 44px; }
+.photo.cover img { transition: transform 400ms ease-out; }
+.tile:hover .photo.cover img { transform: scale(1.04); }
+@media (prefers-reduced-motion: reduce) { .tile:hover .photo.cover img { transform: none; } }
 .tile-name { min-width: 0; flex: 1; display: grid; gap: 2px; }
 .tile h2 { font-size: 16px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tile .loc { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -444,6 +519,10 @@ thead .num { font-family: inherit; }
   .portfolio { grid-template-columns: 1fr; }
   .pills { justify-content: flex-start; }
 }
+@media (max-width: 1180px) {
+  .home { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); align-items: start; }
+}
 @media (max-width: 900px) {
   .signin { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .hero { padding: 32px 24px; min-height: 200px; border-right: 0; }
@@ -453,6 +532,9 @@ thead .num { font-family: inherit; }
   .appbar-in, main { padding-left: 16px; padding-right: 16px; }
   .portfolio { padding: 16px; }
   .portfolio h1 { font-size: 26px; }
+  .pf-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat { padding: 10px 12px; } .stat b { font-size: 22px; } .stat span { max-width: none; }
+  .photo.cover { height: 120px; }
   /* The filter pills are one row that scrolls sideways, not rows of them stacked over the projects. */
   .portfolio .pills { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 4px 16px; }
   .portfolio .pills::-webkit-scrollbar { display: none; }
@@ -465,18 +547,21 @@ thead .num { font-family: inherit; }
   .project-head.slim { padding: 12px 16px 14px; }
   .project-head.slim .ph-top { align-items: flex-start; gap: 6px; margin-bottom: 10px; }
   .ghost-rows { display: none; }
-  #who .email { display: none; }
   .search { max-width: none; }
   /* Filters on a phone: a label never wraps (the banner row scrolls sideways; see the 600px block). */
   .pills { justify-content: flex-start; gap: 6px; }
   /* The bar scrolls off so a phone's height goes to the projects; its links keep their names for screen readers. */
-  .appbar { position: static; }
+  .appbar { position: relative; } /* not sticky, but still holds its stripe */
+  .acct-who, .acct > summary > .icon:last-child { display: none; }
+  .acct > summary { padding: 3px; }
+  #who .text-btn { border: 0; padding: 6px; }
+  .appbar-in { column-gap: 8px; }
   #who { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-  #who .lbl, #theme .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  #who .text-btn, #theme { min-width: 44px; justify-content: center; }
+  #who .text-btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #who .text-btn { min-width: 44px; justify-content: center; }
   /* Badges drop under the name so long names keep both lines. */
   .tile-top { flex-wrap: wrap; }
-  .tile-badges { order: 3; flex-basis: calc(100% - 60px); max-width: none; display: flex; flex-wrap: wrap; gap: 4px; margin-left: 60px; }
+  .tile-badges { order: 3; flex-basis: 100%; max-width: none; display: flex; flex-wrap: wrap; gap: 4px; }
 }
 /* SummarySection under 480dp: the date moves under the billing name so the amounts fit. The card's own width decides
    (it sits full width, beside Contract cost, or in one of two columns); 494px is its inside at the old 560px screen. */
@@ -516,7 +601,6 @@ thead .num { font-family: inherit; }
   .brand, #who > * { flex: none; } /* the email gives way (below), never the title */
   .brand b { white-space: nowrap; }
   #who { min-width: 0; }
-  #who .email { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #who .who-users, main .tabs { display: none; }
   .shell { display: flex; align-items: flex-start; }
   .shell main { flex: 1; min-width: 0; }
@@ -529,7 +613,7 @@ thead .num { font-family: inherit; }
   #side a[aria-current="page"] .icon { color: var(--link); }
   #side a:focus-visible { outline-offset: -2px; } /* inside the item: the sidebar scrolls in a short window, which clips anything outside */
   #side a[href="#/users"] { margin-top: auto; } /* at the foot, so it does not move when a project opens */
-  #side .tab-long, .side-name, .side-sub { display: none; }
+  #side .tab-long, .side-name, .side-sub, .side-projects { display: none; }
   /* The audit log has its own link in the sidebar: no chip for it, and no Documents chips over it. */
   main .chips [data-chip="Audit log"], main .chips.on-audit { display: none; }
   main .chips.on-audit + * { margin-top: 12px; }
@@ -548,6 +632,20 @@ thead .num { font-family: inherit; }
   #side .side-sub a[aria-current] { color: var(--link); font-weight: 600; }
   .side-sub .chip-n { flex: none; margin-left: auto; padding: 0 6px; position: relative; } /* the count at the right edge; relative holds its hidden words */
   #side .tab-short { display: none; }
+  .side-projects { display: grid; gap: 2px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .side-projects .side-name { text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; font-weight: 600; }
+  #side .side-projects a { min-width: 0; min-height: 40px; font-weight: 500; align-items: center; }
+  #side .side-projects a { align-items: flex-start; padding: 8px; }
+  .sp-body { flex: 1; min-width: 0; display: grid; gap: 4px; }
+  .sp-bar { display: block; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+  .sp-bar i { display: block; height: 100%; background: var(--accent); }
+  .sp-bar.t-ok i { background: var(--ok); } .sp-bar.t-watch i { background: var(--watch); } .sp-bar.t-behind i { background: var(--behind); }
+  .side-projects .dot { margin-top: 5px !important; }
+  #side .side-projects .sp-name { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+  #side .side-projects small { flex: none; font: 500 11px var(--mono); color: var(--text-2); }
+  .side-projects .dot { flex: none; width: 8px; height: 8px; margin: 0 6px; border-radius: 50%; background: var(--neutral); }
+  .side-projects .dot.t-primary { background: var(--accent); } .side-projects .dot.t-ok { background: var(--ok); }
+  .side-projects .dot.t-watch { background: var(--watch); } .side-projects .dot.t-behind { background: var(--behind); }
   .side-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding: 0 8px; margin-bottom: 6px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; text-wrap: balance; }
 }
 /* SectionChips */

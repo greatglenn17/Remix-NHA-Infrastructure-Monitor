@@ -197,7 +197,12 @@ function drawSide() {
     const to = x => (actual ? (x === 'Monthly' ? '/monthly' : '') : `/${L.chipSlug(x)}`);
     return list.length ? `<div class="side-sub" role="group" aria-label="${label.replace(/<[^>]+>/g, '')}">${list.map(x => `<a href="#/p/${esc(m[1])}/${key}${to(x)}"${x === view ? ' aria-current="true"' : ''}>${esc(x)}${counts[x] ? ` <span class="chip-n" title="${counts[x]} ${word(x)}">${counts[x]}<span class="sr-only"> ${word(x)}</span></span>` : ''}</a>`).join('')}</div>` : '';
   };
-  const html =`${link('#/', 'apartment', '<span class="tab-long">All projects</span><span class="tab-short">Projects</span>', 'home')}
+  // On the home page (full sidebar only): every project by name, with its Work done and the bar's colour, to jump straight in.
+  const jump = at === 'home' && s.projects?.length ? `<div class="side-projects" role="group" aria-label="Go to a project"><p class="side-name">Projects</p>
+    ${[...s.projects].sort((a, b) => String(a.name).localeCompare(b.name)).map(p => `<a href="#/p/${esc(p.projectUuid)}"><i class="dot t-${workTone(p)}" aria-hidden="true"></i>
+      <span class="sp-body"><span class="sp-name">${esc(p.name)}</span>
+      <span class="sp-bar t-${workTone(p)}"><i style="width:${clamp((Number(p.actualAccomplishment) || 0) / 100) * 100}%"></i></span><small>${esc(pct(p.actualAccomplishment))} done</small></span></a>`).join('')}</div>` : '';
+  const html =`${link('#/', 'apartment', '<span class="tab-long">All projects</span><span class="tab-short">Projects</span>', 'home')}${jump}
     ${m && !open?.error && open?.project !== null ? `<div class="side-group" role="group" aria-label="${esc(name || 'Project')}"><p class="side-name" aria-hidden="true">${esc(name)}</p>
       ${SECTIONS.map(([key, label, ic]) => link(`#/p/${esc(m[1])}${key === 'summary' ? '' : `/${key}`}`, ic, label, key) + sub(key, label)).join('')}
       ${audits ? link(`#/p/${esc(m[1])}/documents/audit-log`, 'history', 'Audit log', 'audit') : ''}</div>` : ''}
@@ -287,21 +292,11 @@ onAuthStateChanged(auth, async user => {
   // Fresh token: the role claim may have changed since this browser last signed in.
   s.claims = (await user.getIdTokenResult(true)).claims;
   // Name and position for the weekly form's "Prepared by" when the project has none saved (signatoriesFor).
-  getDoc(doc(db, 'users', user.uid)).then(d => { s.profile = { name: d.get('displayName') || '', title: d.get('position') || '', office: d.get('office') || '' }; }).catch(() => {});
-  who.innerHTML = `
-    <span class="email">${esc(user.email)}</span>
-    <span class="badge view">${icon(L.isWriter(s.claims) ? 'edit' : 'visibility', 'sm')}${esc(ROLE_LABELS[s.claims.role] || 'No role yet')} · ${L.isWriter(s.claims) ? 'can edit' : 'read only'}</span>
-    ${s.claims.role === 'SUPER_ADMIN' ? `<a class="text-btn who-users" href="#/users">${icon('manage_accounts', 'sm')}<span class="lbl">Users</span></a>` : ''}
-    <button id="profile" class="text-btn">${icon('person', 'sm')}<span class="lbl">Profile</span></button>
-    <button id="out" class="text-btn">${icon('logout', 'sm')}<span class="lbl">Sign out</span></button>`;
-  document.getElementById('out').onclick = async () => {
-    await signOut(auth);
-    // A shared office computer: the next person must not see this account's kept records and plans.
-    // shortcut: with this site open in another tab the records stay until the last tab signs out; fine for one tab a desk.
-    await Promise.allSettled([terminate(db).then(() => clearIndexedDbPersistence(db)), globalThis.caches?.delete(PLAN_CACHE)]);
-    location.reload();
-  };
-  document.getElementById('profile').onclick = editProfile;
+  getDoc(doc(db, 'users', user.uid)).then(d => {
+    s.profile = { name: d.get('displayName') || '', title: d.get('position') || '', office: d.get('office') || '', about: d.get('aboutMe') || '', photo: d.get('photoDataUrl') || '' };
+    drawWho(); redrawDashboard(); // the greeting's name
+  }).catch(() => {});
+  drawWho();
   s.unsub.push(onSnapshot(scoped('projects'), snap => {
     s.projectsError = null;
     s.projects = snap.docs.map(d => ({ ...d.data(), projectUuid: d.id }))
@@ -487,6 +482,60 @@ async function signUp(f) {
 
 /* ---------- Profile (EditProfileDialog) ---------- */
 
+/** The profile picture, else the first letter of the name or email, in a circle. */
+const avatar = (cls = '') => (s.profile.photo
+  ? `<img class="avatar ${cls}" src="${esc(s.profile.photo)}" alt="">`
+  : `<span class="avatar ${cls}" aria-hidden="true">${esc((s.profile.name || s.user.email || '?').charAt(0).toUpperCase())}</span>`);
+
+/**
+ * The header's account menu: picture, name and role; opened, the email, position, About me, then Edit profile, the theme
+ * and Sign out. The theme button (theme.js) moves in here, keeping its handler.
+ */
+function drawWho() {
+  if (!s.user) return;
+  const role = `${ROLE_LABELS[s.claims.role] || 'No role yet'} · ${L.isWriter(s.claims) ? 'can edit' : 'read only'}`;
+  const name = s.profile.name || s.user.email, wasOpen = who.querySelector('details')?.open;
+  const theme = document.getElementById('theme');
+  who.innerHTML = `
+    ${s.claims.role === 'SUPER_ADMIN' ? `<a class="text-btn who-users" href="#/users">${icon('manage_accounts', 'sm')}<span class="lbl">Users</span></a>` : ''}
+    <details class="acct"${wasOpen ? ' open' : ''}>
+      <summary aria-label="Account: ${esc(name)}">${avatar()}<span class="acct-who"><b>${esc(name)}</b><small>${icon(L.isWriter(s.claims) ? 'edit' : 'visibility', 'sm')}${esc(role)}</small></span>${icon('expand_more', 'sm')}</summary>
+      <div class="acct-menu">
+        <div class="acct-head">${avatar('big')}<div><b>${esc(name)}</b><small>${esc(s.user.email)}</small><small class="acct-role">${esc(role)}</small>
+          ${s.profile.title ? `<small>${esc(s.profile.title)}${s.profile.office ? `, ${esc(s.profile.office)}` : ''}</small>` : ''}</div></div>
+        <div class="acct-about"><h3>About me</h3><p>${s.profile.about ? esc(s.profile.about) : '<span class="muted">Nothing yet. Add a few words in Edit profile.</span>'}</p></div>
+        <button id="profile" class="acct-item" type="button">${icon('person', 'sm')}Edit profile</button>
+        <span class="acct-theme"></span>
+        <button id="out" class="acct-item" type="button">${icon('logout', 'sm')}Sign out</button>
+      </div>
+    </details>`;
+  if (theme) { theme.className = 'acct-item'; who.querySelector('.acct-theme').replaceWith(theme); }
+  document.getElementById('out').onclick = async () => {
+    await signOut(auth);
+    // A shared office computer: the next person must not see this account's kept records and plans.
+    // shortcut: with this site open in another tab the records stay until the last tab signs out; fine for one tab a desk.
+    await Promise.allSettled([terminate(db).then(() => clearIndexedDbPersistence(db)), globalThis.caches?.delete(PLAN_CACHE)]);
+    location.reload();
+  };
+  document.getElementById('profile').onclick = () => { who.querySelector('details').open = false; editProfile(); };
+}
+// The account menu closes on a click outside it or Esc.
+document.addEventListener('click', e => { const m = who.querySelector('details[open]'); if (m && !m.contains(e.target)) m.open = false; });
+document.addEventListener('keydown', e => {
+  const m = who.querySelector('details[open]');
+  if (e.key === 'Escape' && m) { m.open = false; m.querySelector('summary').focus(); }
+});
+
+/** A picked image as a small square JPEG data URL (center crop), small enough to keep in the profile document. */
+async function squareJpeg(file, size = 192) {
+  const img = await createImageBitmap(file);
+  const side = Math.min(img.width, img.height), c = document.createElement('canvas');
+  c.width = c.height = size;
+  c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+  img.close();
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
 /** "Update Profile & Position": the name, position and office every phone and printed form shows for this account. */
 async function editProfile() {
   const d = document.createElement('dialog');
@@ -498,15 +547,34 @@ async function editProfile() {
   const v = name => esc(stored?.get(name) || '');
   d.innerHTML = `<form novalidate>
     <h2>Update profile &amp; position</h2>
-    <p class="muted">Update your official title, position, and office location below.</p>
+    <p class="muted">Your name, picture, position and office, and a few words about you.</p>
     <label class="field">Full name<input name="fullName" autocomplete="name" value="${v('displayName')}" required></label>
     <label class="field">Position / title<input name="position" autocomplete="organization-title" placeholder="e.g. Supervising Project Engineer" value="${v('position')}" required></label>
     <label class="field">Office / department / region<input name="office" autocomplete="organization" placeholder="e.g. NHA Regional Office III" value="${v('office')}" required></label>
+    <div class="field">Profile picture<div class="pic-row"><span class="pic-preview"></span>
+      <label class="text-btn pic-pick">${icon('photo_camera', 'sm')}Choose a picture<input type="file" name="pic" accept="image/*" class="sr-only"></label>
+      <button type="button" class="text-btn" data-pic-remove>Remove</button></div></div>
+    <label class="field">About me<textarea name="about" rows="3" maxlength="500" placeholder="e.g. Project engineer for the Bulacan housing projects since 2019.">${v('aboutMe')}</textarea></label>
     <div class="form-foot"><p class="error" role="alert">${esc(loadError)}</p>
     <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn"${loadError ? ' disabled' : ''}>Save changes</button></div></div>
   </form>`;
   const form = d.querySelector('form'), err = d.querySelector('.error'), save = d.querySelector('.btn');
-  const values = () => ({ name: form.fullName.value.trim(), position: form.position.value.trim(), office: form.office.value.trim() });
+  let photo = stored?.get('photoDataUrl') || '';
+  const preview = d.querySelector('.pic-preview'), remove = d.querySelector('[data-pic-remove]');
+  const showPic = () => {
+    preview.innerHTML = photo ? `<img class="avatar big" src="${esc(photo)}" alt="Your profile picture">` : `<span class="avatar big" aria-hidden="true">${esc((form.fullName.value || s.user.email || '?').charAt(0).toUpperCase())}</span>`;
+    remove.hidden = !photo;
+  };
+  form.pic.onchange = async () => {
+    const file = form.pic.files[0];
+    if (!file) return;
+    try { photo = await squareJpeg(file); err.textContent = ''; } catch { err.textContent = 'That file could not be read as a picture. Choose a JPG or PNG.'; }
+    form.pic.value = '';
+    showPic();
+  };
+  remove.onclick = () => { photo = ''; showPic(); };
+  showPic();
+  const values = () => ({ name: form.fullName.value.trim(), position: form.position.value.trim(), office: form.office.value.trim(), about: form.about.value.trim(), photo });
   const initial = JSON.stringify(values());
   const close = async () => (JSON.stringify(values()) === initial || await ask('Discard your changes to your profile?', DISCARD)) && done();
   d.querySelector('[data-cancel]').onclick = close;
@@ -522,8 +590,9 @@ async function editProfile() {
     save.disabled = true; err.textContent = '';
     try {
       // syncUserProfile's fields; role, approval and "See all projects" stay as they are.
-      await updateDoc(doc(db, 'users', s.user.uid), { displayName: f.name, position: f.position, office: f.office, updatedAt: Date.now() });
-      s.profile = { name: f.name, title: f.position, office: f.office };
+      await updateDoc(doc(db, 'users', s.user.uid), { displayName: f.name, position: f.position, office: f.office, aboutMe: f.about, photoDataUrl: f.photo, updatedAt: Date.now() });
+      s.profile = { name: f.name, title: f.position, office: f.office, about: f.about, photo: f.photo };
+      drawWho(); redrawDashboard();
       done(); savedNote('Profile saved.');
     } catch (x) {
       err.textContent = L.errorText(x, 'This account cannot change its profile.', 'Could not save. Try again.');
@@ -647,9 +716,10 @@ function progressLine(label, value, note, noteTone, fraction, tone, big = false)
 
 // Bar: green when finished; blue on plan or slipping under 10%; amber from 10% behind; red from 15% behind or
 // once past the completion date (PortfolioRow.varianceColor's thresholds, plus the web's overdue rule).
+const workTone = (p, level = L.varianceLevel(L.slippage(p))) => (L.isCompleted(p) ? 'ok' : L.daysOverdue(p, today()) > 0 ? 'behind' : level === 'ok' || level === 'neutral' ? 'primary' : level);
 function workDone(p, big, plan = '') {
   const now = today(), level = L.varianceLevel(L.slippage(p));
-  const tone = L.isCompleted(p) ? 'ok' : L.daysOverdue(p, now) > 0 ? 'behind' : level === 'ok' || level === 'neutral' ? 'primary' : level;
+  const tone = workTone(p, level);
   // The header names what the gap is measured against (today's bar chart plan, else the stored target).
   const basis = plan && !L.isCompleted(p) && L.daysOverdue(p, now) === 0 ? ` · ${plan}` : '';
   const note = (tone === 'watch' || tone === 'behind' ? icon('warning', 'sm') : '') + esc(L.scheduleText(p, now) + basis);
@@ -700,7 +770,10 @@ function renderDashboard() {
       <button class="text-btn" id="csv" disabled>${icon('download', 'sm')}Download list</button>
       <button class="text-btn help-btn" id="help">${icon('info')}What these mean</button>
     </div>
-    <ul class="grid" id="grid"></ul>`;
+    <div class="home">
+      <ul class="grid" id="grid"></ul>
+      <aside class="rail" id="rail" aria-label="Across your projects"></aside>
+    </div>`;
   document.getElementById('q').oninput = e => { s.q = e.target.value; redrawDashboard(); };
   document.getElementById('sort').onchange = e => { s.sort = e.target.value; redrawDashboard(); };
   // The projects shown now, after filter, search and sort, with the figures on their cards.
@@ -1015,10 +1088,19 @@ function redrawDashboard() {
   const banner = document.getElementById('portfolio');
   const focused = document.activeElement?.closest?.('#portfolio [data-kind]')?.dataset.kind;
   const onHead = document.activeElement?.matches?.('#portfolio h1');
+  const weekAgo = new Date(Date.parse(today()) - 7 * 86400000).toLocaleDateString('en-CA');
+  const fresh = inScope.filter(it => it.lastUpdate && it.lastUpdate >= weekAgo).length;
+  const flagged = inScope.filter(it => it.flags.length).length;
+  const stat = (n, label, tone = '') => `<div class="stat ${tone}"><b>${n}</b><span>${esc(label)}</span></div>`;
   const html = `
     <div class="pf-total">
+      <p class="pf-hello">${esc(greeting())}</p>
       <h1>${inScope.length} ${inScope.length === 1 ? 'project' : 'projects'}</h1>
-      <p class="pf-stats">${inScope.length - done} on-going · ${done} completed</p>
+      <p class="pf-date">${icon('event', 'sm')}${esc(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</p>
+    </div>
+    <div class="pf-stats">
+      ${stat(inScope.length - done, 'On-going')}${stat(done, 'Completed', done ? 'ok' : '')}
+      ${stat(flagged, flagged === 1 ? 'Needs attention' : 'Need attention', flagged ? 'behind' : 'ok')}${stat(fresh, 'Field updates this week')}
     </div>
     ${counts.length ? `<div class="pills" role="group" aria-label="Show only projects that are">
       ${counts.map(c => `<button class="pill ${c.tone}" data-kind="${c.kind}" aria-pressed="${s.filter === c.kind}">${icon(c.icon, 'sm')}<b>${c.n}</b> ${esc(c.label)}</button>`).join('')}
@@ -1033,6 +1115,8 @@ function redrawDashboard() {
   }
   keepInView(banner.querySelector('.pills'));
   land();
+  drawRail(inScope);
+  drawSide(); // the project list under All projects
 
   const scopeEl = document.getElementById('scope');
   const onScope = document.activeElement?.closest?.('#scope [data-mine]')?.dataset.mine;
@@ -1075,6 +1159,42 @@ function redrawDashboard() {
   }
 }
 
+/** "Good afternoon, Juan": the hour's greeting, with the name from the profile once it has loaded. */
+function greeting() {
+  const h = new Date().getHours();
+  return `Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${s.profile.name ? `, ${s.profile.name}` : ''}`;
+}
+
+/** The home page's side panel: completion dates coming up, and the latest field updates, billings and issues. */
+function drawRail(items) {
+  const rail = document.getElementById('rail');
+  if (!rail) return;
+  const now = today(), go = (id, to = '') => `#/p/${esc(id)}${to}`;
+  const due = L.upcomingCompletions(items.map(it => it.p), now);
+  const acts = L.recentActivity(items.map(it => it.p), s.weekly, s.payments, s.issues);
+  const left = n => (n < 0 ? `${-n} ${n === -1 ? 'day' : 'days'} overdue` : n === 0 ? 'Due today' : `${n} ${n === 1 ? 'day' : 'days'} left`);
+  const KIND = { update: ['update', 'primary', '/progress/weekly'], billing: ['payments', 'billed', '/payments'], issue: ['notification_important', 'watch', '/progress/issues'] };
+  const html = `
+    <section class="card rail-box">
+      <h2>${icon('event')}Coming up</h2>
+      ${due.length ? `<ol class="due">${due.map(d => `<li><a href="${go(d.p.projectUuid)}">
+        <span class="due-day"><b>${esc(L.displayDate(d.day).replace(/, \d{4}$/, ''))}</b><small>${esc(d.day.slice(0, 4))}</small></span>
+        <span class="due-name"><span>${esc(d.p.name)}</span><small class="${d.left < 0 ? 'n-behind' : d.left <= 30 ? 'n-watch' : 'n-muted'}">${left(d.left)}</small></span></a></li>`).join('')}</ol>`
+        : '<p class="muted">No completion dates ahead.</p>'}
+    </section>
+    <section class="card rail-box">
+      <h2>${icon('history')}Latest activity</h2>
+      ${acts.length ? `<ol class="feed">${acts.map(a => {
+        const [ic, tone, to] = KIND[a.kind];
+        const tag = a.kind === 'issue' ? (a.resolved ? ' <span class="badge lv-ok">Resolved</span>' : a.critical ? ' <span class="badge lv-behind">Critical</span>' : '') : '';
+        return `<li><a href="${go(a.id, to)}"><span class="feed-ic t-${tone}">${icon(ic, 'sm')}</span>
+          <span class="feed-body"><span class="feed-text">${esc(a.text)}${a.amount ? ` · ${esc(L.formatPhp(a.amount))}` : ''}${tag}</span>
+          <small>${esc(a.name)} · ${esc(L.displayDate(a.day))}</small></span></a></li>`;
+      }).join('')}</ol>` : '<p class="muted">Field updates, billings and issues show here once they are saved.</p>'}
+    </section>`;
+  if (rail.drawn !== html) rail.innerHTML = rail.drawn = html;
+}
+
 function showTermHelp(terms = TERM_HELP) {
   const d = document.createElement('dialog');
   d.className = 'help';
@@ -1101,8 +1221,8 @@ function tile(it) {
   const flags = it.flags.filter(f => !['behind', 'waiting', 'overdue'].includes(f.kind));
   const completion = L.displayDate(L.effectiveCompletion(p));
   return `<li><a class="card tile" href="#/p/${esc(p.projectUuid)}">
+    <div class="photo cover" data-ref="${esc(p.latestUpdatePhotoUrl || '')}">${icon(/housing/i.test(p.projectType || '') ? 'home_work' : 'construction')}</div>
     <div class="tile-top">
-      <div class="photo" data-ref="${esc(p.latestUpdatePhotoUrl || '')}">${icon('photo_camera')}</div>
       <div class="tile-name">
         <h2>${esc(p.name)}</h2>
         <span class="loc" title="${esc(p.location || '')}">${esc(p.location || '-')}</span>
