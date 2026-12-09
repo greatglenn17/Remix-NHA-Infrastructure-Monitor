@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import './shared/export.js';
 import { unzip } from './chart-excel.js';
-import { suspensionMemo, suspensionChain, costChain, shortLabel, inWords, pesoWords, memoKind, orderMemo, memoDocx, letterDocx, billingMemo, nth } from './memo.js';
+import { suspensionMemo, suspensionChain, costChain, shortLabel, inWords, pesoWords, memoKind, orderMemo, memoDocx, letterDocx, billingMemo, nth, notarizedOf } from './memo.js';
 
 const project = {
   name: 'Construction of 3-Storey Office Building with Commercial Units for Bulacan District Office',
@@ -217,4 +217,12 @@ test('billing memo, bid contract up to 50M: FOR the Regional Manager, with the s
   assert.match(plain(adv.body), /in accordance with Annex E of the 2016 Revised IRR of R\.A\. 9184\.$/m);
   assert.equal(billingMemo({ project: at, docs: [], payment: payments[1], payments, cbia: false }).number, 1); // the advance is not a progress billing
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 112].map(nth), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '112th']);
+});
+
+test('the notarized date from the MOA or contract under Related Files', () => {
+  const files = [{ documentName: 'Memorandum of Agreement', remarks: 'Ref: MOA-1 | Date: 2026-03-27 | notarized' }, { documentName: 'Contract Agreement', remarks: 'Notarized 2025-01-24' },
+    { documentName: 'Notice to Proceed', remarks: 'Date: 2025-01-31' }];
+  assert.equal(notarizedOf(files, true), '2026-03-27');
+  assert.equal(notarizedOf(files, false), '2025-01-24');
+  assert.equal(notarizedOf([{ documentName: 'Memorandum of Agreement', remarks: 'no date yet' }], true), '');
 });

@@ -333,6 +333,14 @@ const nthWord = n => (ORDINALS[n] ? `${ORDINALS[n]} (${nth(n)})` : nth(n));
 const count = n => (Number.isInteger(n) ? `${inWords(n).toLowerCase()} (${n})` : String(n));
 const pesoFig = n => `Php${peso(n).replace(/^Php\s*/, '')}`;
 /** The procurement laws a bid contract's advance payment cites. */
+/**
+ * The notarized date of the MOA (`cbia`) or the contract, from the latest such file under Documents → Related Files:
+ * the first yyyy-MM-dd in its reference or remarks; '' without one.
+ */
+export function notarizedOf(docs, cbia) {
+  const name = cbia ? /memorandum of agreement|\bMOA\b/i : /contract agreement/i;
+  return docs.filter(d => name.test(d.documentName || '')).map(d => /\d{4}-\d{2}-\d{2}/.exec(d.remarks || '')?.[0]).filter(Boolean).sort().at(-1) || '';
+}
 export const BILLING_LAWS = { 'R.A. 9184': 'Annex E of the 2016 Revised IRR of R.A. 9184', 'R.A. 12009': 'Section 71.2 of the IRR of R.A. 12009' };
 /** MC 2021-027's cost-of-land tranches: 50% at signing, 40% on the surety bond, 10% once the title is with NHA. */
 const LAND_TRANCHES = [50, 40, 10];

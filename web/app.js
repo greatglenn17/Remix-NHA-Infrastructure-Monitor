@@ -3891,7 +3891,10 @@ async function billingMemoForm(c, payment, payments) {
   const saved = doc(db, 'users', s.user.uid, 'memo', 'signatories'), savedProject = doc(db, 'users', s.user.uid, 'memo', `contractor-${c.project.projectUuid}`);
   const [names, kept] = await Promise.all([saved, savedProject].map(x => getDoc(x).then(d => d.data() || {}).catch(() => ({}))));
   const advance = L.isAdvance(payment);
-  const start = { cbia: kept.billingCbia ?? (/housing/i.test(c.project.projectType || '') && !advance), notarized: kept.notarized || '', law: kept.billingLaw || 'R.A. 9184' };
+  const cbia = kept.billingCbia ?? (/housing/i.test(c.project.projectType || '') && !advance);
+  // The date on the MOA or contract filed under Related Files, else the one typed last time.
+  const notarized = on => M.notarizedOf(c.documents, on) || kept.notarized || '';
+  const start = { cbia, notarized: notarized(cbia), law: kept.billingLaw || 'R.A. 9184' };
   const draft = f => M.billingMemo({ project: c.project, docs: c.documents, payment, payments, ...f });
   let m = draft(start);
   const roles = m.roles.map((r, i) => {
@@ -3927,7 +3930,9 @@ async function billingMemoForm(c, payment, payments) {
     if (form.body.value === m.body) form.body.value = next.body;
     m = next;
   };
-  form.cbia.onchange = form.notarized.onchange = redraft;
+  // Another format takes its own document's date, unless the date was typed over.
+  form.cbia.onchange = () => { if (form.notarized.value === notarized(!form.cbia.value)) form.notarized.value = notarized(Boolean(form.cbia.value)); redraft(); };
+  form.notarized.onchange = redraft;
   if (form.law) form.law.onchange = redraft;
   redraft();
   d.querySelector('[data-cancel]').onclick = done;
