@@ -1,8 +1,8 @@
 {
-  "versionCode": 349,
-  "versionName": "2.8.69",
-  "releaseNotes": "v2.8.69: The Monthly Inspection Report now marks NO WORK only on the days the contractor declared unworkable, not from the weather log. Its workable days are the month's contract days less the declared days, and the man-days skip only the declared days.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.69/NHA_Monitor_v2.8.69_Build349.apk",
-  "apkSha256": "b2618141b0b9a328781147b17ef79274ac46a20622b800b194f2b07436e7860d",
+  "versionCode": 350,
+  "versionName": "2.8.70",
+  "releaseNotes": "v2.8.70: Memos on the phone (Super Admin): the Memo on a developer request or a billing makes the same Word memo as the website, with Draft with AI and the letter to the contractor. Each developer request has its requirements Checklist for packaging. An order's Update status can attach its approved copy.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.70/NHA_Monitor_v2.8.70_Build350.apk",
+  "apkSha256": "4592b3d8b472c7d3bc2b1db075ffdca7c4aac397f1bb4d54701e307fea232db7",
   "isMandatory": false
 }
