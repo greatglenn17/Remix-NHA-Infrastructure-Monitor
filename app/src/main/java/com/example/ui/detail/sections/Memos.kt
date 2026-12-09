@@ -1,6 +1,7 @@
 package com.example.ui.detail.sections
 
 import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -105,8 +106,10 @@ private fun Loading(text: String) = Row(verticalAlignment = Alignment.CenterVert
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RequestChecklistDialog(request: DeveloperRequest, onDismiss: () -> Unit) {
+fun RequestChecklistDialog(project: Project, documents: List<PendingDocument>, request: DeveloperRequest, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var printing by remember { mutableStateOf(false) }
     val kept = remember(request.uuid) { userDoc("checklists", request.uuid) }
     var lists by remember { mutableStateOf<JSONArray?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -151,7 +154,7 @@ fun RequestChecklistDialog(request: DeveloperRequest, onDismiss: () -> Unit) {
                             }
                         } else Text(list?.getString("title").orEmpty(), fontWeight = FontWeight.SemiBold)
                         Text(
-                            "${items.count { it.getString(0) in ticks }} of ${items.size} ticked. A guide for packaging the request; it is not printed in the memo.",
+                            "${items.count { it.getString(0) in ticks }} of ${items.size} ticked. A guide for packaging the request; it is not listed in the memo. Print gives the circular's checklist form.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp)
                         )
                         var group = ""
@@ -176,7 +179,26 @@ fun RequestChecklistDialog(request: DeveloperRequest, onDismiss: () -> Unit) {
                 onDismiss()
             }, modifier = Modifier.testTag("save_checklist_button")) { Text("Save ticks") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDismiss) { Text("Close") }
+                // GLENN: the checklist prints on its circular's form, the ticks marked; Prepared by is the memos' preparer.
+                TextButton(enabled = lists != null && !printing, onClick = {
+                    kept.keep(mapOf("list" to listId, "ticks" to ticks.toList()))
+                    printing = true
+                    scope.launch {
+                        runCatching {
+                            val preparer = ((userDoc("memo", "signatories").read()["prepared"] as? Map<*, *>)?.get("name") as? String)?.ifBlank { null }
+                                ?: FirebaseAuth.getInstance().currentUser?.displayName.orEmpty()
+                            val html = jsonText(MemoEngine.call(context, "checklistPage", MemoEngine.web(request), MemoEngine.web(project), MemoEngine.web(documents),
+                                listId, JSONArray(ticks.toList()), preparer))
+                            BlueBookPrint.print(context, "Checklist - ${request.requestType}", html)
+                        }.onFailure { Toast.makeText(context, "The checklist could not be printed. Try again.", Toast.LENGTH_LONG).show() }
+                        printing = false
+                    }
+                }, modifier = Modifier.testTag("print_checklist_button")) { Text("Print") }
+            }
+        }
     )
 }
 
