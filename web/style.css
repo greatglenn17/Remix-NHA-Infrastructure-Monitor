@@ -102,8 +102,34 @@ small { font-size: 12px; }
 .brand img { filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.35)); }
 .avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font: 600 13px var(--sans); color: #0A1A44;
   background: linear-gradient(135deg, #FFE600, #FFC400); box-shadow: 0 0 0 2px rgb(255 255 255 / 0.25); }
-#who .text-btn, #theme { border: 1px solid rgb(255 255 255 / 0.22); border-radius: 999px; padding: 6px 12px; }
-#who .badge.view { border-radius: 999px; padding: 3px 10px; }
+.avatar.big { width: 48px; height: 48px; font-size: 20px; }
+img.avatar { object-fit: cover; background: var(--surface-variant); }
+/* The account menu (app.js drawWho): picture, name and role in the bar; the rest drops down under it. */
+.acct { position: relative; }
+.acct > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 4px 10px 4px 4px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgb(255 255 255 / 0.22); color: var(--bar-text); }
+.acct > summary::-webkit-details-marker { display: none; }
+.acct > summary:hover, .acct[open] > summary { background: var(--bar-chip); }
+.acct-who { display: grid; line-height: 1.25; min-width: 0; }
+.acct-who b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.acct-who small { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--bar-text-2); white-space: nowrap; }
+.acct-who .icon { font-size: 14px; }
+.acct[open] > summary > .icon:last-child { transform: rotate(180deg); }
+.acct-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 5; width: 300px; max-width: calc(100vw - 24px); padding: 8px; display: grid; gap: 2px;
+  background: var(--surface-solid); color: var(--text); border: 1px solid var(--outline); border-radius: 14px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.35); }
+.acct-head { display: flex; gap: 12px; align-items: center; padding: 8px 8px 12px; border-bottom: 1px solid var(--border); }
+.acct-head > div { display: grid; gap: 2px; min-width: 0; }
+.acct-head b { font-size: 15px; } .acct-head .acct-role { color: var(--link); font-weight: 600; } .acct-head small { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.acct-about { padding: 10px 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.acct-about h3 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); margin-bottom: 4px; }
+.acct-about p { font-size: 13px; line-height: 1.45; white-space: pre-line; }
+.acct-item { font: 500 14px var(--sans); display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); cursor: pointer; text-align: left; }
+.acct-item:hover { background: var(--surface-variant); }
+.acct-item .icon { color: var(--text-2); }
+.pic-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.pic-pick { cursor: pointer; }
+.pic-pick:focus-within { outline: 2px solid var(--accent); }
 .appbar-in { max-width: 1320px; margin: 0 auto; padding: 10px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 /* The app's logo beside the title, as in TopAppBarHeader. */
 .brand { text-decoration: none; color: var(--bar-text); display: flex; align-items: center; gap: 10px; margin-right: auto; min-width: 0; }
@@ -112,10 +138,8 @@ small { font-size: 12px; }
 .brand b { font-size: 16px; font-weight: 600; letter-spacing: -0.1px; }
 .brand-text > span { font-size: 12px; font-weight: 600; letter-spacing: 0.6px; color: var(--bar-text-2); }
 #who { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--bar-text-2); }
-#who .badge.view { background: var(--bar-chip); color: var(--bar-text-2); }
-#who .text-btn, #theme { color: var(--bar-link); }
-#theme { flex: none; }
-#who .text-btn:hover, #theme:hover { background: var(--bar-chip); }
+#who .text-btn { color: var(--bar-link); border: 1px solid rgb(255 255 255 / 0.22); border-radius: 999px; padding: 6px 12px; }
+#who .text-btn:hover { background: var(--bar-chip); }
 #who:empty { display: none; }
 
 main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
@@ -523,19 +547,18 @@ thead .num { font-family: inherit; }
   .project-head.slim { padding: 12px 16px 14px; }
   .project-head.slim .ph-top { align-items: flex-start; gap: 6px; margin-bottom: 10px; }
   .ghost-rows { display: none; }
-  #who .email { display: none; }
   .search { max-width: none; }
   /* Filters on a phone: a label never wraps (the banner row scrolls sideways; see the 600px block). */
   .pills { justify-content: flex-start; gap: 6px; }
   /* The bar scrolls off so a phone's height goes to the projects; its links keep their names for screen readers. */
   .appbar { position: relative; } /* not sticky, but still holds its stripe */
-  #who .avatar { display: none; }
-  #who .text-btn, #theme { border: 0; padding: 6px; }
-  #who .badge.view { padding: 2px 8px; }
+  .acct-who, .acct > summary > .icon:last-child { display: none; }
+  .acct > summary { padding: 3px; }
+  #who .text-btn { border: 0; padding: 6px; }
   .appbar-in { column-gap: 8px; }
   #who { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-  #who .lbl, #theme .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  #who .text-btn, #theme { min-width: 44px; justify-content: center; }
+  #who .text-btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #who .text-btn { min-width: 44px; justify-content: center; }
   /* Badges drop under the name so long names keep both lines. */
   .tile-top { flex-wrap: wrap; }
   .tile-badges { order: 3; flex-basis: 100%; max-width: none; display: flex; flex-wrap: wrap; gap: 4px; }
@@ -578,7 +601,6 @@ thead .num { font-family: inherit; }
   .brand, #who > * { flex: none; } /* the email gives way (below), never the title */
   .brand b { white-space: nowrap; }
   #who { min-width: 0; }
-  #who .email { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #who .who-users, main .tabs { display: none; }
   .shell { display: flex; align-items: flex-start; }
   .shell main { flex: 1; min-width: 0; }
