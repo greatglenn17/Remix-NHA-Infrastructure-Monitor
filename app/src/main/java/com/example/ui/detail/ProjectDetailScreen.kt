@@ -184,6 +184,7 @@ fun ProjectDetailScreen(
                 lastSyncedAt = lastSyncedAt,
                 onRetrySync = { viewModel.retrySync() },
                 onEditProfileClick = { showEditProfileDialog = true },
+                profile = viewModel.profileExtras.collectAsState().value,
                 onSignOut = { viewModel.signOutUser() },
                 unreadNotificationCount = unreadCount,
                 onOpenNotifications = { showNotificationsDialog = true },
@@ -608,9 +609,10 @@ fun ProjectDetailScreen(
     if (showEditProfileDialog) {
         com.example.ui.dialogs.EditProfileDialog(
             currentUser = account,
+            extras = viewModel.profileExtras.collectAsState().value,
             onDismiss = { showEditProfileDialog = false },
-            onSave = { name, position, office ->
-                viewModel.updateUserProfile(name, position, office)
+            onSave = { name, position, office, extras ->
+                viewModel.updateUserProfile(name, position, office, extras)
                 showEditProfileDialog = false
             }
         )

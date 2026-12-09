@@ -97,6 +97,11 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
     private val _currentUserAccount = MutableStateFlow(DefaultUserAccount)
     val currentUserAccount: StateFlow<UserAccount> = _currentUserAccount.asStateFlow()
 
+    /** The profile picture (a JPEG data URL, as the website saves it) and About me, from users/{uid}. */
+    data class ProfileExtras(val photoDataUrl: String = "", val aboutMe: String = "")
+    private val _profileExtras = MutableStateFlow(ProfileExtras())
+    val profileExtras: StateFlow<ProfileExtras> = _profileExtras.asStateFlow()
+
     /** The server's view of the signed-in account; nulls when offline. */
     private data class ServerClaims(val role: UserRole?, val seesAll: Boolean?, val approved: Boolean?) {
         /** The role to work as: an account waiting for approval can only view, as the rules allow. */
@@ -126,6 +131,7 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         val doc = runCatching {
             com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("users").document(user.uid).get().await()
         }.getOrNull() ?: return null
+        _profileExtras.value = ProfileExtras(doc.getString("photoDataUrl").orEmpty(), doc.getString("aboutMe").orEmpty())
         return Triple(doc.getString("displayName")?.ifBlank { null }, doc.getString("position")?.ifBlank { null }, doc.getString("office")?.ifBlank { null })
     }
 
@@ -657,13 +663,19 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    fun updateUserProfile(name: String, position: String, office: String) {
+    fun updateUserProfile(name: String, position: String, office: String, extras: ProfileExtras = _profileExtras.value) {
         val updated = authManager.updateUserProfile(name, position, office)
         _currentUserAccount.value = updated
-        // So the account shows the same name and title on every phone.
+        val extrasChanged = extras != _profileExtras.value
+        _profileExtras.value = extras
+        // So the account shows the same name, title, picture and About me on every phone and on the website.
         authManager.currentFirebaseUser?.let { user ->
             viewModelScope.launch {
                 firestoreSyncManager.syncUserProfile(user.uid, user.email.orEmpty(), name.trim(), null, position.trim(), office.trim())
+                if (extrasChanged) runCatching {
+                    com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("users").document(user.uid)
+                        .update(mapOf("photoDataUrl" to extras.photoDataUrl, "aboutMe" to extras.aboutMe.trim())).await()
+                }.onFailure { android.util.Log.w("Profile", "Picture / About me not saved", it) }
             }
         }
         logAuditAction(
@@ -683,6 +695,7 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         firestoreSyncManager.stopRealtimeSync()
         authManager.signOut()
         _currentUserAccount.value = DefaultUserAccount
+        _profileExtras.value = ProfileExtras()
         _isLoggedIn.value = false
         _selectedProjectId.value = null
         logAuditAction(
