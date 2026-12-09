@@ -100,24 +100,37 @@ private fun Loading(text: String) = Row(verticalAlignment = Alignment.CenterVert
     Text(text, style = MaterialTheme.typography.bodyMedium)
 }
 
+/** The requirements checklist of developer request [request]: [ChecklistDialog]. */
+@Composable
+fun RequestChecklistDialog(project: Project, documents: List<PendingDocument>, payments: List<ProjectPayment>, request: DeveloperRequest, onDismiss: () -> Unit) =
+    ChecklistDialog(project, documents, payments, request, request.requestType, onDismiss)
+
 /**
- * The MC 2022-083 / MC 2021-027 requirements checklist for [request], a guide for packaging it (GLENN, 2026-12-09:
- * never listed in the memo). The ticks are the person's own, in users/{uid}/checklists/{request uuid}, as on the website.
+ * The requirements checklist for [subject], a [DeveloperRequest] or a [ProjectPayment] (a billing), as a guide for
+ * packaging it (GLENN, 2026-12-09: never listed in the memo): MC 2022-083 Annex G for an order, the office's CBIA,
+ * bid-out or infrastructure / community facility checklists for a billing (web/checklists.js checklistsFor). The
+ * ticks are the person's own, in users/{uid}/checklists/{uuid}, as on the website.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RequestChecklistDialog(project: Project, documents: List<PendingDocument>, request: DeveloperRequest, onDismiss: () -> Unit) {
+fun ChecklistDialog(project: Project, documents: List<PendingDocument>, payments: List<ProjectPayment>, subject: Any, title: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var printing by remember { mutableStateOf(false) }
-    val kept = remember(request.uuid) { userDoc("checklists", request.uuid) }
+    val uuid = (subject as? ProjectPayment)?.uuid ?: (subject as DeveloperRequest).uuid
+    val kept = remember(uuid) { userDoc("checklists", uuid) }
+    var record by remember { mutableStateOf<JSONObject?>(null) }
     var lists by remember { mutableStateOf<JSONArray?>(null) }
     var failed by remember { mutableStateOf(false) }
     var listId by remember { mutableStateOf("") }
     val ticks = remember { mutableStateListOf<String>() }
-    LaunchedEffect(request.uuid) {
+    LaunchedEffect(uuid) {
         runCatching {
-            val found = JSONObject(MemoEngine.call(context, "checklists", MemoEngine.web(request)))
+            val r = if (subject is ProjectPayment) JSONObject(MemoEngine.call(context, "billingAsRequest", MemoEngine.web(subject))) else MemoEngine.web(subject)
+            // A billing's checklists follow the format its billing memo was last set to (CBIA or contract), as on the website.
+            val cbia = userDoc("memo", "contractor-${project.projectUuid}").read()["billingCbia"] as? Boolean
+            val found = JSONObject(MemoEngine.call(context, "checklists", r, MemoEngine.web(project), cbia, MemoEngine.web(payments)))
+            record = r
             val saved = kept.read()
             val all = found.getJSONArray("lists")
             val ids = (0 until all.length()).map { all.getJSONObject(it).getString("id") }
@@ -131,7 +144,7 @@ fun RequestChecklistDialog(project: Project, documents: List<PendingDocument>, r
     var expanded by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Checklist: ${request.requestType}") },
+        title = { Text("Checklist: $title") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 when {
@@ -154,7 +167,7 @@ fun RequestChecklistDialog(project: Project, documents: List<PendingDocument>, r
                             }
                         } else Text(list?.getString("title").orEmpty(), fontWeight = FontWeight.SemiBold)
                         Text(
-                            "${items.count { it.getString(0) in ticks }} of ${items.size} ticked. A guide for packaging the request; it is not listed in the memo. Print gives the circular's checklist form.",
+                            "${items.count { it.getString(0) in ticks }} of ${items.size} ticked. A guide for packaging it; it is not listed in the memo. Print gives the checklist's own form.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp)
                         )
                         var group = ""
@@ -190,9 +203,9 @@ fun RequestChecklistDialog(project: Project, documents: List<PendingDocument>, r
                         runCatching {
                             val preparer = ((userDoc("memo", "signatories").read()["prepared"] as? Map<*, *>)?.get("name") as? String)?.ifBlank { null }
                                 ?: FirebaseAuth.getInstance().currentUser?.displayName.orEmpty()
-                            val html = jsonText(MemoEngine.call(context, "checklistPage", MemoEngine.web(request), MemoEngine.web(project), MemoEngine.web(documents),
+                            val html = jsonText(MemoEngine.call(context, "checklistPage", record, MemoEngine.web(project), MemoEngine.web(documents),
                                 listId, JSONArray(ticks.toList()), preparer))
-                            BlueBookPrint.print(context, "Checklist - ${request.requestType}", html)
+                            BlueBookPrint.print(context, "Checklist - $title", html)
                         }.onFailure { Toast.makeText(context, "The checklist could not be printed. Try again.", Toast.LENGTH_LONG).show() }
                         printing = false
                     }

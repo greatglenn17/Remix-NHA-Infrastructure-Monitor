@@ -53,7 +53,9 @@ fun MoneySection(
     billingRequests: List<DeveloperRequest> = emptyList(),
     onBilledRequest: (DeveloperRequest) -> Unit = {},
     // The memo recommending a billing for payment (the Super Admin only; null hides Memo): BillingMemoDialog.
-    billingMemo: (@Composable (ProjectPayment, () -> Unit) -> Unit)? = null
+    billingMemo: (@Composable (ProjectPayment, () -> Unit) -> Unit)? = null,
+    // A billing's requirements checklist: ChecklistDialog (null hides Checklist).
+    billingChecklist: (@Composable (ProjectPayment, () -> Unit) -> Unit)? = null
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var billingRequest by remember { mutableStateOf<DeveloperRequest?>(null) }
@@ -61,6 +63,7 @@ fun MoneySection(
     var paymentToAttachScan by remember { mutableStateOf<ProjectPayment?>(null) }
     var paymentToEdit by remember { mutableStateOf<ProjectPayment?>(null) }
     var memoFor by remember { mutableStateOf<ProjectPayment?>(null) }
+    var checklistFor by remember { mutableStateOf<ProjectPayment?>(null) }
     val canManagePayments = currentUserRole.hasPermission(Permission.MANAGE_PAYMENTS)
 
     // Uploads a scanned copy straight to an existing payment
@@ -106,7 +109,8 @@ fun MoneySection(
                         payment = advance, onViewScan = { viewingDvPayment = advance }, onAttachScan = { viewingDvPayment = advance },
                         onDelete = { onDeletePayment(advance) }, canEdit = canManagePayments, onEdit = { paymentToEdit = advance },
                         advanceLeft = left,
-                        onMemo = billingMemo?.let { { memoFor = advance } }
+                        onMemo = billingMemo?.let { { memoFor = advance } },
+                        onChecklist = billingChecklist?.let { { checklistFor = advance } }
                     )
                 }
             }
@@ -128,7 +132,8 @@ fun MoneySection(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 canEdit = canManagePayments,
                                 onEdit = { paymentToEdit = payment },
-                                onMemo = billingMemo?.let { { memoFor = payment } }
+                                onMemo = billingMemo?.let { { memoFor = payment } },
+                                onChecklist = billingChecklist?.let { { checklistFor = payment } }
                             )
                         }
                         if (row.size < perRow) Spacer(Modifier.weight(1f))
@@ -144,6 +149,7 @@ fun MoneySection(
         )
     }
     memoFor?.let { p -> billingMemo?.invoke(p) { memoFor = null } }
+    checklistFor?.let { p -> billingChecklist?.invoke(p) { checklistFor = null } }
 
     // A new billing's share and balance after it, with the contract cost of today and every billing before it.
     fun added(p: ProjectPayment): ProjectPayment {

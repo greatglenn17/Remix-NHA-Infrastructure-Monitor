@@ -1333,7 +1333,7 @@ function drawProject(page) {
   main.querySelectorAll('[data-edit-order]').forEach(b => { b.onclick = () => { const o = documents.find(x => x.uuid === b.dataset.editOrder); if (o) editOrder(c, o); }; });
   main.querySelectorAll('[data-edit-photos]').forEach(b => { b.onclick = () => { const r = c.weekly.find(x => x.uuid === b.dataset.editPhotos); if (r) editPhotos(c, r); }; });
   main.querySelectorAll('[data-edit-letter]').forEach(b => { b.onclick = () => { const l = c.of('contractor_letters').find(x => x.uuid === b.dataset.editLetter); if (l) editLetter(c, l); }; });
-  main.querySelectorAll('[data-checklist]').forEach(b => { b.onclick = () => { const r = c.of('developer_requests').find(x => x.uuid === b.dataset.checklist); if (r) checklistForm(r, c.page.id); }; });
+  main.querySelectorAll('[data-checklist]').forEach(b => { b.onclick = () => checklistForm(c, b.dataset.checklist); });
   main.querySelectorAll('[data-edit-request]').forEach(b => { b.onclick = () => { const r = c.of('developer_requests').find(x => x.uuid === b.dataset.editRequest); if (r) editRequest(c, r); }; });
   if (document.getElementById('audit-results')) bindAudit(c);
   loadFiles(main);
@@ -5116,7 +5116,7 @@ function paymentsBody({ project, payments, advances, cost, billed, of }) {
   // Only the recoupment: VAT and withholding tax are hidden here (user, 2026-11-28); the DV and the edit form still have them.
   const cuts = L.FACILITY_DEDUCTIONS.filter(([k]) => k === 'recoupmentAmount' && rows.some(p => Number(p[k])));
   const cell = (main, sub = '') => `${esc(main)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
-  const acts = p => `<td class="act">${p.fileUrl ? fileLink(p.fileUrl, 'Scanned DV') : ''}${editable ? `<button class="text-btn" data-edit-billing="${esc(p.uuid)}">${icon('edit', 'sm')}Edit</button>` : ''}${s.claims.role === 'SUPER_ADMIN' ? `<button class="text-btn" data-bill-memo="${esc(p.uuid)}">${icon('description', 'sm')}Memo</button>` : ''}</td>`;
+  const acts = p => `<td class="act">${p.fileUrl ? fileLink(p.fileUrl, 'Scanned DV') : ''}${editable ? `<button class="text-btn" data-edit-billing="${esc(p.uuid)}">${icon('edit', 'sm')}Edit</button>` : ''}<button class="text-btn" data-checklist="${esc(p.uuid)}">${icon('check_circle', 'sm')}Checklist</button>${s.claims.role === 'SUPER_ADMIN' ? `<button class="text-btn" data-bill-memo="${esc(p.uuid)}">${icon('description', 'sm')}Memo</button>` : ''}</td>`;
   const blanks = n => '<td></td>'.repeat(n);
   const advanceRows = advances.map(p => `<tr><td class="name">${cell(p.name || L.ADVANCE_PAYMENT, p.dvNo ? `DV ${p.dvNo}` : 'No DV number')}</td>
     <td>${cell(L.displayDate(p.date || '-'), '15% of the original contract')}</td>
@@ -5213,22 +5213,37 @@ function requestActions(r, editable, billed, documents) {
  * The MC 2022-083 / MC 2021-027 requirements checklist for developer request `r`, a guide for packaging it (GLENN,
  * 2026-12-09: never listed in the memo). The ticks are the user's own, kept in users/{uid}/checklists/{request uuid}.
  */
-async function checklistForm(r, projectId) {
-  const { lists, first } = K.checklistsFor(r), kept = doc(db, 'users', s.user.uid, 'checklists', r.uuid);
+/**
+ * A developer request, or a billing as one (K.billingAsRequest), by its uuid: with its title and the checklists that
+ * fit it (K.checklistsFor), a billing's family by the format its billing memo was last set to (CBIA or contract).
+ */
+async function checklistSubject(c, uuid) {
+  const billings = [...c.payments, ...c.advances], p = billings.find(x => x.uuid === uuid);
+  const r = p ? K.billingAsRequest(p) : c.of('developer_requests').find(x => x.uuid === uuid);
+  if (!r) return null;
+  const memo = r.requestType !== L.BILLING_REQUEST ? {}
+    : await getDoc(doc(db, 'users', s.user.uid, 'memo', `contractor-${c.project.projectUuid}`)).then(x => x.data() || {}).catch(() => ({}));
+  return { r, title: p ? p.name || p.billingType || 'Billing' : L.requestTitle(r), ...K.checklistsFor(r, { project: c.project, cbia: memo.billingCbia ?? null, payments: billings }) };
+}
+
+async function checklistForm(c, uuid) {
+  const found = await checklistSubject(c, uuid);
+  if (!found?.lists.length) return;
+  const { r, title, lists, first } = found, kept = doc(db, 'users', s.user.uid, 'checklists', r.uuid);
   const saved = await getDoc(kept).then(x => x.data() || {}).catch(() => ({}));
   const ticks = new Set(saved.ticks || []);
   let id = lists.some(x => x.id === saved.list) ? saved.list : first;
   const d = document.createElement('dialog');
   d.className = 'help edit-form checklist-form';
   const all = () => K.itemsOf(lists.find(x => x.id === id));
-  const count = () => `${all().filter(([k]) => ticks.has(k)).length} of ${all().length} ticked. A guide for packaging the request; it is not listed in the memo. Print gives the circular's checklist form.`;
+  const count = () => `${all().filter(([k]) => ticks.has(k)).length} of ${all().length} ticked. A guide for packaging it; it is not listed in the memo. Print gives the checklist's own form.`;
   const body = () => {
     let group = '';
     return all().map(([k, g, t]) => (g !== group ? `<h3>${esc(group = g)}</h3>` : '')
         + `<label class="check"><input type="checkbox" data-k="${esc(k)}"${ticks.has(k) ? ' checked' : ''}> ${esc(t)}</label>`).join('');
   };
   d.innerHTML = `<form novalidate>
-    <h2>Checklist: ${esc(L.requestTitle(r))}</h2>
+    <h2>Checklist: ${esc(title)}</h2>
     ${lists.length > 1 ? `<label class="field">Checklist<select name="list">${lists.map(x => `<option value="${x.id}"${x.id === id ? ' selected' : ''}>${esc(x.title)}</option>`).join('')}</select></label>` : `<p><strong>${esc(lists[0].title)}</strong></p>`}
     <p class="muted" data-count>${count()}</p>
     <div data-items>${body()}</div>
@@ -5243,7 +5258,7 @@ async function checklistForm(r, projectId) {
   const save = async () => { try { await setDoc(kept, { list: id, ticks: [...ticks] }); done(); return true; } catch { err.textContent = 'Could not save. Try again.'; return false; } };
   form.onsubmit = async e => { e.preventDefault(); if (await save()) savedNote(); };
   // Print keeps the ticks first: the print page draws the saved list (GLENN: the checklist prints on its circular's form).
-  d.querySelector('[data-print]').onclick = async () => { if (await save()) location.hash = `#/p/${projectId}/print/checklist-${r.uuid}`; };
+  d.querySelector('[data-print]').onclick = async () => { if (await save()) location.hash = `#/p/${c.page.id}/print/checklist-${r.uuid}`; };
   document.body.append(named(d));
   d.showModal();
 }
@@ -5465,16 +5480,17 @@ async function drawPrint(c) {
  * `#/p/<id>/print/checklist-<request>` (Print on the Checklist dialog).
  */
 async function drawChecklistPrint(c) {
-  const { page, project, of, documents, cost } = c, r = of('developer_requests').find(x => x.uuid === page.sub.slice('checklist-'.length));
+  const { page, project, documents, cost } = c, token = page.printToken = {};
   const back = `<a class="text-btn back" href="#/p/${esc(page.id)}">${icon('arrow_back', 'sm')}Summary</a>`;
-  const { lists, first } = r ? K.checklistsFor(r) : { lists: [] };
-  if (!lists.length) { drawOnce(main, `${back}<p class="muted" role="alert">This request was deleted or has no checklist.</p>`); return; }
-  const token = page.printToken = {};
+  const found = await checklistSubject(c, page.sub.slice('checklist-'.length));
+  if (page.printToken !== token || page !== s.page) return;
+  if (!found?.lists.length) { drawOnce(main, `${back}<p class="muted" role="alert">This request or billing was deleted or has no checklist.</p>`); return; }
+  const { r, title, lists, first } = found;
   const read = name => getDoc(doc(db, 'users', s.user.uid, ...name)).then(x => x.data() || {}).catch(() => ({}));
   const [saved, names] = await Promise.all([read(['checklists', r.uuid]), read(['memo', 'signatories'])]);
   if (page.printToken !== token || page !== s.page) return;
   const list = lists.find(x => x.id === saved.list) || lists.find(x => x.id === first), order = M.orderOfRequest(r, documents);
-  document.title = `Checklist - ${L.requestTitle(r)}`; // the file name "Save as PDF" offers
+  document.title = `Checklist - ${title}`; // the file name "Save as PDF" offers
   main.innerHTML = `<style>@page { margin: 12mm; }</style><div class="print-bar no-print">${back}<span class="print-actions"><button class="btn" id="do-print">${icon('print', 'sm')}Print</button></span></div>
     <p class="muted no-print print-note">A4. Choose "Save as PDF" in the print window to keep a copy.</p>
     <div class="bb-scroll"><div class="bb" id="sheet">${K.checklistHtml({ c: list, project, ticks: saved.ticks || [], ref: order ? M.shortLabel(order.documentName) : '', cost, preparer: names.prepared?.name || s.profile.name || '' })}</div></div>`;

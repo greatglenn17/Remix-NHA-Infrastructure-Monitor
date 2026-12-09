@@ -229,6 +229,9 @@ fun ProjectDetailScreen(
             val billingMemo: (@Composable (com.example.data.model.ProjectPayment, () -> Unit) -> Unit)? = if (!superAdmin) null else ({ payment, close ->
                 com.example.ui.detail.sections.BillingMemoDialog(currentProject, pendingDocuments, payment, allBillings, close)
             })
+            val billingChecklist: @Composable (com.example.data.model.ProjectPayment, () -> Unit) -> Unit = { payment, close ->
+                com.example.ui.detail.sections.ChecklistDialog(currentProject, pendingDocuments, allBillings, payment, payment.name.ifBlank { payment.billingType.ifBlank { "Billing" } }, close)
+            }
             val requestMemo: (@Composable (com.example.data.model.DeveloperRequest, () -> Unit) -> Unit)? = if (!superAdmin) null else ({ request, close ->
                 val billed = allBillings.firstOrNull { request.paymentUuid.isNotBlank() && it.uuid == request.paymentUuid }
                 if (request.requestType == ProjectAttention.BILLING_REQUEST && billed != null) {
@@ -514,7 +517,8 @@ fun ProjectDetailScreen(
                         onDeletePayment = { viewModel.deleteProjectPayment(it) },
                         billingRequests = com.example.data.model.pendingBillingRequests(developerRequests, projectPayments),
                         onBilledRequest = viewModel::saveDeveloperRequest,
-                        billingMemo = billingMemo
+                        billingMemo = billingMemo,
+                        billingChecklist = billingChecklist
                     )
                     ProjectSection.DOCUMENTS -> Column {
                         val chips = SectionChips.documents(canViewAuditLogs)
