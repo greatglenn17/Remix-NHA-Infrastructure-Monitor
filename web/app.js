@@ -220,9 +220,8 @@ fetch('update.json', { cache: 'no-cache' }).then(r => r.json()).then(u => { appR
 function appCard() {
   const url = appRelease?.apkDownloadUrl || '';
   if (!/^https:\/\/github\.com\/greatglenn17\//.test(url)) return ''; // only our own releases
-  return `<a class="side-app" href="${esc(url)}" rel="noopener" title="Download the NHA Monitor app for Android">${icon('phone_android')}
-    <span class="tab-short">App</span><span class="tab-long sa-text"><b>Get the Android app</b><small>Version ${esc(appRelease.versionName)}, for field updates on site</small></span>
-    <span class="tab-long sa-btn">${icon('download', 'sm')}Download</span></a>`;
+  return `<a class="side-app" href="${esc(url)}" rel="noopener" title="Download the NHA Monitor app for Android, version ${esc(appRelease.versionName)}">${icon('phone_android')}
+    <span class="tab-short">App</span><span class="tab-long sa-text">Android app <small>v${esc(appRelease.versionName)}</small></span><span class="tab-long sa-dl">${icon('download', 'sm')}</span></a>`;
 }
 
 /** Writes `html` into `el` unless it already holds exactly that (drawn here, untouched since), so an alert is read once. */
