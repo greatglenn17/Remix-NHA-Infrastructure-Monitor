@@ -207,6 +207,7 @@ function drawSide() {
       ${SECTIONS.map(([key, label, ic]) => link(`#/p/${esc(m[1])}${key === 'summary' ? '' : `/${key}`}`, ic, label, key) + sub(key, label)).join('')}
       ${audits ? link(`#/p/${esc(m[1])}/documents/audit-log`, 'history', 'Audit log', 'audit') : ''}</div>` : ''}
     ${appCard()}
+    <a class="side-about" href="#/" role="button">${icon('info')}<span>About</span></a>
     ${admin ? link('#/users', 'manage_accounts', 'Users', 'users') : ''}`;
   // A live redraw (the project's name arriving) keeps focus on the link that had it; a new page lands by itself (land).
   const had = !s.land && side.contains(document.activeElement) && document.activeElement.getAttribute('href');
@@ -217,6 +218,28 @@ function drawSide() {
 // The latest Android release, from the update.json the phones check (same site); the sidebar offers its APK.
 let appRelease = null;
 fetch('update.json', { cache: 'no-cache' }).then(r => r.json()).then(u => { appRelease = u; drawSide(); }).catch(() => {});
+// About opens a dialog, not a page: its link only looks like the others.
+side.addEventListener('click', e => { if (e.target.closest('.side-about')) { e.preventDefault(); showAbout(); } });
+
+/** The app's "About NHA Monitor", for the website: what it is (and is not), who made it, the current app version. */
+function showAbout() {
+  const d = document.createElement('dialog');
+  d.className = 'help about';
+  d.innerHTML = `<h2>About NHA Monitor</h2>
+    <h3>About this site</h3>
+    <p>This is not an official application of the National Housing Authority (NHA). It was made by Engr. Glenn C. Aprovechado for the
+      Bulacan District Office to help monitor its projects. Other NHA district offices are welcome to try it.</p>
+    <p>For official records and reports, follow NHA's own systems and documents.</p>
+    <h3>Made by</h3>
+    <p><b>ENGR. GLENN C. APROVECHADO</b><br><span class="muted">Principal Engineer C · Bulacan District Office</span></p>
+    <h3>Website and app</h3>
+    <p>Made for NHA Bulacan District Office · Region III. The website and the Android app share the same records.${appRelease?.versionName ? ` Latest app: version ${esc(appRelease.versionName)}.` : ''}</p>
+    <form method="dialog"><button class="text-btn">Close</button></form>`;
+  d.addEventListener('close', () => d.remove());
+  document.body.append(named(d));
+  d.showModal();
+}
+
 function appCard() {
   const url = appRelease?.apkDownloadUrl || '';
   if (!/^https:\/\/github\.com\/greatglenn17\//.test(url)) return ''; // only our own releases
