@@ -1,7 +1,7 @@
 // The packaging checklists (checklists.js): the right MC 2022-083 / MC 2021-027 list for each developer request.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECKLISTS, checklistsFor, itemsOf, checklistHtml, billingAsRequest } from './checklists.js';
+import { CHECKLISTS, checklistsFor, itemsOf, checklistHtml, billingAsRequest, signersOf } from './checklists.js';
 
 test('each developer request gets its checklist first', () => {
   const first = (requestType, details = '', billingType = '') => checklistsFor({ requestType, details, billingType }).first;
@@ -79,4 +79,18 @@ test('the billing forms print their remarks, sub-headings and signers', () => {
   assert.match(bid1, /ANNEX A/);
   assert.match(bid1, /Bonds - 30% of the Contract Cost/);
   assert.match(checklistHtml({ c: CHECKLISTS.find(x => x.id === 'BID-2') }), /required if no advance payment has been made/);
+});
+
+test('the names typed for the signers print on the form, the first falling back to the preparer', () => {
+  const g4 = CHECKLISTS.find(x => x.id === 'G-4'), cbia = CHECKLISTS.find(x => x.id === 'CBIA-2'), bid = CHECKLISTS.find(x => x.id === 'BID-1');
+  assert.deepEqual([g4, cbia, bid].map(c => signersOf(c).kind), ['G', 'CBIA', 'BILL']);
+  assert.equal(signersOf(g4).list.length, 2);
+  assert.equal(signersOf(g4, 60_000_000).list.length, 3);
+  const html = checklistHtml({ c: bid, names: ['', 'Verifier Name', 'Reviewer Name'], preparer: 'Preparer Name' });
+  assert.match(html, /Prepared\/Checked by:<b>Preparer Name<\/b>/);
+  assert.match(html, /Verified by: \(Program Office\)<b>Verifier Name<\/b>/);
+  assert.match(html, /Reviewed by:<b>Reviewer Name<\/b>/);
+  const big = checklistHtml({ c: g4, cost: 60_000_000, names: ['A', 'B', 'C'] });
+  assert.match(big, /\(For project with contract cost above 50M\)<\/i><\/p><div class="sign">Verified by:<b>C<\/b>Name \/ Signature<br>Focal Team Head/);
+  assert.match(checklistHtml({ c: cbia, names: ['', 'Div Head'] }), /Verified by:<b>Div Head<\/b>Name \/ Signature<br>Position: Division Manager<br>Regional Office \(Program Office\)/);
 });

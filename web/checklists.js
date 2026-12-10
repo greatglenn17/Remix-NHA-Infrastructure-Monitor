@@ -188,13 +188,26 @@ const table = (id, groups, ticked, cross) => {
 };
 
 /**
+ * Who signs checklist `c` as its form lists them, each [label, position]: the office's CBIA or bid / infrastructure
+ * billing checklist, or Annex G's, whose Verified by is for a contract over PHP 50M (`cost`). `kind` says which set,
+ * the key the names typed for them are kept under.
+ */
+export function signersOf(c, cost = 0) {
+  if (c.family === 'CBIA') return { kind: 'CBIA', list: [['Prepared by:', 'Position: IO Project Engineer / Principal Engineer'], ['Verified by:', 'Position: Division Manager\nRegional Office (Program Office)'],
+    ['Checked and Certified Correct as to completeness of the required documents:', 'Position: IO Project Engineer / Principal Engineer']] };
+  if (c.family) return { kind: 'BILL', list: [['Prepared/Checked by:', 'Position:'], ['Verified by: (Program Office)', 'Position:'], ['Reviewed by:', 'Position:']] };
+  return { kind: 'G', list: [['Prepared by:', 'Project Engineer/Architect In-Charge'], ['Checked by:', 'Program Officer'], ...(cost > 50_000_000 ? [['Verified by:', 'Focal Team Head']] : [])] };
+}
+
+/**
  * Checklist `c` as its form prints it, ticked items marked: an order's as MC 2022-083 Annex G (the project's lines,
  * the order's number, its signers), a billing's as the office's checklist (the project's four lines, N/A / ✓ / ✗,
  * what to note in the remarks, the remarks lines and signers). `ref` is the order's number, `cost` the current
- * contract cost (Annex G's Verified by is for over PHP 50M), `preparer` the name for Prepared by. An Annex G-9 page
+ * contract cost (Annex G's Verified by is for over PHP 50M), `names` the typed names of its signersOf, in order
+ * (`preparer` for the first when none is typed). An Annex G-9 page
  * follows an order's when any of it is ticked.
  */
-export function checklistHtml({ c, project = {}, ticks = [], ref = '', cost = 0, preparer = '' }) {
+export function checklistHtml({ c, project = {}, ticks = [], ref = '', cost = 0, preparer = '', names = [] }) {
   // The circulars' short names: "CTE No. 2" for "Time Extension No. 2 - 30 Days", "VO No. 1" for a variation order.
   ref = String(ref).replace(/\s+(-\s.*|\(.*\))$/, '').replace(/^(Contract )?Time Extension/, 'CTE').replace(/^Variation Order/, 'VO');
   const ticked = new Set(ticks), billing = Boolean(c.family);
@@ -205,12 +218,11 @@ export function checklistHtml({ c, project = {}, ticks = [], ref = '', cost = 0,
   const g9 = extra && extra.some(g => g.rows.some((_, i) => ticked.has(`${c.id}|${g.key}|${i}`)))
     ? `<div class="page"><h1>Annex G-9: ADDITIONAL SUPPORTING DOCUMENTS FOR SPECIFIC CONDITION</h1><p class="sub">${esc(title)}</p>${table(c.id, extra, ticked, false)}</div>` : '';
   const remarks = '<div class="remarks">REMARKS:<i></i><i></i><i></i></div>';
-  const signs = c.family === 'CBIA'
-    ? `${remarks}<div class="signs">${sign('Prepared by:', preparer, 'Position: IO Project Engineer / Principal Engineer')}${
-      sign('Verified by:', '', 'Position: Division Manager', 'Regional Office (Program Office)')}${sign('Checked and Certified Correct as to completeness of the required documents:', '', 'Position: IO Project Engineer / Principal Engineer')}</div>`
-    : billing ? `${remarks}<div class="signs">${sign('Prepared/Checked by:', preparer, 'Position:')}${sign('Verified by: (Program Office)', '', 'Position:')}${sign('Reviewed by:', '', 'Position:')}</div>`
-    : `<div class="signs">${sign('Prepared by:', preparer, 'Project Engineer/Architect In-Charge')}${sign('Checked by:', '', 'Program Officer')}${
-      cost > 50_000_000 ? `<div><p class="small"><i>(For project with contract cost above 50M)</i></p>${sign('Verified by:', '', 'Focal Team Head')}</div>` : ''}</div>`;
+  const signed = signersOf(c, cost).list.map(([label, position], i) => {
+    const one = sign(label, (names[i] || '').trim() || (i === 0 ? preparer : ''), ...position.split('\n'));
+    return i === 2 && !billing ? `<div><p class="small"><i>(For project with contract cost above 50M)</i></p>${one}</div>` : one;
+  }).join('');
+  const signs = `${billing ? remarks : ''}<div class="signs">${signed}</div>`;
   return `${CSS}<div class="ck">${c.annex ? `<p class="annex">${esc(c.annex.toUpperCase())}</p>` : ''}<h1>${esc(title)}</h1>${sub ? `<p class="sub">${esc(sub)}</p>` : ''}${billing
     ? head([['Project Title', project.name], ['Location', project.location], ['Dept/Region', project.implementingOffice], ['Contractor', project.contractor]])
     : head([['Project Name', project.name], ['Project Location', project.location], [refLabel, ref]])}

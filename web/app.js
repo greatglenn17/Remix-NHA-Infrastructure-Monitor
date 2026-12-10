@@ -4005,10 +4005,10 @@ function memoSigner(c, names, [key, legend, position, office]) {
     ${key === 'gm' ? '' : `<label class="field"><span>Office</span><input name="office" value="${esc(v.office || office || c.project.implementingOffice || '')}" autocomplete="off"></label>`}</fieldset>`; // the GM prints with no office (GLENN)
 }
 
-/** Saves `bytes` as a Word file named `name`.docx. */
-function saveDocx(bytes, name) {
-  const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${name}.docx` });
+/** Saves `bytes` as a Word file named `name`.docx, or, with an Excel `type`, as `name` as given. */
+function saveDocx(bytes, name, type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+  const blob = new Blob([bytes], { type });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: /\.xlsx$/.test(name) ? name : `${name}.docx` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
@@ -4022,10 +4022,12 @@ async function billingMemoForm(c, payment, payments) {
   const saved = doc(db, 'users', s.user.uid, 'memo', 'signatories'), savedProject = doc(db, 'users', s.user.uid, 'memo', `contractor-${c.project.projectUuid}`);
   const [names, kept] = await Promise.all([saved, savedProject].map(x => getDoc(x).then(d => d.data() || {}).catch(() => ({}))));
   const advance = L.isAdvance(payment);
-  const cbia = kept.billingCbia ?? (/housing/i.test(c.project.projectType || '') && !advance);
+  // The project's contract mode: CBIA bills on its MOA, a bid contract under its law. An advance is never CBIA's.
+  const picked = kept.contractMode || kept.billingCbia != null, mode = !picked && advance ? 'R.A. 9184' : M.contractModeOf(kept, c.project);
+  const lawOf = mode => (mode === 'CBIA' ? 'R.A. 9184' : mode);
   // The date on the MOA or contract filed under Related Files, else the one typed last time.
   const notarized = on => M.notarizedOf(c.documents, on) || kept.notarized || '';
-  const start = { cbia, notarized: notarized(cbia), law: kept.billingLaw || 'R.A. 9184' };
+  const start = { cbia: mode === 'CBIA', notarized: notarized(mode === 'CBIA'), law: lawOf(mode) };
   const draft = f => M.billingMemo({ project: c.project, docs: c.documents, payment, payments, ...f });
   let m = draft(start);
   const roles = m.roles.map((r, i) => {
@@ -4039,9 +4041,8 @@ async function billingMemoForm(c, payment, payments) {
     <p class="muted">${esc(P.peso(m.amount))} of a ${esc(P.peso(m.cost))} contract: ${m.roles.length > 2 ? 'over PHP 50M, FOR the General Manager THRU the Regional Manager' : 'PHP 50M and below, FOR the Regional Manager'}.</p>
     <div class="memo-pair">
       <label class="field">Date of the memo<input type="date" name="date" value="${today()}" required></label>
-      <label class="field">Format<select name="cbia"><option value="1">CBIA housing (MOA)</option><option value="">Contract (public bidding)</option></select></label>
+      <label class="field">Contract mode (kept for this project)<select name="mode">${Object.entries(M.CONTRACT_MODES).map(([k, v]) => `<option value="${esc(k)}"${k === mode ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <label class="field" data-notarized>Date notarized<input type="date" name="notarized" value="${esc(start.notarized)}"></label>
-      ${advance ? `<label class="field">Advance payment under<select name="law">${Object.keys(M.BILLING_LAWS).map(k => `<option${k === start.law ? ' selected' : ''}>${esc(k)}</option>`).join('')}</select></label>` : ''}
     </div>
     <label class="field">Subject<textarea name="subject" rows="3">${esc(m.subject)}</textarea></label>
     <label class="field">Body · a blank line starts a new paragraph; text between ** prints in bold<textarea name="body" rows="12">${esc(m.body)}</textarea></label>
@@ -4051,20 +4052,24 @@ async function billingMemoForm(c, payment, payments) {
     <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn">Download memo</button></div></div>
   </form>`;
   const form = d.querySelector('form'), err = d.querySelector('.error'), done = () => { d.close(); d.remove(); };
-  form.cbia.value = start.cbia ? '1' : '';
-  const settings = () => ({ cbia: Boolean(form.cbia.value), notarized: form.notarized.value, law: form.law?.value || start.law });
+  const settings = () => ({ cbia: form.mode.value === 'CBIA', notarized: form.notarized.value, law: lawOf(form.mode.value) });
   // A new format, date or law redrafts the subject and body, unless they were edited.
   const redraft = () => {
-    d.querySelector('[data-notarized]').firstChild.textContent = form.cbia.value ? 'Date of the notarized MOA' : 'Date the contract was notarized';
+    d.querySelector('[data-notarized]').firstChild.textContent = form.mode.value === 'CBIA' ? 'Date of the notarized MOA' : 'Date the contract was notarized';
     const next = draft(settings());
     if (form.subject.value === m.subject) form.subject.value = next.subject;
     if (form.body.value === m.body) form.body.value = next.body;
     m = next;
   };
   // Another format takes its own document's date, unless the date was typed over.
-  form.cbia.onchange = () => { if (form.notarized.value === notarized(!form.cbia.value)) form.notarized.value = notarized(Boolean(form.cbia.value)); redraft(); };
+  let cbia = start.cbia;
+  form.mode.onchange = () => {
+    const now = form.mode.value === 'CBIA';
+    if (now !== cbia && form.notarized.value === notarized(cbia)) form.notarized.value = notarized(now);
+    cbia = now;
+    redraft();
+  };
   form.notarized.onchange = redraft;
-  if (form.law) form.law.onchange = redraft;
   redraft();
   d.querySelector('[data-cancel]').onclick = done;
   form.onsubmit = async e => {
@@ -4080,7 +4085,8 @@ async function billingMemoForm(c, payment, payments) {
       // Kept for the next memo; the file is made either way.
       const f = settings();
       setDoc(saved, sig, { merge: true }).catch(() => {});
-      setDoc(savedProject, { billingCbia: f.cbia, notarized: f.notarized, billingLaw: f.law }, { merge: true }).catch(() => {});
+      // billingCbia and billingLaw too, for phones on an app before the contract mode.
+      setDoc(savedProject, { contractMode: form.mode.value, billingCbia: f.cbia, notarized: f.notarized, billingLaw: f.law }, { merge: true }).catch(() => {});
       done();
     } catch (x) {
       console.error(x);
@@ -4108,7 +4114,9 @@ async function memoForm(c, order, asked = null) {
   // Kept per person: the signatories for every memo, and each project's contractor addressee for the letters.
   const saved = doc(db, 'users', s.user.uid, 'memo', 'signatories'), savedTo = doc(db, 'users', s.user.uid, 'memo', `contractor-${c.project.projectUuid}`);
   const [names, to] = await Promise.all([saved, savedTo].map(x => getDoc(x).then(d => d.data() || {}).catch(() => ({}))));
-  const draft = letterDate => M.orderMemo({ project: c.project, docs: c.documents, order, letterDate });
+  // How the project was contracted picks the law a CTE or VO cites and whether a notice ends with the MOA line.
+  let mode = M.contractModeOf(to, c.project);
+  const draft = letterDate => M.orderMemo({ project: c.project, docs: c.documents, order, letterDate, mode });
   let m = draft(letter);
   const roles = [['prepared', 'Prepared by', s.profile.title, s.profile.office], ...m.roles.map((r, i) => {
     const [, label, position, office] = M.MEMO_ROLES.find(x => x[0] === r);
@@ -4130,6 +4138,7 @@ async function memoForm(c, order, asked = null) {
       <label class="field">Date of the memo<input type="date" name="date" value="${today()}" required></label>
       <label class="field">Date of the contractor's letter<input type="date" name="letter" value="${esc(letter)}"></label>
     </div>
+    <label class="field">Contract mode (kept for this project)<select name="mode">${Object.entries(M.CONTRACT_MODES).map(([k, v]) => `<option value="${esc(k)}"${k === mode ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
     <div class="memo-ai">
       <label class="field">Project Engineer's Insight (optional): what the letter does not say, e.g. findings of the site inspection, the evaluation or the real cause<textarea name="notes" rows="3" maxlength="4000" placeholder="Example: Site inspection on Nov 20 found the access road still flooded; the slab cannot be poured until it is repaired."></textarea></label>
       <div class="memo-ai-row">
@@ -4144,18 +4153,20 @@ async function memoForm(c, order, asked = null) {
     <label class="field">Recommendation<textarea name="recommendation" rows="5">${esc(m.recommendation)}</textarea></label>
     <h3>Signatories</h3>
     ${roles.map(person).join('')}
-    ${m.letter ? `<h3>Letter to the contractor</h3>
-      <fieldset class="memo-sig" data-to><legend>Addressee (the letter is signed by the approver)</legend>
+    ${m.letter || m.notice ? `<h3>${m.letter ? 'Letter' : 'Notice'} to the contractor</h3>
+      <fieldset class="memo-sig" data-to><legend>${m.letter ? 'Addressee (the letter is signed by the approver)' : "Addressee (the notice carries the memo's signatories)"}</legend>
       <label class="field">Addressed to<input name="name" value="${esc(to.name || '')}" autocomplete="off"></label>
       <label class="field">Position<input name="position" value="${esc(to.position || '')}" autocomplete="off"></label>
-      <label class="field">Salutation<input name="salutation" value="${esc(to.salutation || 'Dear Sir/Madam:')}" autocomplete="off"></label>
+      ${m.letter ? `<label class="field">Salutation<input name="salutation" value="${esc(to.salutation || 'Dear Sir/Madam:')}" autocomplete="off"></label>` : ''}
       <label class="field wide">Address of ${esc(c.project.contractor || 'the contractor')}<textarea name="address" rows="2">${esc(to.address || '')}</textarea></label></fieldset>` : ''}
     <div class="form-foot"><div class="error" role="alert"></div>
-    <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button>${m.letter ? '<button type="button" class="btn secondary" data-letter>Download letter</button>' : ''}<button class="btn">Download memo</button></div></div>
+    <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button>${m.letter ? '<button type="button" class="btn secondary" data-letter>Download letter</button>' : ''}${m.notice ? '<button type="button" class="btn secondary" data-notice>Download notice (Excel)</button>' : ''}<button class="btn">Download memo</button></div></div>
   </form>`;
   const form = d.querySelector('form'), err = d.querySelector('.error');
   // A new letter date redrafts the justification, unless it was already edited.
-  form.letter.onchange = () => { const next = draft(form.letter.value); if (form.justification.value === m.justification) form.justification.value = next.justification; m = next; };
+  const redraft = () => { const next = draft(form.letter.value); if (form.justification.value === m.justification) form.justification.value = next.justification; m = next; };
+  form.letter.onchange = redraft;
+  form.mode.onchange = () => { mode = form.mode.value; redraft(); };
   const done = () => { d.close(); d.remove(); };
   d.querySelector('[data-cancel]').onclick = done;
   // The AI draft runs in the project's Cloud Functions (draftMemoJustification), which hold the key and check the role.
@@ -4184,25 +4195,26 @@ async function memoForm(c, order, asked = null) {
       ai.disabled = false;
     }
   };
-  // Either Word file: the memo (the form's submit) or the letter to the contractor, with the date of the memo.
-  const download = async asLetter => {
+  // The memo (the form's submit), the letter to the contractor (Word) or the notice to the contractor (Excel), dated as the memo.
+  const download = async (what = 'memo') => {
+    const asLetter = what === 'letter';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date.value)) { err.textContent = 'Pick the date of the memo.'; return; }
     const fields = f => Object.fromEntries([...f.elements].filter(x => x.name).map(x => [x.name, x.value.trim()]));
     const sig = Object.fromEntries([...form.querySelectorAll('[data-role]')].map(f => [f.dataset.role, fields(f)]));
-    const addressee = m.letter ? fields(form.querySelector('[data-to]')) : null;
-    if (asLetter && !addressee.name) { err.textContent = 'Type who the letter is addressed to.'; return; }
+    const addressee = m.letter || m.notice ? fields(form.querySelector('[data-to]')) : null;
+    if (what !== 'memo' && !addressee.name) { err.textContent = `Type who the ${what} is addressed to.`; return; }
     const buttons = d.querySelectorAll('.actions .btn');
     buttons.forEach(b => { b.disabled = true; }); err.textContent = '';
     try {
       const memo = { ...m, justification: form.justification.value, affected: form.affected?.value ?? '', recommendation: form.recommendation.value };
-      const template = await fetch('shared/memo-template.docx').then(r => { if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); });
-      const bytes = asLetter ? await M.letterDocx(template, memo, form.date.value, addressee, M.signatoryOf(sig, m.roles[2]), c.project.contractor)
-        : await M.memoDocx(template, memo, form.date.value, sig);
-      saveDocx(bytes, `${asLetter ? 'Letter - ' : ''}${m.fileName}`);
+      const template = await fetch(`shared/${what === 'notice' ? 'notice-template.xlsx' : 'memo-template.docx'}`).then(r => { if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); });
+      if (what === 'notice') saveDocx(await M.noticeXlsx(template, memo, form.date.value, addressee, sig, c.project.contractor, c.project), `Notice - ${m.fileName}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      else saveDocx(asLetter ? await M.letterDocx(template, memo, form.date.value, addressee, M.signatoryOf(sig, m.roles[2]), c.project.contractor)
+        : await M.memoDocx(template, memo, form.date.value, sig), `${asLetter ? 'Letter - ' : ''}${m.fileName}`);
       // Kept for the next memo; the file is made either way.
       setDoc(saved, sig, { merge: true }).catch(() => {});
-      if (addressee) setDoc(savedTo, addressee, { merge: true }).catch(() => {});
-      if (!asLetter && !m.letter) done();
+      setDoc(savedTo, { ...addressee, contractMode: mode }, { merge: true }).catch(() => {});
+      if (what === 'memo' && !m.letter && !m.notice) done();
     } catch (x) {
       console.error(x);
       err.textContent = 'The Word file could not be made. Check your connection and try again.';
@@ -4210,8 +4222,9 @@ async function memoForm(c, order, asked = null) {
       buttons.forEach(b => { b.disabled = false; });
     }
   };
-  d.querySelector('[data-letter]')?.addEventListener('click', () => download(true));
-  form.onsubmit = e => { e.preventDefault(); download(false); };
+  d.querySelector('[data-letter]')?.addEventListener('click', () => download('letter'));
+  d.querySelector('[data-notice]')?.addEventListener('click', () => download('notice'));
+  form.onsubmit = e => { e.preventDefault(); download(); };
   document.body.append(named(d));
   d.showModal();
 }
@@ -5350,20 +5363,28 @@ async function checklistSubject(c, uuid) {
   const billings = [...c.payments, ...c.advances], p = billings.find(x => x.uuid === uuid);
   const r = p ? K.billingAsRequest(p) : c.of('developer_requests').find(x => x.uuid === uuid);
   if (!r) return null;
-  const memo = r.requestType !== L.BILLING_REQUEST ? {}
-    : await getDoc(doc(db, 'users', s.user.uid, 'memo', `contractor-${c.project.projectUuid}`)).then(x => x.data() || {}).catch(() => ({}));
-  return { r, title: p ? p.name || p.billingType || 'Billing' : L.requestTitle(r), ...K.checklistsFor(r, { project: c.project, cbia: memo.billingCbia ?? null, payments: billings }) };
+  const memo = await getDoc(doc(db, 'users', s.user.uid, 'memo', `contractor-${c.project.projectUuid}`)).then(x => x.data() || {}).catch(() => ({}));
+  return { r, title: p ? p.name || p.billingType || 'Billing' : L.requestTitle(r), ...K.checklistsFor(r, { project: c.project, cbia: M.contractModeOf(memo, c.project) === 'CBIA', payments: billings }) };
 }
 
 async function checklistForm(c, uuid) {
   const found = await checklistSubject(c, uuid);
   if (!found?.lists.length) return;
   const { r, title, lists, first } = found, kept = doc(db, 'users', s.user.uid, 'checklists', r.uuid);
-  const saved = await getDoc(kept).then(x => x.data() || {}).catch(() => ({}));
+  // The names typed for the printed form's signers, kept per person for each set of signers (K.signersOf).
+  const namesDoc = doc(db, 'users', s.user.uid, 'memo', 'checklist-names');
+  const [saved, typed] = await Promise.all([kept, namesDoc].map(x => getDoc(x).then(y => y.data() || {}).catch(() => ({}))));
   const ticks = new Set(saved.ticks || []);
   let id = lists.some(x => x.id === saved.list) ? saved.list : first;
   const d = document.createElement('dialog');
   d.className = 'help edit-form checklist-form';
+  const signers = () => K.signersOf(lists.find(x => x.id === id), c.cost);
+  const nameFields = () => {
+    const { kind, list } = signers();
+    return list.map(([label], i) => `<label class="field">${esc(label.replace(/:$/, '').replace(/ as to completeness.*$/, ''))}<input data-name="${i}" value="${esc(typed[kind]?.[i] || '')}"${i === 0 ? ` placeholder="${esc(s.profile.name || '')}"` : ''} autocomplete="off"></label>`).join('');
+  };
+  // What is typed now, kept under its set of signers.
+  const keepNames = () => { typed[signers().kind] = [...d.querySelectorAll('[data-name]')].map(x => x.value.trim()); };
   const all = () => K.itemsOf(lists.find(x => x.id === id));
   const count = () => `${all().filter(([k]) => ticks.has(k)).length} of ${all().length} ticked. A guide for packaging it; it is not listed in the memo. Print gives the checklist's own form.`;
   const body = () => {
@@ -5376,15 +5397,28 @@ async function checklistForm(c, uuid) {
     ${lists.length > 1 ? `<label class="field">Checklist<select name="list">${lists.map(x => `<option value="${x.id}"${x.id === id ? ' selected' : ''}>${esc(x.title)}</option>`).join('')}</select></label>` : `<p><strong>${esc(lists[0].title)}</strong></p>`}
     <p class="muted" data-count>${count()}</p>
     <div data-items>${body()}</div>
+    <h3>Names on the printed form</h3>
+    <div class="memo-pair" data-names>${nameFields()}</div>
     <div class="form-foot"><div class="error" role="alert"></div><div class="actions"><button type="button" class="text-btn" data-cancel>Close</button><button type="button" class="text-btn" data-print>${icon('print', 'sm')}Print</button><button class="btn">Save ticks</button></div></div>
   </form>`;
   const form = d.querySelector('form'), items = d.querySelector('[data-items]'), shown = d.querySelector('[data-count]'), err = d.querySelector('.error');
-  if (form.list) form.list.onchange = () => { id = form.list.value; items.innerHTML = body(); shown.textContent = count(); };
+  const names = d.querySelector('[data-names]');
+  if (form.list) form.list.onchange = () => { keepNames(); id = form.list.value; items.innerHTML = body(); shown.textContent = count(); names.innerHTML = nameFields(); };
   items.onchange = e => { const k = e.target.dataset.k; if (k) { e.target.checked ? ticks.add(k) : ticks.delete(k); shown.textContent = count(); } };
   const done = () => { d.close(); d.remove(); };
   d.querySelector('[data-cancel]').onclick = done;
   d.addEventListener('cancel', e => { e.preventDefault(); done(); });
-  const save = async () => { try { await setDoc(kept, { list: id, ticks: [...ticks] }); done(); return true; } catch { err.textContent = 'Could not save. Try again.'; return false; } };
+  const save = async () => {
+    keepNames();
+    try {
+      await Promise.all([setDoc(kept, { list: id, ticks: [...ticks] }), setDoc(namesDoc, typed, { merge: true })]);
+      done();
+      return true;
+    } catch {
+      err.textContent = 'Could not save. Try again.';
+      return false;
+    }
+  };
   form.onsubmit = async e => { e.preventDefault(); if (await save()) savedNote(); };
   // Print keeps the ticks first: the print page draws the saved list (GLENN: the checklist prints on its circular's form).
   d.querySelector('[data-print]').onclick = async () => { if (await save()) location.hash = `#/p/${c.page.id}/print/checklist-${r.uuid}`; };
@@ -5616,13 +5650,13 @@ async function drawChecklistPrint(c) {
   if (!found?.lists.length) { drawOnce(main, `${back}<p class="muted" role="alert">This request or billing was deleted or has no checklist.</p>`); return; }
   const { r, title, lists, first } = found;
   const read = name => getDoc(doc(db, 'users', s.user.uid, ...name)).then(x => x.data() || {}).catch(() => ({}));
-  const [saved, names] = await Promise.all([read(['checklists', r.uuid]), read(['memo', 'signatories'])]);
+  const [saved, names, typed] = await Promise.all([read(['checklists', r.uuid]), read(['memo', 'signatories']), read(['memo', 'checklist-names'])]);
   if (page.printToken !== token || page !== s.page) return;
   const list = lists.find(x => x.id === saved.list) || lists.find(x => x.id === first), order = M.orderOfRequest(r, documents);
   document.title = `Checklist - ${title}`; // the file name "Save as PDF" offers
   main.innerHTML = `<style>@page { margin: 12mm; }</style><div class="print-bar no-print">${back}<span class="print-actions"><button class="btn" id="do-print">${icon('print', 'sm')}Print</button></span></div>
     <p class="muted no-print print-note">A4. Choose "Save as PDF" in the print window to keep a copy.</p>
-    <div class="bb-scroll"><div class="bb" id="sheet">${K.checklistHtml({ c: list, project, ticks: saved.ticks || [], ref: order ? M.shortLabel(order.documentName) : '', cost, preparer: names.prepared?.name || s.profile.name || '' })}</div></div>`;
+    <div class="bb-scroll"><div class="bb" id="sheet">${K.checklistHtml({ c: list, project, ticks: saved.ticks || [], ref: order ? M.shortLabel(order.documentName) : '', cost, preparer: names.prepared?.name || s.profile.name || '', names: typed[K.signersOf(list, cost).kind] || [] })}</div></div>`;
   document.getElementById('do-print').onclick = () => window.print();
 }
 

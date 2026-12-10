@@ -29,7 +29,7 @@ class MemoEngineTest {
     @Test
     fun theWebsitesMemoCodeIsInTheAssets() {
         val assets = ApplicationProvider.getApplicationContext<Context>().assets
-        for (file in listOf("memo-engine.js", "export.js", "memo-template.docx", "memo/memo.js", "memo/logic.js", "memo/print.js", "memo/chart-excel.js", "memo/checklists.js")) {
+        for (file in listOf("memo-engine.js", "export.js", "memo-template.docx", "notice-template.xlsx", "memo/memo.js", "memo/logic.js", "memo/print.js", "memo/chart-excel.js", "memo/checklists.js")) {
             assertTrue(file, assets.open(file).use { it.read() } >= 0)
         }
     }
