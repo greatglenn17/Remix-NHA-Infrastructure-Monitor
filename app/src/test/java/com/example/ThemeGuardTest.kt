@@ -18,6 +18,7 @@ class ThemeGuardTest {
             "ui/components/TopAppBarHeader.kt",
             "ui/components/Zoom.kt",
             "ui/dashboard/DashboardScreen.kt",
+            "ui/dashboard/HomeFeedCards.kt",
             "ui/dashboard/NeedsAttentionPane.kt",
             "ui/dashboard/PortfolioContent.kt",
             "ui/dashboard/PortfolioCounts.kt",

@@ -48,7 +48,9 @@ data class PortfolioUiState(
     val attention: List<Pair<PortfolioItem, AttentionFlag>>,  // from all scoped projects
     val rows: List<PortfolioItem>,                            // search, status, type, filter and sort applied
     val filter: PortfolioFilter?,
-    val totalProjects: Int
+    val totalProjects: Int,
+    val upcoming: List<com.example.util.HomeFeed.Due> = emptyList(),      // Coming up
+    val activity: List<com.example.util.HomeFeed.Activity> = emptyList()  // Latest activity
 ) {
     companion object {
         val EMPTY = PortfolioUiState(PortfolioSummary(0, 0, 0, 0, 0), emptyList(), emptyList(), null, 0)
@@ -792,9 +794,15 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private val homeFeed = combine(
+        userScopedProjects, reportDao.getWeeklyReportStamps(), projectDao.getAllPayments(), projectDao.getAllIssues()
+    ) { projects, reports, payments, issues ->
+        com.example.util.HomeFeed.upcoming(projects, LocalDate.now()) to com.example.util.HomeFeed.recent(projects, reports, payments, issues)
+    }
+
     val portfolioState: StateFlow<PortfolioUiState> = combine(
-        portfolioItems, filteredProjects, _portfolioFilter, sortOrder
-    ) { items, filtered, filter, sort ->
+        portfolioItems, filteredProjects, _portfolioFilter, sortOrder, homeFeed
+    ) { items, filtered, filter, sort, (upcoming, activity) ->
         val byId = items.associateBy { it.project.id }
         val rows = filtered.mapNotNull { byId[it.id] }.filter { Portfolio.matches(it, filter) }
         PortfolioUiState(
@@ -802,7 +810,9 @@ class ProjectViewModel(application: Application) : AndroidViewModel(application)
             attention = Portfolio.attentionQueue(items),
             rows = if (sort == Portfolio.NEEDS_ATTENTION_SORT) Portfolio.sortByAttention(rows) else rows,
             filter = filter,
-            totalProjects = items.size
+            totalProjects = items.size,
+            upcoming = upcoming,
+            activity = activity
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PortfolioUiState.EMPTY)
 
