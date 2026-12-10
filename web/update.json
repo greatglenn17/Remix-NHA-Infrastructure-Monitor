@@ -1,8 +1,8 @@
 {
-  "versionCode": 354,
-  "versionName": "2.8.74",
-  "releaseNotes": "v2.8.74: Your profile picture and About me. Tap your picture at the top right to see your name, role, position and About me; add a picture and About me in Update profile. The same picture shows on the website.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.74/NHA_Monitor_v2.8.74_Build354.apk",
-  "apkSha256": "75c1dad78cfc11d00a66cb2119d5d2c50b3922c4eac28fc9c69a261df6f0ed96",
+  "versionCode": 355,
+  "versionName": "2.8.75",
+  "releaseNotes": "v2.8.75: Download the notice to the contractor (Excel) for Work Suspension, Continuance and Resumption orders. Set each project's contract mode (CBIA, R.A. 9184 or R.A. 12009) to pick the law the memos cite. Type the signers' names on printed checklists.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.75/NHA_Monitor_v2.8.75_Build355.apk",
+  "apkSha256": "8f324d412ded6e58bc50263dbedfa8adcb7d2163ee7ecc4817967a004da3bf5c",
   "isMandatory": false
 }
