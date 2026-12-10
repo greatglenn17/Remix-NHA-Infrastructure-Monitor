@@ -32,6 +32,23 @@ export function suspensionChain(cost, days) {
   return ['district', 'regional', 'gm'];
 }
 
+/** How a project was contracted: CBIA housing on its MOA, or public bidding under R.A. 9184 or R.A. 12009. */
+export const CONTRACT_MODES = { CBIA: 'CBIA housing (MOA)', 'R.A. 9184': 'Public bidding, R.A. 9184', 'R.A. 12009': 'Public bidding, R.A. 12009' };
+/**
+ * A project's contract mode as kept with its memo settings (users/{uid}/memo/contractor-{projectUuid}); before one is
+ * picked, what its billing memo's format and law say, else CBIA for housing and R.A. 9184 for anything else.
+ */
+export function contractModeOf(kept = {}, project = {}) {
+  if (CONTRACT_MODES[kept.contractMode]) return kept.contractMode;
+  if (kept.billingCbia === true) return 'CBIA';
+  if (kept.billingCbia === false) return CONTRACT_MODES[kept.billingLaw] ? kept.billingLaw : 'R.A. 9184';
+  return /housing/i.test(project.projectType || '') ? 'CBIA' : 'R.A. 9184';
+}
+/** What a memo cites for a time extension or a variation order under contract mode `mode`. */
+const lawOf = mode => (mode === 'R.A. 12009'
+  ? { cteSuspension: 'Section 71.2.3 of the IRR of R.A. 12009', cte: 'Section 71.2.3 of the IRR of R.A. 12009', vo: 'Section 71.2.1 of the IRR of R.A. 12009' }
+  : { cteSuspension: 'Section Nos. 9.3 and 10.3 of Annex E of the Revised IRR of RA 9184, as amended', cte: 'Annex E of the Revised IRR of RA 9184, as amended', vo: 'the Revised IRR of R.A. 9184' });
+
 /** MC 2020-053's tables for a contract time extension or a variation order: by the contract cost alone. */
 export const costChain = cost => (cost > 50_000_000 ? ['district', 'regional', 'gm'] : ['principal', 'district', 'regional']);
 
@@ -162,7 +179,7 @@ export const orderMemo = a => ({ WSO: suspensionMemo, CTE: extensionMemo, VO: va
  * Everything the memo says about `order` (a WSO, CWSO or WRO document of `docs`): its names, the contractual data, the
  * signatory roles and the draft justification. `letterDate` is the contractor's letter (yyyy-MM-dd or '').
  */
-export function suspensionMemo({ project, docs, order, letterDate = '' }) {
+export function suspensionMemo({ project, docs, order, letterDate = '', mode = 'R.A. 9184' }) {
   const long = L.orderLabel(order.documentName), short = shortLabel(order.documentName), tag = compact(order.documentName);
   const resumption = /work resumption/i.test(order.documentName), kind = resumption ? 'WRO' : /continuance/i.test(long) ? 'CWSO' : 'WSO';
   const cost = L.currentCost(project, docs), { ws, chain, total } = suspensionOf(order, docs);
@@ -215,14 +232,40 @@ export function suspensionMemo({ project, docs, order, letterDate = '' }) {
     running: `Request for Approval of ${long} covering the contract of ${project.contractor || '-'} for ${project.name}${where(project)}`,
     opening: `We are respectfully submitting for consideration and approval of the ${TITLE[roles[2]]} the ${long} (${tag}) for ${contract} being undertaken by ${(project.contractor || '-').replace(/\.$/, '')}.`,
     rows, justification: justification.join('\n\n'), affected, recommendation, fileName: fileNameOf(short, project),
+    notice: noticeOf({ project, kind, long, tag, partial, order, eff, reason, items, letterDate, mode }),
   };
+}
+
+const WRO_REQUIREMENTS = ['Request Letter / Written Notice', "Sworn Contractor's Quit Claim",
+  "Notarized Conformity of Contractor's Bondsman/endorsement or extension of bonds with the corresponding receipt of premium payment (Performance and Advance Payment Bond) together with Certificate Authorizing Registration issued by Insurance Commission (IC)",
+  'Proposed revised PERT-CPM and Bar Chart'];
+/**
+ * The notice of a suspension, continuance or resumption to the contractor (MC 2021-028 Annexes A to C, as the district
+ * words them): its heading, the full or partial box, the order itself, what to submit (a resumption) and the receipt.
+ */
+function noticeOf({ project, kind, long, tag, partial, order, eff, reason, items, letterDate, mode }) {
+  const n = days(order), period = `${inWords(n).toLowerCase()} (${n}) calendar days`, due = reason ? ` due to ${reason}` : '';
+  const works = partial && items ? ` on the following works: ${items.split(';').map(x => x.trim()).filter(Boolean).join(', ')},` : '';
+  const moa = mode === 'CBIA' ? 'This shall form part of the Memorandum of Agreement.' : '';
+  const name = kind === 'WRO' ? 'Work Resumption Order' : kind === 'CWSO' ? 'Continuance of Work Suspension Order' : 'Work Suspension Order';
+  const base = { title: `${long} (${tag})`.toUpperCase(), box: kind === 'WRO' ? 'RESUMPTION' : 'SUSPENSION', partial, moa };
+  if (kind === 'WRO') {
+    return { ...base,
+      body: `In view of the Contractor's letter${letterDate ? ` dated ${longDate(letterDate)}` : ''}, requesting the resumption of the suspended works for the ${project.name}${project.location ? `, located at ${project.location}` : ''}, you are hereby instructed to ${partial ? 'partially ' : ''}resume the suspended works effective ${longDate(eff)}.`,
+      intro: 'Please submit the following documents to support the corresponding Contract Time Extension to be issued:', items: WRO_REQUIREMENTS,
+      ack: `Please acknowledge receipt of this ${name} by signing the space provided below and returning the signed copies 1 and 2.` };
+  }
+  return { ...base,
+    body: `You are hereby directed to suspend construction operations${works} for ${kind === 'CWSO' ? 'another' : 'a period of'} ${period} effective ${longDate(eff)}${due}.`,
+    intro: '', items: [],
+    ack: `Please acknowledge receipt of this ${name} by signing the space provided below and returning the signed Copies 1 and 2. A Work Resumption Order shall be issued upon expiration of the ${kind === 'CWSO' ? 'extended ' : ''}work suspension period or earlier, as may be applicable. Suspended works are deemed resumed if no WRO or CWSO is issued within three (3) days upon expiration of the ${kind}.` };
 }
 
 /**
  * The memo of a contract time extension (Annex E-2; E-1 above PhP 50M), with its Revision of Contract table and the
  * letter granting it. A CTE for a suspension names the suspension orders its days cover, those earlier CTEs did not.
  */
-export function extensionMemo({ project, docs, order, letterDate = '' }) {
+export function extensionMemo({ project, docs, order, letterDate = '', mode = 'R.A. 9184' }) {
   const no = orderNo(order.documentName), n = teDays(order), long = `Contract Time Extension No. ${no}`, tag = `CTE No. ${no}`;
   const cost = L.currentCost(project, docs), roles = costChain(cost), duration = Number(project.contractDurationDays) || 0;
   const reason = L.remarkField(order.remarks, 'Reason'), forSuspension = !reason || /suspen/i.test(reason);
@@ -251,10 +294,10 @@ export function extensionMemo({ project, docs, order, letterDate = '' }) {
   const justification = covered.length ? [
     `${letterOf(letterDate)} requested for ${long} for ${n} calendar days due to ${and(covered.map(span))}.`,
     `It would be noted that the aforementioned suspension orders were issued to the contractor${causes.length ? ` due to ${and(causes)}` : ''}.${wro ? ` A resumption order was issued to the contractor effective ${longDate(effective(wro))}.` : ''}`,
-    `To formalize the documentation of the contract time extension and to compensate for the time lost between the effectivity of the order suspending the works and the order to resume them, a corresponding adjustment of the contract time is necessary pursuant to Section Nos. 9.3 and 10.3 of Annex E of the Revised IRR of RA 9184, as amended. Based on the evaluation of this Office, an additional ${words} adjustment to the contract time is necessary.`,
+    `To formalize the documentation of the contract time extension and to compensate for the time lost between the effectivity of the order suspending the works and the order to resume them, a corresponding adjustment of the contract time is necessary pursuant to ${lawOf(mode).cteSuspension}. Based on the evaluation of this Office, an additional ${words} adjustment to the contract time is necessary.`,
   ] : [
     `${letterOf(letterDate)} requested for ${long} for ${n} calendar days due to ${cause}.`,
-    `Based on the evaluation of this Office, an additional ${words} adjustment to the contract time is necessary pursuant to Annex E of the Revised IRR of RA 9184, as amended.`,
+    `Based on the evaluation of this Office, an additional ${words} adjustment to the contract time is necessary pursuant to ${lawOf(mode).cte}.`,
   ];
 
   let total = duration;
@@ -289,7 +332,7 @@ export function extensionMemo({ project, docs, order, letterDate = '' }) {
 }
 
 /** The memo of a variation order (Annex F-2; F-1 above PhP 50M), with its Revision of Contract table and the letter approving it. */
-export function variationMemo({ project, docs, order, letterDate = '' }) {
+export function variationMemo({ project, docs, order, letterDate = '', mode = 'R.A. 9184' }) {
   const no = orderNo(order.documentName), long = `Variation Order No. ${no}`, tag = `V.O. No. ${no}`;
   const amount = voAmount(order), size = Math.abs(amount), up = amount >= 0, change = up ? 'increase' : 'decrease';
   const original = L.originalCost(project), contract = contractOf(project);
@@ -319,7 +362,7 @@ export function variationMemo({ project, docs, order, letterDate = '' }) {
     rows: contractRows(project, { orders: docs.filter(isOrder), vos: before, cost: costBefore, tes: tesOf(docs), added: L.addedDays(docs) }),
     justification: [
       `${letterOf(letterDate)} requested ${long}${due}.`,
-      `In view of this development, this ${long}${due} is deemed necessary to cover the ${change} of work items, in accordance with the Revised IRR of R.A. 9184. It ${up ? 'increases' : 'decreases'} the contract cost by ${peso(size)}, from ${peso(costBefore)} to ${peso(revised)}.`,
+      `In view of this development, this ${long}${due} is deemed necessary to cover the ${change} of work items, in accordance with ${lawOf(mode).vo}. It ${up ? 'increases' : 'decreases'} the contract cost by ${peso(size)}, from ${peso(costBefore)} to ${peso(revised)}.`,
     ].join('\n\n'),
     affected: '', table,
     recommendation: `The proposed ${long} amounting to ${pesoWords(size)} (${peso(size)}) representing ${up ? 'an increase' : 'a decrease'} of ${pct.toFixed(2)}% from the original contract cost to cover the ${change} of work items${due} for ${contract}, BE APPROVED, subject to existing laws, rules and regulations. The revised contract cost of the project including this ${long} amounts to ${pesoWords(revised)} (${peso(revised)}).`,
@@ -550,3 +593,60 @@ export const letterDocx = (template, m, date, to, signer, contractor) => fill(te
 // A billing memo has the narrower bottom margin of the district's own billing memos, which fits them on one page.
 export const memoDocx = (template, m, date, sig) => (m.kind === 'BILL' ? fill(template, billingBodyXml(m, date, sig), m.running, { bottom: 576, footer: 415 })
   : fill(template, memoBodyXml(m, date, sig), m.running));
+
+/** Inline-string `text` into each [ref, text, style] cell of the notice's sheet, keeping its style unless one is given. */
+function setCells(sheet, cells) {
+  return cells.reduce((t, [ref, text, style]) => t.replace(new RegExp(`<c r="${ref}"( s="\\d+")?[^>]*?/>`), (_, s) => {
+    const st = style == null ? s || '' : ` s="${style}"`;
+    return text ? `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${xml(text)}</t></is></c>` : `<c r="${ref}"${st}/>`;
+  }), sheet);
+}
+/** Row `r` set `ht` points high. */
+const rowHeight = (sheet, r, ht) => sheet.replace(new RegExp(`<row r="${r}"[^>]*>`), tag => tag.replace(/ (ht|customHeight)="[^"]*"/g, '').replace(`r="${r}"`, `r="${r}" ht="${ht}" customHeight="1"`));
+/** Row `r` tall enough for `text` wrapped across the notice's merged C:L. */
+// shortcut: about 85 characters of 12pt Arial to a line of C:L; measure the font if long words ever overflow.
+const fitRow = (sheet, r, text, min = 15) => rowHeight(sheet, r, Math.max(min, Math.ceil(String(text).length / 85) * 15.6 + 6));
+// The notice's wrapped, justified paragraph style (C18 of the template).
+const WRAP = 38;
+
+/**
+ * The notice to the contractor of a suspension, continuance or resumption memo `m` as an .xlsx on the district's own
+ * form (shared/notice-template.xlsx): dated `date`, to `to` ({name, position, address}) of `contractor`, with the
+ * memo's signatories `sig` (prepared, then checked, recommending and approving as m.roles).
+ */
+export async function noticeXlsx(template, m, date, to, sig, contractor, project) {
+  const n = m.notice, files = await unzip(template, true), utf8 = new TextDecoder();
+  const put = (name, f) => { files[name] = new TextEncoder().encode(f(utf8.decode(files[name]))); };
+  const who = r => signatoryOf(sig, r), [checked, recommending, approving] = m.roles.map(who), prepared = sig.prepared || {};
+  const lines = String(to.address || '').split('\n').map(x => x.trim()).filter(Boolean);
+  const signer = (col, row, p) => [[`${col}${row}`, (p.name || '').toUpperCase()], [`${col}${row + 1}`, p.position || ''], [`${col}${row + 2}`, p.office || '']];
+  const wro = n.items.length > 0;
+  const cells = [
+    ['B5', n.title], ['E6', (project.name || '').toUpperCase()], ['E7', (project.location || '').toUpperCase()], ['E8', longDate(date).toUpperCase()],
+    ['C11', (to.name || '').toUpperCase()], ['C12', to.position || ''], ['C13', contractor || ''], ['C14', lines[0] || ''], ['C15', lines.slice(1).join(', ')],
+    ['J11', `FULL ${n.box}`], ['J13', `PARTIAL ${n.box}`],
+    ['C18', n.body],
+    // A suspension's receipt paragraph follows the order; a resumption's comes after what to submit.
+    ['C20', wro ? n.intro : n.ack, wro ? null : WRAP],
+    ...n.items.flatMap((x, i) => [[`C${21 + i}`, `${i + 1}.`], [`D${21 + i}`, x]]),
+    ['C26', wro ? [n.ack, n.moa].filter(Boolean).join(' ') : n.moa],
+    ...signer('C', 31, prepared), ...signer('J', 31, checked),
+    ['J40', (contractor || '').toUpperCase()],
+    ...signer('C', 54, recommending), ...signer('J', 54, approving),
+  ];
+  put('xl/worksheets/sheet1.xml', x => {
+    let t = fitRow(setCells(x, cells), 18, n.body, 30);
+    // A suspension has nothing to submit: its rows close up under the receipt paragraph.
+    if (!wro) t = [21, 22, 23, 24, 25].reduce((u, r) => rowHeight(u, r, 3), fitRow(t, 20, n.ack));
+    return fitRow(t, 26, cells.find(c => c[0] === 'C26')[1], 18);
+  });
+  // The full / partial boxes: Excel reads the control's state, older readers the VML's.
+  [[1, '4097', !n.partial], [2, '4098', n.partial]].forEach(([i, id, on]) => {
+    put(`xl/ctrlProps/ctrlProp${i}.xml`, x => x.replace(' checked="Checked"', '').replace('objectType="CheckBox"', `objectType="CheckBox"${on ? ' checked="Checked"' : ''}`));
+    put('xl/drawings/vmlDrawing1.vml', x => x.replace(new RegExp(`id="_x0000_s${id}"[\\s\\S]*?</v:shape>`), shape => shape.replace(/\s*<x:Checked>1<\/x:Checked>/, '')
+      .replace('<x:NoThreeD/>', on ? '<x:Checked>1</x:Checked><x:NoThreeD/>' : '<x:NoThreeD/>')));
+  });
+  const sheetName = m.short.replace(/[\\/?*[\]:']/g, '').slice(0, 31);
+  for (const name of ['xl/workbook.xml', 'docProps/app.xml']) put(name, x => x.replaceAll('Notice', sheetName));
+  return globalThis.SheetExport.zip(Object.entries(files));
+}

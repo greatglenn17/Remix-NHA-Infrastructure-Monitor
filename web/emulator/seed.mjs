@@ -228,6 +228,8 @@ await record(rid(20), 'developer_requests', A, [engineer], { requestType: 'Time 
   dateReceived: '2026-11-02', datePackaged: '', requestFileUrl: requestScan });
 await record(rid(21), 'developer_requests', A, [engineer], { requestType: 'Variation Order', details: '', dateRequested: '2026-07-01',
   dateReceived: '2026-07-03', datePackaged: '2026-07-20', requestFileUrl: '' });
+await record(rid(400), 'developer_requests', A, [engineer], { requestType: 'Work Resumption Order', details: '1', dateRequested: '2026-08-14',
+  dateReceived: '2026-08-15', datePackaged: '', requestFileUrl: '' });
 // November's unworkable days as the contractor declared them: Nov 3 for rain, Nov 5 for heat index. October has none,
 // so its Weather view and monthly report say the contractor declared none.
 await record(rid(22), 'unworkable_declarations', A, [engineer], { month: '2026-11', notice: 'Text to the PE, Nov 5',

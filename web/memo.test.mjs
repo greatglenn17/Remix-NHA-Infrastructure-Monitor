@@ -242,3 +242,47 @@ test('the order a developer request asks for, for its Memo button', () => {
   assert.equal(of('Variation Order', '5'), undefined);
   assert.equal(of('Request for billing'), undefined);
 });
+
+test('the notice to the contractor (xlsx) of a resumption, as the district wrote WRO 2', async () => {
+  const { noticeXlsx } = await import('./memo.js');
+  const order = docs.at(-1), m = suspensionMemo({ project, docs, order, letterDate: '2026-11-20' });
+  assert.equal(m.notice.title, 'WORK RESUMPTION ORDER NO. 2 (WRO 2)');
+  assert.equal(m.notice.body, "In view of the Contractor's letter dated November 20, 2026, requesting the resumption of the suspended works for the Construction of 3-Storey Office Building with Commercial Units for Bulacan District Office, located at Brgy. San Manuel, City of San Jose del Monte, Bulacan, you are hereby instructed to resume the suspended works effective November 22, 2026.");
+  assert.equal(m.notice.items.length, 4);
+  assert.equal(m.notice.moa, '');
+  const sig = { prepared: { name: 'Preparer', position: 'Principal Engineer C', office: 'District Office' }, principal: { name: 'Checker', position: 'Principal Architect A', office: 'District Office' },
+    district: { name: 'Recommender', position: 'Officer-in-Charge', office: 'District Office' }, regional: { name: 'Approver', position: 'Regional Manager', office: 'Region III' } };
+  const files = await unzip(await noticeXlsx(await readFile(new URL('./shared/notice-template.xlsx', import.meta.url)), m, '2026-11-23',
+    { name: 'Juan Dela Cruz', position: 'General Manager', address: 'Unit 606 Jocfer Bldg.,\nCommonwealth Ave., Quezon City' }, sig, project.contractor, project), true);
+  const sheet = new TextDecoder().decode(files['xl/worksheets/sheet1.xml']), cell = ref => new RegExp(`<c r="${ref}"[^>]*><is><t[^>]*>([^<]*)</t>`).exec(sheet)?.[1];
+  assert.equal(cell('B5'), 'WORK RESUMPTION ORDER NO. 2 (WRO 2)');
+  assert.equal(cell('E8'), 'NOVEMBER 23, 2026');
+  assert.equal(cell('C11'), 'JUAN DELA CRUZ');
+  assert.equal(cell('C15'), 'Commonwealth Ave., Quezon City');
+  assert.equal(cell('J11'), 'FULL RESUMPTION');
+  assert.equal(cell('D24'), 'Proposed revised PERT-CPM and Bar Chart');
+  assert.deepEqual(['C31', 'J31', 'C54', 'J54', 'J40'].map(cell), ['PREPARER', 'CHECKER', 'RECOMMENDER', 'APPROVER', 'LAK-K BUILDERS CO.']);
+  assert.match(new TextDecoder().decode(files['xl/ctrlProps/ctrlProp1.xml']), /checked="Checked"/);
+  assert.doesNotMatch(new TextDecoder().decode(files['xl/ctrlProps/ctrlProp2.xml']), /checked/);
+  const vml = new TextDecoder().decode(files['xl/drawings/vmlDrawing1.vml']);
+  assert.deepEqual(vml.split('<v:shape id=').slice(1).map(x => x.includes('<x:Checked>1</x:Checked>')), [true, false]);
+  assert.match(new TextDecoder().decode(files['xl/workbook.xml']), /name="WRO No. 2"/);
+  assert.equal((sheet.match(/<row r="18"[^>]*>/)[0].match(/ ht=/g) || []).length, 1);
+});
+
+test('a CBIA suspension notice ends with the MOA line; the contract mode picks the law a CTE or VO cites', async () => {
+  const { contractModeOf } = await import('./memo.js');
+  const m = suspensionMemo({ project, docs, order: docs[0], mode: 'CBIA' });
+  assert.equal(m.notice.body, 'You are hereby directed to suspend construction operations for a period of ninety (90) calendar days effective April 10, 2025 due to the need to conduct the necessary soil tests.');
+  assert.equal(m.notice.moa, 'This shall form part of the Memorandum of Agreement.');
+  assert.match(suspensionMemo({ project, docs, order: docs[1] }).notice.body, /^You are hereby directed to suspend construction operations for another seventy-five \(75\) calendar days effective July 9, 2025/);
+  const cte = mode => orderMemo({ project, docs, order: docs[7], mode }).justification;
+  assert.match(cte('R.A. 9184'), /Annex E of the Revised IRR of RA 9184/);
+  assert.match(cte('R.A. 12009'), /Section 71\.2\.3 of the IRR of R\.A\. 12009/);
+  assert.doesNotMatch(cte('R.A. 12009'), /9184/);
+  assert.match(orderMemo({ project, docs, order: docs[6], mode: 'R.A. 12009' }).justification, /Section 71\.2\.1 of the IRR of R\.A\. 12009/);
+  assert.equal(contractModeOf({}, { projectType: 'Housing' }), 'CBIA');
+  assert.equal(contractModeOf({}, project), 'R.A. 9184');
+  assert.equal(contractModeOf({ billingCbia: false, billingLaw: 'R.A. 12009' }, project), 'R.A. 12009');
+  assert.equal(contractModeOf({ contractMode: 'R.A. 12009', billingCbia: true }, project), 'R.A. 12009');
+});
