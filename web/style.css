@@ -298,6 +298,8 @@ body.signed-out main { max-width: none; padding: 0; }
 .help dt { font-size: 14px; font-weight: 600; }
 .help dd { margin: 2px 0 0; font-size: 14px; color: var(--text-2); }
 .help form { display: flex; justify-content: flex-end; margin-top: 16px; }
+.about h3 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); margin: 14px 0 4px; }
+.about p { font-size: 14px; line-height: 1.5; margin: 0 0 6px; }
 /* The house confirm (ask): the question, what it means, then Cancel and the named action; a destructive action is a rose button. */
 .ask p { font-size: 14px; color: var(--text-2); line-height: 1.5; }
 .ask .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
@@ -614,8 +616,8 @@ thead .num { font-family: inherit; }
   #side a:focus-visible { outline-offset: -2px; } /* inside the item: the sidebar scrolls in a short window, which clips anything outside */
   #side a[href="#/users"] { margin-top: auto; } /* at the foot, so it does not move when a project opens */
   /* The app's download, at the foot above Users. */
-  #side a.side-app { margin-top: auto; color: var(--link); }
-  #side a.side-app + a[href="#/users"] { margin-top: 8px; }
+  #side a.side-app { margin-top: auto; }
+  #side a.side-app ~ a[href="#/users"] { margin-top: 4px; }
   #side .tab-long, .side-name, .side-sub, .side-projects { display: none; }
   /* The audit log has its own link in the sidebar: no chip for it, and no Documents chips over it. */
   main .chips [data-chip="Audit log"], main .chips.on-audit { display: none; }
@@ -635,14 +637,10 @@ thead .num { font-family: inherit; }
   #side .side-sub a[aria-current] { color: var(--link); font-weight: 600; }
   .side-sub .chip-n { flex: none; margin-left: auto; padding: 0 6px; position: relative; } /* the count at the right edge; relative holds its hidden words */
   #side .tab-short { display: none; }
-  #side a.side-app { flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px; border-radius: 12px; color: #fff; font-weight: 400;
-    background: radial-gradient(120% 140% at 0% 0%, rgb(2 67 236 / 0.6), transparent 60%), linear-gradient(135deg, #0A1A44, #1442B8); box-shadow: 0 6px 18px rgb(2 12 40 / 0.25); }
-  #side a.side-app > .icon { font-size: 28px; color: #FFE600; }
-  #side a.side-app:hover { color: #fff; filter: brightness(1.1); }
-  .sa-text { flex: 1; min-width: 0; display: grid !important; gap: 2px; line-height: 1.3; }
-  .sa-text b { font-size: 14px; font-weight: 600; } .sa-text small { font-size: 12px; color: rgb(255 255 255 / 0.78); }
-  .sa-btn { flex-basis: 100%; display: flex !important; align-items: center; justify-content: center; gap: 6px; min-height: 36px; border-radius: 999px;
-    background: #FFE600; color: #0A1A44; font-weight: 600; font-size: 13px; }
+  #side a.side-app { gap: 8px; border: 1px dashed var(--outline); font-weight: 500; color: var(--text-2); }
+  #side a.side-app:hover { color: var(--text); border-style: solid; }
+  .sa-text { flex: 1; min-width: 0; } .sa-text small { font: 400 11px var(--mono); color: var(--text-2); margin-left: 4px; }
+  .sa-dl { display: inline-flex !important; color: var(--link); }
   .side-projects { display: grid; gap: 2px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
   .side-projects .side-name { text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; font-weight: 600; }
   #side .side-projects a { min-width: 0; min-height: 40px; font-weight: 500; align-items: center; }
