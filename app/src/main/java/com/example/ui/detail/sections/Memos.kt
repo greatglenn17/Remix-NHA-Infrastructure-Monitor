@@ -41,7 +41,6 @@ import java.util.concurrent.TimeUnit
 // saved per person in users/{uid}/memo, and the same AI draft (Cloud Function draftMemoJustification, Super Admin only).
 
 private const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 /** The signed-in user's own document [name] under users/{uid}/[folder], or null when signed out. */
 private fun userDoc(folder: String, name: String): DocumentReference? =
