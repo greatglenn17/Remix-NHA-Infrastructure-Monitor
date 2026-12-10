@@ -1,8 +1,8 @@
 {
-  "versionCode": 355,
-  "versionName": "2.8.75",
-  "releaseNotes": "v2.8.75: Download the notice to the contractor (Excel) for Work Suspension, Continuance and Resumption orders. Set each project's contract mode (CBIA, R.A. 9184 or R.A. 12009) to pick the law the memos cite. Type the signers' names on printed checklists.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.75/NHA_Monitor_v2.8.75_Build355.apk",
-  "apkSha256": "8f324d412ded6e58bc50263dbedfa8adcb7d2163ee7ecc4817967a004da3bf5c",
+  "versionCode": 356,
+  "versionName": "2.8.76",
+  "releaseNotes": "v2.8.76: Home screen: Coming up and Latest activity, like the website.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.76/NHA_Monitor_v2.8.76_Build356.apk",
+  "apkSha256": "bd84b39cfd18d3f2f25f81b611c42d9752555f308950e1d77ba2ea0bacfab8d2",
   "isMandatory": false
 }
