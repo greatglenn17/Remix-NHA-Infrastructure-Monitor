@@ -206,11 +206,23 @@ function drawSide() {
     ${m && !open?.error && open?.project !== null ? `<div class="side-group" role="group" aria-label="${esc(name || 'Project')}"><p class="side-name" aria-hidden="true">${esc(name)}</p>
       ${SECTIONS.map(([key, label, ic]) => link(`#/p/${esc(m[1])}${key === 'summary' ? '' : `/${key}`}`, ic, label, key) + sub(key, label)).join('')}
       ${audits ? link(`#/p/${esc(m[1])}/documents/audit-log`, 'history', 'Audit log', 'audit') : ''}</div>` : ''}
+    ${appCard()}
     ${admin ? link('#/users', 'manage_accounts', 'Users', 'users') : ''}`;
   // A live redraw (the project's name arriving) keeps focus on the link that had it; a new page lands by itself (land).
   const had = !s.land && side.contains(document.activeElement) && document.activeElement.getAttribute('href');
   drawOnce(side, html);
   if (had && !side.contains(document.activeElement)) side.querySelector(`a[href="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
+}
+
+// The latest Android release, from the update.json the phones check (same site); the sidebar offers its APK.
+let appRelease = null;
+fetch('update.json', { cache: 'no-cache' }).then(r => r.json()).then(u => { appRelease = u; drawSide(); }).catch(() => {});
+function appCard() {
+  const url = appRelease?.apkDownloadUrl || '';
+  if (!/^https:\/\/github\.com\/greatglenn17\//.test(url)) return ''; // only our own releases
+  return `<a class="side-app" href="${esc(url)}" rel="noopener" title="Download the NHA Monitor app for Android">${icon('phone_android')}
+    <span class="tab-short">App</span><span class="tab-long sa-text"><b>Get the Android app</b><small>Version ${esc(appRelease.versionName)}, for field updates on site</small></span>
+    <span class="tab-long sa-btn">${icon('download', 'sm')}Download</span></a>`;
 }
 
 /** Writes `html` into `el` unless it already holds exactly that (drawn here, untouched since), so an alert is read once. */
