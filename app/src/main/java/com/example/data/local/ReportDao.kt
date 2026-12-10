@@ -30,6 +30,9 @@ interface ReportDao {
     @Query("SELECT projectId, MAX(createdAtTimestamp) AS latestAt FROM weekly_reports GROUP BY projectId")
     fun getLatestWeeklyReportTimes(): Flow<List<ProjectLatestReport>>
 
+    @Query("SELECT projectId, submittedByStaff, createdAtTimestamp FROM weekly_reports")
+    fun getWeeklyReportStamps(): Flow<List<com.example.data.model.WeeklyReportStamp>>
+
     // Daily Hourly Weather
     @Query("SELECT * FROM daily_hourly_weather")
     fun getAllDailyWeather(): Flow<List<DailyHourlyWeather>>

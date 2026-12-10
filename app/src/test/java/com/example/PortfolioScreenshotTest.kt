@@ -10,6 +10,7 @@ import com.example.ui.viewmodel.PortfolioUiState
 import com.example.util.AttentionFlag
 import com.example.util.AttentionKind
 import com.example.util.AttentionLevel
+import com.example.util.HomeFeed
 import com.example.util.Portfolio
 import com.example.util.PortfolioItem
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -70,6 +71,29 @@ class PortfolioScreenshotTest {
         filter = null,
         totalProjects = items.size
     )
+
+    // Coming up and Latest activity under the attention card.
+    private val withFeed = items.map { it.project }.let { p ->
+        sample.copy(
+            upcoming = listOf(
+                HomeFeed.Due(p[1], LocalDate.of(2026, 11, 30), -10),
+                HomeFeed.Due(p[4], LocalDate.of(2027, 1, 10), 31),
+                HomeFeed.Due(p[3], LocalDate.of(2027, 8, 15), 248)
+            ),
+            activity = listOf(
+                HomeFeed.Activity(HomeFeed.Kind.BILLING, p[0], LocalDate.of(2026, 12, 10), "2nd progress billing", amount = 1_250_000.0),
+                HomeFeed.Activity(HomeFeed.Kind.UPDATE, p[2], LocalDate.of(2026, 12, 9), "Field update by Juan Dela Cruz"),
+                HomeFeed.Activity(HomeFeed.Kind.ISSUE, p[1], LocalDate.of(2026, 12, 8), "Road access flooded after heavy rain", critical = true),
+                HomeFeed.Activity(HomeFeed.Kind.ISSUE, p[4], LocalDate.of(2026, 12, 5), "Lacking permit for the septic tank", resolved = true)
+            )
+        )
+    }
+
+    @Config(qualifiers = "w411dp-h891dp")
+    @Test fun home_feed_phone_light() = capture(withFeed.copy(rows = withFeed.rows.take(1)), AppThemeMode.LIGHT)
+
+    @Config(qualifiers = "w1185dp-h743dp")
+    @Test fun home_feed_tablet_landscape_light() = capture(withFeed.copy(rows = withFeed.rows.take(1)), AppThemeMode.LIGHT)
 
     private fun capture(state: PortfolioUiState, mode: AppThemeMode, empty: Pair<String, String> = "" to "", projectsFirst: Boolean = false, statusFilter: String = "All") =
         captureRoboImage {

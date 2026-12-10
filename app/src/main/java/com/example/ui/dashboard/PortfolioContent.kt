@@ -108,7 +108,7 @@ fun PortfolioContent(
                 }
             }
 
-            if (projectsFirst && state.attention.isNotEmpty()) {
+            if (projectsFirst && (state.attention.isNotEmpty() || state.upcoming.isNotEmpty() || state.activity.isNotEmpty())) {
                 item(key = "overview_header") {
                     Text(
                         "Overview",
@@ -137,6 +137,9 @@ private fun LazyListScope.overview(
     // Hidden when nothing needs attention, so the overview has no empty box.
     if (state.attention.isNotEmpty()) item(key = "attention") {
         AttentionCard(queue = state.attention, showAll = showAllAttention, onToggleAll = onToggleAll, onOpen = onOpen)
+    }
+    if (state.upcoming.isNotEmpty() || state.activity.isNotEmpty()) item(key = "home_feed") {
+        HomeFeedCards(state.upcoming, state.activity, wide, onOpen)
     }
 }
 
