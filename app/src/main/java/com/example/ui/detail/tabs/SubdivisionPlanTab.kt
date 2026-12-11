@@ -263,6 +263,8 @@ fun SubdivisionPlanTab(
     activeRoads: List<SdpRoad>,
     lotProgressMap: Map<Long, SdpLotProgress>,
     currentUserRole: UserRole,
+    // The billings under Payments as billing references, latest first; the billing dialogs offer them.
+    billingRefs: List<String> = emptyList(),
     onUploadSdpPlan: (planName: String, pdfUrl: String, description: String) -> Unit,
     onSelectActiveVersion: (sdpPlanId: Long) -> Unit,
     onAddLot: (use: String, block: String, lot: String, unit: String, area: Double, json: String, desc: String) -> Unit,
@@ -2152,6 +2154,7 @@ fun SubdivisionPlanTab(
         GroupBillingDialog(
             progress = group.map { lotProgressMap[it] },
             onDismiss = { showGroupBilling = false },
+            billingRefs = billingRefs,
             onSubmit = { milestone, billed, reference, remarks, picks ->
                 group.filterIndexed { i, _ -> picks[i] }.forEach { onUpdateLotBillingStatus(it, milestone, billed, reference, remarks) }
                 showGroupBilling = false
@@ -2190,12 +2193,7 @@ fun SubdivisionPlanTab(
                         style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                     )
                     if (markAsBilled) {
-                        OutlinedTextField(
-                            value = billingRef,
-                            onValueChange = { billingRef = it },
-                            label = { Text("Billing Reference / Voucher No. (Optional)") },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        BillingRefField(billingRef, billingRefs) { billingRef = it }
                         OutlinedTextField(
                             value = billingRemarks,
                             onValueChange = { billingRemarks = it },
@@ -3857,6 +3855,7 @@ internal fun groupBillingPicks(progress: List<SdpLotProgress?>, milestone: Int, 
 @Composable
 private fun GroupBillingDialog(
     progress: List<SdpLotProgress?>,
+    billingRefs: List<String>,
     onDismiss: () -> Unit,
     onSubmit: (milestone: Int, billed: Boolean, reference: String, remarks: String, picks: List<Boolean>) -> Unit
 ) {
@@ -3882,7 +3881,7 @@ private fun GroupBillingDialog(
                     FilterChip(selected = !billed, onClick = { billed = false }, label = { Text("Not billed") })
                 }
                 if (billed) {
-                    OutlinedTextField(value = reference, onValueChange = { reference = it }, label = { Text("Billing Reference / Voucher No. (Optional)") }, modifier = Modifier.fillMaxWidth())
+                    BillingRefField(reference, billingRefs) { reference = it }
                     OutlinedTextField(value = remarks, onValueChange = { remarks = it }, label = { Text("Billing Remarks (Optional)") }, modifier = Modifier.fillMaxWidth())
                 }
                 Text(
@@ -3901,6 +3900,28 @@ private fun GroupBillingDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
     )
+}
+
+/** The billing reference box: typed, or picked from the billings under Payments ([refs]). */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun BillingRefField(value: String, refs: List<String>, onChange: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = open && refs.isNotEmpty(), onExpandedChange = { open = it }) {
+        OutlinedTextField(
+            value = value, onValueChange = onChange,
+            label = { Text("Billing Reference / Voucher No. (Optional)") },
+            supportingText = if (refs.isEmpty()) null else { { Text("Type it, or pick a billing under Payments") } },
+            trailingIcon = { if (refs.isNotEmpty()) ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
+            // Editable: the box takes typing and still opens the list.
+            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryEditable).fillMaxWidth().testTag("billing_ref_input")
+        )
+        ExposedDropdownMenu(expanded = open && refs.isNotEmpty(), onDismissRequest = { open = false }) {
+            refs.forEach { ref ->
+                DropdownMenuItem(text = { Text(ref) }, onClick = { onChange(ref); open = false }, contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding)
+            }
+        }
+    }
 }
 
 /** Construction status that goes with a progress %, as the progress slider sets it. */

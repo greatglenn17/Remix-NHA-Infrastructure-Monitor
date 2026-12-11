@@ -2467,6 +2467,11 @@ function lotDetail(l, inspections) {
   </div>`;
 }
 
+/** A pick of the billings under Payments (latest first) that fills the billing reference box `name`; nothing without billings. */
+const refPick = (c, name) => (c.payments.length ? `<label class="field">Billing under Payments<select data-ref-pick="${name}"><option value="">Choose a billing…</option>${
+  [...c.payments].reverse().map(p => `<option>${esc(L.billingRef(p))}</option>`).join('')}</select></label>` : '');
+const refPicked = form => form.querySelectorAll('[data-ref-pick]').forEach(pick => { pick.onchange = () => { form[pick.dataset.refPick].value = pick.value; }; });
+
 /**
  * UpdateLotProgressDialog without the lot's name and use (those are lotForm's): the progress band (a road lot's
  * state and drainage), status, activity, remarks and photos, and the M1 and M2 billing marks, saved together.
@@ -2496,7 +2501,7 @@ function editLot(c, lot) {
     <label class="field">Add photos<input type="file" name="photos" accept="image/*" multiple></label>
     <fieldset class="lot-billing"><legend>Developer billing</legend>
       ${[0, 1].map(i => `<label class="check"><input type="checkbox" name="m${i + 1}"${billed[i] ? ' checked' : ''}><span>${i ? 'M2 · 20%' : 'M1 · 80%'} billed${billed[i] ? `<br><small class="muted">${esc(info(i))}</small>` : ''}</span></label>
-      <div data-bill="${i}"><label class="field">Billing reference / voucher no. (optional)<input name="ref${i + 1}" autocomplete="off"></label>
+      <div data-bill="${i}">${refPick(c, `ref${i + 1}`)}<label class="field">Billing reference / voucher no. (optional)<input name="ref${i + 1}" autocomplete="off"></label>
         <label class="field">Billing remarks (optional)<input name="note${i + 1}" autocomplete="off"></label></div>`).join('')}
       <small class="muted">M2 can be marked once M1 is billed.</small>
     </fieldset>
@@ -2512,6 +2517,7 @@ function editLot(c, lot) {
   };
   form.m1.onchange = form.m2.onchange = billing;
   billing();
+  refPicked(form);
   // The status follows the band picked; it can still be retyped.
   form.band.onchange = () => { form.constructionStatus.value = L.statusForProgress(L.pickedProgress(pct, Number(form.band.value), road)); };
   const values = () => ({
@@ -2666,7 +2672,7 @@ function groupBilling(c, lots, done) {
     <h2>Billing for ${esc(plural(lots.length, 'lot'))}</h2>
     <label class="field">Milestone<select name="milestone"><option value="0">M1 · 80%</option><option value="1">M2 · 20%</option></select></label>
     <label class="field">Mark as<select name="mark"><option value="1">Billed</option><option value="0">Not billed</option></select></label>
-    <div data-bill><label class="field">Billing reference / voucher no. (optional)<input name="reference" autocomplete="off"></label>
+    <div data-bill>${refPick(c, 'reference')}<label class="field">Billing reference / voucher no. (optional)<input name="reference" autocomplete="off"></label>
       <label class="field">Billing remarks (optional)<input name="remarks" autocomplete="off"></label></div>
     <p class="muted small" data-count></p>
     <div class="form-foot"><p class="error" role="alert"></p>
@@ -2688,6 +2694,7 @@ function groupBilling(c, lots, done) {
   };
   form.milestone.onchange = form.mark.onchange = update;
   update();
+  refPicked(form);
   const close = () => { d.close(); d.remove(); };
   d.querySelector('[data-cancel]').onclick = close;
   d.addEventListener('cancel', e => { e.preventDefault(); close(); });

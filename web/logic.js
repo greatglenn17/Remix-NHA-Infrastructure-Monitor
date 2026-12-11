@@ -1941,6 +1941,9 @@ export const editedPaymentAudit = p => ({
  * and the phone lists them in the same order. parseInt reads a leading number as SQLite's CAST(name AS INTEGER) does.
  */
 const billingNo = p => /^\s*final/i.test(p.name || '') ? 1e9 : parseInt(p.name, 10) || 0;
+/** A billing under Payments as a lot's billing reference: "3rd billing (DV 2026-08-0199)". */
+export const billingRef = p => `${(p.name || p.billingType || 'Billing').trim()}${(p.dvNo || '').trim() ? ` (DV ${p.dvNo.trim()})` : ''}`;
+
 export const byBillingDate = payments => [...payments].sort((a, b) => String(a.date).localeCompare(String(b.date))
   || billingNo(a) - billingNo(b) || (a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0));
 
