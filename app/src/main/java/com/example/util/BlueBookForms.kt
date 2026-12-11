@@ -682,8 +682,8 @@ object BlueBookForms {
         if (com.example.data.model.isCommunityFacility(project.projectType)) return actualAbstract(project, documents, uploaded, signatories, banner, billing = period)
         val abstract = BillingAbstract.of(project, documents, payments, uploaded, period, units)
         fun money(v: Double) = "%,.2f".format(Locale.US, v)
-        // A quantity: 2 decimals at most, none when whole.
-        val quantity = java.text.DecimalFormat("#,##0.##", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = java.math.RoundingMode.HALF_UP }
+        // A quantity: always 2 decimals (1.00), as web/print.js qty.
+        val quantity = java.text.DecimalFormat("#,##0.00", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = java.math.RoundingMode.HALF_UP }
         fun qty(v: Double) = quantity.format(v)
         class Row(val amount: Double, val previous: Double, val thisPeriod: Double)
         fun sumOf(lines: List<BillingAbstract.Line>) = Row(lines.sumOf { it.amount }, lines.sumOf { it.previous }, lines.sumOf { it.thisPeriod })
@@ -793,8 +793,8 @@ object BlueBookForms {
      */
     fun actualAbstract(project: Project, documents: List<PendingDocument>, abstract: ProjectAbstract, signatories: Signatories, banner: String = "", billing: BillingAbstract.Period? = null): String {
         val overall = ProjectAbstracts.standing(project, documents, abstract).last()
-        // A quantity: 4 decimals at most, none when whole.
-        val quantity = java.text.DecimalFormat("#,##0.####", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = java.math.RoundingMode.HALF_UP }
+        // A quantity: 2 to 4 decimals (1.00, 1.2346), as web/print.js.
+        val quantity = java.text.DecimalFormat("#,##0.00##", java.text.DecimalFormatSymbols(Locale.US)).apply { roundingMode = java.math.RoundingMode.HALF_UP }
         fun n(text: String?) = "<td class='n'>${text.orEmpty()}</td>"
         fun money(v: Double?) = n(v?.let { "%,.2f".format(Locale.US, it) })
         fun qty(v: Double?) = n(v?.let { quantity.format(it) })

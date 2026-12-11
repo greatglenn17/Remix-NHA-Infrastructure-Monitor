@@ -270,7 +270,7 @@ class ProjectAbstractsTest {
         assertTrue(!html.contains("BALANCE")) // the printed abstract of the actual work has no BALANCE columns
         assertTrue(Regex("<div class='keep'>\\s*<table class='sig'>[\\s\\S]*Prepared by:[\\s\\S]*Checked by:[\\s\\S]*Approved by:").containsMatchIn(html))
         assertTrue(!html.contains("Reviewed by") && !html.contains("Recommending Approval")) // the billing abstract's signers are its own
-        has("2.1.1", "Mobilization/Demobilization", "1", "l.s.", "400,000.00", "400,000.00", "0", "0.00", "0.00%", "0.25", "100,000.00", "25.00%", "0.25", "100,000.00", "25.00%")
+        has("2.1.1", "Mobilization/Demobilization", "1.00", "l.s.", "400,000.00", "400,000.00", "0.00", "0.00", "0.00%", "0.25", "100,000.00", "25.00%", "0.25", "100,000.00", "25.00%")
         // A cell the sheet left empty stays blank, and the workbook's text is escaped.
         has("2.2.1", "Fill &amp; &lt;Compaction&gt;", "", "", "", "1,600,000.00", "", "", "", "", "", "", "", "404,000.00", "25.25%")
         has("", "GRAND TOTAL", "", "", "", "10,000,000.00", "", "", "", "", "", "", "", "1,074,000.00", "10.73%")
@@ -303,8 +303,8 @@ class ProjectAbstractsTest {
         fun prints(vararg cells: String) = assertTrue(cells.joinToString(), Regex(cells.joinToString("<td[^>]*") { ">" + Regex.escape(it) + "</td>" } + "</tr>").containsMatchIn(revised))
         assertTrue(revised.contains("<th rowspan='2' colspan='2'>QTY</th><th rowspan='3'>UNIT</th><th rowspan='2' colspan='2'>UNIT COST</th><th rowspan='2' colspan='2'>AMOUNT</th>"))
         assertTrue(revised.contains("<tr>" + "<th>Original</th><th>V.O.#1</th>".repeat(3) + "<th>QTY</th>"))
-        prints("A", "Mobilization", "1", "1", "lot", "300.00", "400.00", "300.00", "400.00", "", "", "", "", "", "", "0.5", "200.00", "50.00%")
-        prints("B", "Extra work", "", "2", "sets", "", "50.00", "", "100.00", "", "", "", "", "", "", "", "", "")
+        prints("A", "Mobilization", "1.00", "1.00", "lot", "300.00", "400.00", "300.00", "400.00", "", "", "", "", "", "", "0.50", "200.00", "50.00%")
+        prints("B", "Extra work", "", "2.00", "sets", "", "50.00", "", "100.00", "", "", "", "", "", "", "", "", "")
         prints("GRAND TOTAL", "", "", "", "", "", "300.00", "500.00", "", "", "", "", "", "", "", "200.00", "40.00%")
     }
 
