@@ -390,6 +390,7 @@ fun SubdivisionPlanTab(
     // Group select: lots that get the same progress in one save (null: off).
     var groupIds by remember { mutableStateOf<Set<Long>?>(null) }
     var showGroupProgress by remember { mutableStateOf(false) }
+    var showGroupBilling by remember { mutableStateOf(false) }
     var showGroupUse by remember { mutableStateOf(false) }
     // Setting the plan frame: two taps mark opposite corners of the plan area.
     var framing by remember { mutableStateOf(false) }
@@ -1873,6 +1874,7 @@ fun SubdivisionPlanTab(
                                         }
                                     }
                                 }
+                                TextButton(enabled = group.isNotEmpty(), onClick = { showGroupBilling = true }, modifier = Modifier.testTag("group_billing_button")) { Text("Billing") }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Button(shape = MaterialTheme.shapes.small, 
                                     enabled = group.isNotEmpty(),
@@ -2140,6 +2142,19 @@ fun SubdivisionPlanTab(
                     )
                 }
                 showGroupProgress = false
+                groupIds = null
+            }
+        )
+    }
+
+    if (showGroupBilling) {
+        val group = groupIds.orEmpty().toList()
+        GroupBillingDialog(
+            progress = group.map { lotProgressMap[it] },
+            onDismiss = { showGroupBilling = false },
+            onSubmit = { milestone, billed, reference, remarks, picks ->
+                group.filterIndexed { i, _ -> picks[i] }.forEach { onUpdateLotBillingStatus(it, milestone, billed, reference, remarks) }
+                showGroupBilling = false
                 groupIds = null
             }
         )
@@ -3822,6 +3837,65 @@ private fun GroupProgressDialog(count: Int, onDismiss: () -> Unit, onSubmit: (pr
         },
         confirmButton = {
             Button(shape = MaterialTheme.shapes.small, onClick = { onSubmit(intProgress, status, activity, remarks) }, modifier = Modifier.testTag("group_save_button")) {
+                Text("SAVE TO $count LOTS", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+    )
+}
+
+/**
+ * Which lots a group billing mark changes: not the ones that already have it, and not the ones the M1-then-M2 order
+ * rules out (M2 is billed after M1; M1 is unbilled after M2). Same rule as the website's lotsBillingSave.
+ */
+internal fun groupBillingPicks(progress: List<SdpLotProgress?>, milestone: Int, billed: Boolean): List<Boolean> = progress.map { p ->
+    val m1 = p.m1Billed; val m2 = p.m2Billed
+    (if (milestone == 2) m2 else m1) != billed && !(if (milestone == 2) billed && !m1 else !billed && m2)
+}
+
+/** One billing mark (M1 or M2, billed or not) saved to every lot picked with group select that it applies to. */
+@Composable
+private fun GroupBillingDialog(
+    progress: List<SdpLotProgress?>,
+    onDismiss: () -> Unit,
+    onSubmit: (milestone: Int, billed: Boolean, reference: String, remarks: String, picks: List<Boolean>) -> Unit
+) {
+    var milestone by remember { mutableStateOf(1) }
+    var billed by remember { mutableStateOf(true) }
+    var reference by remember { mutableStateOf("") }
+    var remarks by remember { mutableStateOf("") }
+    val picks = groupBillingPicks(progress, milestone, billed)
+    val count = picks.count { it }
+    val skipped = progress.indices.count { i -> !picks[i] && (if (milestone == 2) progress[i].m2Billed else progress[i].m1Billed) != billed }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        title = { Text("Billing for ${progress.size} lots", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = milestone == 1, onClick = { milestone = 1 }, label = { Text("M1 · 80%") })
+                    FilterChip(selected = milestone == 2, onClick = { milestone = 2 }, label = { Text("M2 · 20%") })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = billed, onClick = { billed = true }, label = { Text("Billed") })
+                    FilterChip(selected = !billed, onClick = { billed = false }, label = { Text("Not billed") })
+                }
+                if (billed) {
+                    OutlinedTextField(value = reference, onValueChange = { reference = it }, label = { Text("Billing Reference / Voucher No. (Optional)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = remarks, onValueChange = { remarks = it }, label = { Text("Billing Remarks (Optional)") }, modifier = Modifier.fillMaxWidth())
+                }
+                Text(
+                    buildString {
+                        append("$count lot${if (count == 1) "" else "s"} will be marked M$milestone ${if (billed) "billed" else "not billed"}.")
+                        if (skipped > 0) append(" $skipped left as they are: ${if (milestone == 2) "M2 can be marked once M1 is billed" else "M1 can be unbilled once M2 is not billed"}.")
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+            }
+        },
+        confirmButton = {
+            Button(shape = MaterialTheme.shapes.small, enabled = count > 0, onClick = { onSubmit(milestone, billed, if (billed) reference.trim() else "", if (billed) remarks.trim() else "", picks) }, modifier = Modifier.testTag("group_billing_save")) {
                 Text("SAVE TO $count LOTS", fontWeight = FontWeight.SemiBold)
             }
         },

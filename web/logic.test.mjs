@@ -1501,6 +1501,18 @@ test('several lots at once and inspections: one progress or use for the lots pic
   assert.deepEqual(uses.map(([, , audit]) => audit), [{ actionType: 'Lot Use Changed', details: 'Marked 2 lot(s) as Open Space: B3-L1, BRL-L1', oldValue: 'Saleable, Road Lot', newValue: 'Open Space' }, null]);
   assert.deepEqual(L.lotsUseSave([open], 'Open Space', who), []);
 
+  // Group billing: only the lots that change; M2 waits for M1, and M1 is not unbilled under M2.
+  const both = { uuid: 'lot-6', blockNumber: '3', lotNumber: '6', progress: { uuid: 'pr-6', physicalProgress: 100, billingStatus: 'BILLED', m2BillingStatus: 'BILLED' } };
+  const m1 = L.lotsBillingSave([fresh, started, both], { milestone: 0, mark: true, reference: 'DV-9', remarks: '' }, who);
+  assert.deepEqual([m1.saves.map(([lot]) => lot.uuid), m1.skipped], [['lot-1'], []]);
+  assert.deepEqual([m1.saves[0][1].changes.billingStatus, m1.saves[0][1].changes.billingReference, m1.saves[0][1].changes.physicalProgress], ['BILLED', 'DV-9', undefined]);
+  assert.deepEqual(m1.saves[0][1].audits.map(x => x.actionType), ['Developer Billing Update']);
+  const m2 = L.lotsBillingSave([fresh, started, both], { milestone: 1, mark: true }, who);
+  assert.deepEqual([m2.saves.map(([lot]) => lot.uuid), m2.skipped.map(l => l.uuid)], [['lot-2'], ['lot-1']]);
+  assert.deepEqual([m2.saves[0][1].changes.m2BillingStatus, 'billingStatus' in m2.saves[0][1].changes], ['BILLED', false]);
+  const un = L.lotsBillingSave([fresh, started, both], { milestone: 0, mark: false }, who);
+  assert.deepEqual([un.saves.map(([lot]) => lot.uuid), un.skipped.map(l => l.uuid)], [['lot-2'], ['lot-6']]);
+
   // An inspection: the snapshot with the lot's billing as it stands, its audit entry, and the lot's progress brought to it.
   const x = L.lotInspection(started, { progress: 99, constructionStatus: 'Substantially Completed', currentActivity: 'Painting', contractor: 'New Co', remarks: 'punch list' }, who);
   const ids = { uuid: 'i-1', projectUuid: 'P', assignedUids: ['u'], uid: 'me', now: 1794562200000 };
