@@ -1,8 +1,8 @@
 {
-  "versionCode": 359,
-  "versionName": "2.8.79",
-  "releaseNotes": "v2.8.79: Abstract sheets: contract duration and dates stay together; Excel banner no longer cut off.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.79/NHA_Monitor_v2.8.79_Build359.apk",
-  "apkSha256": "30db4b897d5e3a71019606a6c56c8070402272cdabe87754947e9ee544af8687",
+  "versionCode": 360,
+  "versionName": "2.8.80",
+  "releaseNotes": "v2.8.80: Excel downloads: NHA letterhead on every printed page, table header repeats, signer rows fixed.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.80/NHA_Monitor_v2.8.80_Build360.apk",
+  "apkSha256": "8e45f642adf415231653ec93712d9c0b1670b221cb58727df41deb8af4cb2b12",
   "isMandatory": false
 }
