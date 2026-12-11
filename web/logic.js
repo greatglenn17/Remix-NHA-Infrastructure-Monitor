@@ -3235,6 +3235,24 @@ function lotKept(lot) {
 export const lotsProgressSave = (lots, f, who) => lots.map(lot => [lot, lotSave(lot, { ...lotKept(lot), ...f }, who)]).filter(([, saved]) => saved);
 
 /**
+ * Group billing: marks M1 (`milestone` 0) or M2 (1) billed or not billed on the lots picked, keeping the lot form's
+ * rule that M2 is billed after M1 and M1 is unbilled after M2. Returns { saves: [[lot, lotSave's result]] for the lots
+ * it changes, skipped: the lots that rule leaves out }; a lot that already has the mark is in neither.
+ */
+export function lotsBillingSave(lots, { milestone, mark, reference = '', remarks = '' }, who) {
+  const saves = [], skipped = [];
+  for (const lot of lots) {
+    const m1 = billed(lot.progress, 'billingStatus'), m2 = billed(lot.progress, 'm2BillingStatus');
+    if ((milestone ? m2 : m1) === mark) continue;
+    if (milestone ? mark && !m1 : !mark && m2) { skipped.push(lot); continue; }
+    const f = lotKept(lot);
+    f.billing[milestone] = { billed: mark, reference, remarks };
+    saves.push([lot, lotSave(lot, f, who)]);
+  }
+  return { saves, skipped };
+}
+
+/**
  * setSdpLotUse for the lots picked: saveEdits' edits giving `use` to each lot that does not have it yet, with the app's
  * one "Lot Use Changed" entry on the first; empty when every lot already has it.
  */

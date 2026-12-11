@@ -2413,12 +2413,13 @@ function lotCard(l, editable = false, tools) {
       <button class="btn lc-more" id="lot-renum">${icon('edit', 'sm')}${L.unassigned(l) ? 'Number lots' : `Renumber Block ${esc(l.blockNumber)}`}</button></div></details>` : ''}`;
 }
 
-/** The group-select bar (the phone's "N lots selected" sheet): the lots picked get one use, or one progress update. */
+/** The group-select bar (the phone's "N lots selected" sheet): the lots picked get one use, one progress update, or one billing mark. */
 const groupCard = n => `<div class="lc-head"><b>${plural(n, 'lot')} selected</b>
     <button class="icon-btn" id="group-cancel" aria-label="Cancel">${icon('close', 'sm')}</button></div>
   <p>Click lots on the plan to add or remove them.</p>
   <div class="lc-group"><label class="field">Set use<select id="group-use"${n ? '' : ' disabled'}><option value="">Choose…</option>${L.LOT_USES.map(u => `<option>${esc(u)}</option>`).join('')}</select></label>
-    <button class="btn lc-more" id="group-update"${n ? '' : ' disabled'}>${icon('edit', 'sm')}Update progress</button></div>`;
+    <button class="btn lc-more" id="group-update"${n ? '' : ' disabled'}>${icon('edit', 'sm')}Update progress</button>
+    <button class="btn lc-more" id="group-billing"${n ? '' : ' disabled'}>${icon('receipt_long', 'sm')}Mark billed</button></div>`;
 
 /** The renumber panel (the phone's RENUMBER BLOCK PANEL): the `n` lots picked get the block typed, and numbers from where they sit. */
 function renumCard(r, n, notes) {
@@ -2651,6 +2652,60 @@ function groupProgress(c, lots, done) {
     title: `Update ${plural(lots.length, 'lot')}`, saveLabel: `Save to ${plural(lots.length, 'lot')}`,
     note: 'Every lot picked gets this progress, status, activity and remarks. Each keeps its own dates, contractor, photos and billing.',
   }, async f => { const saves = L.lotsProgressSave(freshLots(c, lots, saved), f, lotWho(c)); await saveLots(c, saves, saved); done(); return saves.length > 0; });
+}
+
+/**
+ * Mark M1 or M2 billed (or not billed) on the lots picked with group select, with one reference and remarks. Lots that
+ * already have the mark are left alone, and so are lots the M1-then-M2 order rules out; the form counts both.
+ */
+function groupBilling(c, lots, done) {
+  const saved = new Set(), who = lotWho(c);
+  const d = document.createElement('dialog');
+  d.className = 'help edit-form';
+  d.innerHTML = `<form novalidate>
+    <h2>Billing for ${esc(plural(lots.length, 'lot'))}</h2>
+    <label class="field">Milestone<select name="milestone"><option value="0">M1 · 80%</option><option value="1">M2 · 20%</option></select></label>
+    <label class="field">Mark as<select name="mark"><option value="1">Billed</option><option value="0">Not billed</option></select></label>
+    <div data-bill><label class="field">Billing reference / voucher no. (optional)<input name="reference" autocomplete="off"></label>
+      <label class="field">Billing remarks (optional)<input name="remarks" autocomplete="off"></label></div>
+    <p class="muted small" data-count></p>
+    <div class="form-foot"><p class="error" role="alert"></p>
+    <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn">Save</button></div></div>
+  </form>`;
+  const form = d.querySelector('form'), err = d.querySelector('.error'), button = d.querySelector('.btn');
+  const values = () => ({ milestone: Number(form.milestone.value), mark: form.mark.value === '1', reference: form.reference.value.trim(), remarks: form.remarks.value.trim() });
+  const update = () => {
+    const f = values(), { saves, skipped } = L.lotsBillingSave(lots, f, who), m = f.milestone ? 'M2' : 'M1';
+    const already = lots.length - saves.length - skipped.length;
+    d.querySelector('[data-bill]').style.display = f.mark ? '' : 'none';
+    d.querySelector('[data-count]').textContent = [
+      `${plural(saves.length, 'lot')} will be marked ${m} ${f.mark ? 'billed' : 'not billed'}.`,
+      already ? `${plural(already, 'lot')} already ${already === 1 ? 'is' : 'are'}.` : '',
+      skipped.length ? `${plural(skipped.length, 'lot')} left as ${skipped.length === 1 ? 'it is' : 'they are'}: ${f.milestone ? 'M2 can be marked once M1 is billed' : 'M1 can be unbilled once M2 is not billed'}.` : '',
+    ].filter(Boolean).join(' ');
+    button.textContent = saves.length ? `Save to ${plural(saves.length, 'lot')}` : 'Save';
+    button.disabled = !saves.length;
+  };
+  form.milestone.onchange = form.mark.onchange = update;
+  update();
+  const close = () => { d.close(); d.remove(); };
+  d.querySelector('[data-cancel]').onclick = close;
+  d.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (!navigator.onLine) { err.textContent = 'You are offline. Connect to the internet, then save again.'; return; }
+    button.disabled = true; err.textContent = '';
+    try {
+      const { saves } = L.lotsBillingSave(freshLots(c, lots, saved), values(), lotWho(c));
+      await saveLots(c, saves, saved);
+      close(); done(); savedNote();
+    } catch (x) {
+      err.textContent = L.errorText(x, 'This account cannot edit this project.', 'Could not save. Try again.');
+      button.disabled = false;
+    }
+  };
+  document.body.append(named(d));
+  d.showModal();
 }
 
 /** Set use for the lots picked with group select, after a confirmation; a failure is an alert, as there is no form. */
@@ -3133,6 +3188,7 @@ async function bindLots(c) {
         const saved = () => { st.group = null; drawProject(c.page); };
         document.getElementById('group-cancel').onclick = () => { st.group = null; paint(); };
         document.getElementById('group-update').onclick = () => groupProgress(c, group, saved);
+        document.getElementById('group-billing').onclick = () => groupBilling(c, group, saved);
         document.getElementById('group-use').onchange = e => groupUse(c, group, e.target, saved);
       }
       if (sel) {
