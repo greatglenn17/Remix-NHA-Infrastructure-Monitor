@@ -605,7 +605,9 @@ test('abstract of the actual work: the billing format\'s top with the tab\'s tar
   const signatories = { preparedName: 'Juan', preparedPosition: 'Engineer', checkedName: '', checkedPosition: 'District Manager', notedName: '', notedPosition: 'Regional Manager' };
   const html = P.actualAbstractHtml({ project, docs: [], abstract, signatories, banner: 'b.png' });
   const row = (...cells) => new RegExp(`${cells.map(c => `>${c.replace(/[.()%/]/g, '\\$&')}</td>`).join('<td[^>]*')}</tr>`);
-  assert.match(html, /^<img class='banner' src='b.png'/);
+  // The top is a table head of its own, so it prints over every page.
+  assert.match(html, /^<table class='pages'><thead><tr><td><img class='banner' src='b.png'/);
+  assert.match(html, /<\/table><\/td><\/tr><\/thead><tbody><tr><td>\s*<table class='apa'>/);
   assert.match(html, /<h1>ABSTRACT OF PHYSICAL ACCOMPLISHMENT<\/h1>\s*<div class='period'>As of March 14, 2025<\/div>/);
   // The contract's time is a table of its own down the right, so a long project name leaves no gap between its lines.
   assert.match(html, /PROJECT NAME<\/td><td class='pc'>:<\/td><td>P &amp; Q<\/td><td colspan='2' rowspan='4'><table><tr><td class='pl'>CONTRACT DURATION<\/td><td>: 360 C.D.<\/td><\/tr><tr><td class='pl'>DATE STARTED<\/td>/);

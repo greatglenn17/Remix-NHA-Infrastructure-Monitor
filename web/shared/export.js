@@ -225,7 +225,7 @@
   function layout(root) {
     const box = root.getBoundingClientRect(), k = scaleOf(root);
     const rows = [], cells = [], rowOf = new Map(), pics = [], heads = [];
-    const hidden = el => el.matches('.no-print, script, style, img, svg, br') || getComputedStyle(el).display === 'none';
+    const hidden = el => el.matches('.no-print, .again, script, style, img, svg, br') || getComputedStyle(el).display === 'none';
     const addRow = el => { rowOf.set(el, rows.length); return rows.push(el) - 1; };
     // The signers' lines at one height share a row: a row here is any of them, standing for all.
     const signers = tr => {
@@ -277,6 +277,16 @@
           continue;
         }
         if (hidden(child)) continue;
+        // A table only there to print the sheet's top over every page: its cells' content as the sheet's own, its
+        // head's rows repeating on every printed page.
+        if (child.matches('table.pages')) {
+          for (const tr of child.rows) {
+            const from = rows.length;
+            for (const td of tr.cells) walk(td);
+            if (tr.parentElement.tagName === 'THEAD') for (let r = from; r < rows.length; r++) heads.push(r);
+          }
+          continue;
+        }
         if (child.tagName === 'TABLE') table(child);
         else if (child.querySelector('table')) walk(child);
         else { const text = textOf(child); if (text) cells.push({ el: child, r: addRow(child), text }); }

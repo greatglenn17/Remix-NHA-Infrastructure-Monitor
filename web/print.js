@@ -243,13 +243,57 @@ export function billingAbstractHtml({ project, docs, payments, abstract, period,
   const all = sumOf(parts.flatMap(p => p.lines));
   // A billing of housing construction alone (milestone units typed, no lots) is an abstract of milestones.
   const milestones = (period.m1 > 0 || period.m2 > 0) && !(period.lots > 0) && !(period.development > 0);
-  return `${apaTop(banner, covered ? `Period covered: ${covered}` : `As of ${longDate(abstract.asOf)}`, project, docs, targetPct, Number(abstract.overallPct) || 0, milestones ? 'ABSTRACT OF MILESTONE ACCOMPLISHMENT' : 'SUMMARY OF WORK ACCOMPLISHED')}
+  return onEveryPage(apaTop(banner, covered ? `Period covered: ${covered}` : `As of ${longDate(abstract.asOf)}`, project, docs, targetPct, Number(abstract.overallPct) || 0, milestones ? 'ABSTRACT OF MILESTONE ACCOMPLISHMENT' : 'SUMMARY OF WORK ACCOMPLISHED'), `
     <table class='apa'>
-      ${apaHead()}
+      <thead>${apaHead()}</thead>
       ${parts.map(p => `${p.heading ? `<tr><td class='c'>${p.heading[0]}</td><td colspan='14'>${p.heading[1]}</td></tr>` : ''}${p.lines.map(line).join('')}${total(`Subtotal (${p.name})`, sumOf(p.lines))}`).join('')}
       ${total('GRAND TOTAL', all)}
     </table>
-    <div class='keep'>${billingSigners(signatories)}</div>`;
+    <div class='keep'>${billingSigners(signatories)}</div>`);
+}
+
+/**
+ * The sheet's `top` (banner, title, project and accomplishment) over every printed page, the `body` under it: the top
+ * is the head of a table of its own, which the browser repeats on each page (BlueBookForms.onEveryPage). The Excel
+ * download lays both out as if the table were not there and repeats the top as its print titles (shared/export.js).
+ */
+const onEveryPage = (top, body) => `<table class='pages'><thead><tr><td>${top}</td></tr></thead><tbody><tr><td>${body}</td></tr></tbody></table>`;
+
+/**
+ * Just before printing `sheet`: the top of an onEveryPage sheet again over every page, with the table's header rows,
+ * from where the rows measured on the screen would pass the page. The browser repeats a table head by itself only
+ * when it takes under a quarter of the page, which the abstracts' top does not. undoRepeatTop puts the sheet back.
+ */
+export function repeatTop(sheet) {
+  const wrap = sheet.querySelector('table.pages'), apa = wrap?.querySelector('table.apa');
+  if (!apa?.tHead || wrap.classList.contains('paged')) return;
+  const top = wrap.tHead.rows[0].cells[0], keep = apa.nextElementSibling;
+  // In CSS px: the sheet may be drawn smaller to fit the screen. A4 landscape between the browser's 10 mm margins is
+  // 716 px down; 690 leaves room for rows a little taller on paper.
+  const k = sheet.offsetWidth / sheet.getBoundingClientRect().width || 1, height = el => el.getBoundingClientRect().height * k;
+  const room = 690 - height(top) - height(apa.tHead), rows = [...apa.tBodies].flatMap(b => [...b.rows]);
+  const columns = [...rows[0]?.cells ?? []].reduce((n, c) => n + c.colSpan, 0);
+  const again = before => {
+    const tr = document.createElement('tr');
+    tr.className = 'again new';
+    tr.innerHTML = `<td colspan='${columns}'>${top.innerHTML}</td>`;
+    before.before(tr, ...[...apa.tHead.rows].map(r => Object.assign(r.cloneNode(true), { className: 'again' })));
+  };
+  wrap.classList.add('paged');
+  let used = 0;
+  for (const tr of rows) {
+    const h = height(tr);
+    if (used > 0 && used + h > room) { again(tr); used = 0; }
+    used += h;
+  }
+  // The signatures on a page of their own still have the top over them.
+  if (keep?.matches('.keep') && used + height(keep) + 12 > room) keep.insertAdjacentHTML('beforebegin', `<div class='again new'>${top.innerHTML}</div>`);
+}
+
+/** The sheet as it was before repeatTop. */
+export function undoRepeatTop(sheet) {
+  sheet.querySelectorAll('.again').forEach(n => n.remove());
+  sheet.querySelector('table.pages')?.classList.remove('paged');
 }
 
 /** The billing abstract's own four signers in one row; the last title has no colon, as on the district's sheet. */
@@ -332,13 +376,13 @@ export function actualAbstractHtml({ project, docs, abstract, signatories, banne
   const row = r => `<tr${r.kind === 'subtotal' || r.kind === 'total' ? " class='tot'" : ''}><td class='c'>${esc(r.no)}</td><td>${r.kind === 'part' || r.kind === 'group' ? `<b>${esc(r.name)}</b>` : esc(r.name)}</td>${cells(r, 0, r.qty, quantity)}<td class='c'>${esc(r.unit)}</td>`
     + `${cells(r, 1, r.unitCost, money)}${cells(r, 2, r.amount, money)}${figures(r.prev)}${figures(r.period)}${figures(r.toDate)}</tr>`;
   const asOf = `As of ${longDate(abstract.asOf)}`;
-  return `${billing ? apaTop(banner, billing.covered ? `Period covered: ${billing.covered}` : asOf, project, docs, overall.target, overall.actual, 'SUMMARY OF WORK ACCOMPLISHED')
-    : apaTop(banner, asOf, project, docs, overall.target, overall.actual)}
+  return onEveryPage(billing ? apaTop(banner, billing.covered ? `Period covered: ${billing.covered}` : asOf, project, docs, overall.target, overall.actual, 'SUMMARY OF WORK ACCOMPLISHED')
+    : apaTop(banner, asOf, project, docs, overall.target, overall.actual), `
     <table class='apa'>
       <thead>${apaHead(earlier)}</thead>
       <tbody>${rows.map(row).join('')}</tbody>
     </table>
-    <div class='keep'>${billing ? billingSigners(signatories) : signatures(signatories, 'Checked by', 'Approved by')}</div>`;
+    <div class='keep'>${billing ? billingSigners(signatories) : signatures(signatories, 'Checked by', 'Approved by')}</div>`);
 }
 
 /* ---------- The Actual Accomplishment tab's pay items (an uploaded abstract's rows, every column as in Excel) ---------- */

@@ -993,6 +993,13 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .bb table.apa-info td:nth-child(3) { width: 100%; white-space: normal; } /* a long name wraps so the right side stays on the page */
 .bb table.apa-info td[rowspan] { padding: 0; } /* the contract's time, one under the other whatever the left rows' heights */
 .bb table.apa-info table { width: auto; margin: 0; }
+.bb table.pages { margin: 0; } /* only there so its head, the sheet's top, prints over every page */
+.bb table.pages > * > tr > td { border: none; padding: 0; height: auto; }
+/* Printing (repeatTop): the top and the header rows again where each page starts, and no head repeated by the browser on top of them. */
+.bb table.pages.paged thead { display: table-row-group; }
+.bb table.pages .again.new { break-before: page; }
+.bb table.pages tr.again.new > td { border: none; padding: 0; height: auto; font-size: 9pt; } /* the sheet's own, not the table's 7.5pt */
+.bb table.apa tr.again table.apa-info td { padding: 0 1mm; }
 .bb table.apa { font-size: 7.5pt; }
 .bb svg.chart { display: block; width: 100%; height: auto; margin-top: 2mm; }
 .bb table.apa th, .bb table.apa td { padding: 1mm 0.8mm; }
