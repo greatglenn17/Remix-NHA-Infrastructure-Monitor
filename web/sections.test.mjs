@@ -70,6 +70,10 @@ test('billings by date, and two of one date keep their order when one is edited,
   const a = { uuid: 'b1', date: '2026-10-05', updatedAt: 1 }, b = { uuid: 'a9', date: '2026-10-05', updatedAt: 2 }, early = { uuid: 'z', date: '2026-09-30', updatedAt: 3 };
   assert.deepEqual(L.byBillingDate([a, b, early]).map(p => p.uuid), ['z', 'a9', 'b1']);
   assert.deepEqual(L.byBillingDate([{ ...b, updatedAt: 99 }, a, early]).map(p => p.uuid), ['z', 'a9', 'b1']);
+  // Same date: the 3rd before the 4th whatever their uuids, and the final billing last.
+  const d = '2026-11-19', fourth = { uuid: 'a', date: d, name: '4th Progress Billing (114 Housing Units - M1)' },
+    third = { uuid: 'b', date: d, name: '3rd Progress Billing - 131 Developed Lots' }, last = { uuid: '0', date: d, name: 'Final Billing' };
+  assert.deepEqual(L.byBillingDate([last, fourth, third]).map(p => p.uuid), ['b', 'a', '0']);
 });
 
 test('a project page loads every synced record type but the audit log (RecordSyncSchema.TABLES)', () => {

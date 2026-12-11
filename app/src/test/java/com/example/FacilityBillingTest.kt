@@ -138,4 +138,22 @@ class FacilityBillingTest {
             db.close()
         }
     }
+
+    @Test fun billingsOfOneDateGoByTheirNumber() = runBlocking {
+        // Same date: the 3rd before the 4th whatever their uuids, and the final billing last (byBillingDate on the website).
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<android.content.Context>(), AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val id = db.projectDao().insertProject(Project(
+                name = "P", location = "L", implementingOffice = "O", contractor = "C", scopeOfWork = "S",
+                contractCostOriginal = 10_000_000.0, contractCostRevised = 0.0, contractDurationDays = 1,
+                dateStarted = "2026-08-01", completionDateOriginal = "2026-12-31", completionDateRevised = "2026-12-31"
+            ))
+            listOf("Final Billing" to "0", "4th Progress Billing (114 Housing Units - M1)" to "a", "3rd Progress Billing - 131 Developed Lots" to "b").forEach { (name, uuid) ->
+                db.projectDao().insertProjectPayment(billing(1_000_000.0, uuid = uuid, projectId = id).copy(name = name))
+            }
+            assertEquals(listOf("b", "a", "0"), db.projectDao().getProjectPaymentsForProject(id).first().map { it.uuid })
+        } finally {
+            db.close()
+        }
+    }
 }
