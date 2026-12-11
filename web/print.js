@@ -270,6 +270,17 @@ function apaHead(earlier = 0) {
 }
 
 /**
+ * The project's lines on the left and the contract's time on the right of the abstracts' top, as rows of apa-info:
+ * the right ones in a table of their own over all the rows, so they stay one under the other when a long project name
+ * wraps (BlueBookForms.sideBySide).
+ */
+function sideBySide(left, right) {
+  const rows = Array.from({ length: Math.max(left.length, right.length) }, (_, i) => left[i] ?? ['', '']); // as many as the right's, so none stretch
+  const side = `<td colspan='2' rowspan='${rows.length}'><table>${right.map(([l, v]) => `<tr><td class='pl'>${l}</td><td>: ${esc(v)}</td></tr>`).join('')}</table></td>`;
+  return rows.map(([l, v], i) => `<tr><td class='pl'>${l}</td><td class='pc'>${l ? ':' : ''}</td><td>${esc(v)}</td>${i ? '' : side}</tr>`).join('');
+}
+
+/**
  * The top of both abstracts (BlueBookForms.apaTop): the banner, the title, the `period` line, then the project, its
  * contract (its duration and dates at the sheet's right edge) and, after a blank line, its target, actual and
  * advance/slippage, the last as the two at 2 decimals each. As on the district's sheet, the contract's own cost,
@@ -287,11 +298,10 @@ function apaTop(banner, period, project, docs, targetPct, actual, title = 'ABSTR
     <h1>${title}</h1>
     <div class='period'>${esc(period)}</div>
     <table class='apa-info'>
-      ${info('PROJECT NAME', project.name, 'CONTRACT DURATION', `${project.contractDurationDays ?? 0} C.D.`)}
-      ${info('LOCATION', project.location, 'DATE STARTED', longDate(project.dateStarted))}
-      ${info('CONTRACTOR', project.contractor, 'COMPLETION DATE', longDate(revisedDays == null ? L.effectiveCompletion(project) : project.completionDateOriginal))}
-      ${info('CONTRACT COST', peso(L.originalCost(project)), ...(time[0] ?? []))}
-      ${varied || time[1] ? info(varied ? 'REVISED CONTRACT COST' : '', varied ? peso(L.currentCost(project, docs)) : '', ...(time[1] ?? [])) : ''}
+      ${sideBySide([['PROJECT NAME', project.name], ['LOCATION', project.location], ['CONTRACTOR', project.contractor], ['CONTRACT COST', peso(L.originalCost(project))],
+        ...(varied ? [['REVISED CONTRACT COST', peso(L.currentCost(project, docs))]] : [])],
+      [['CONTRACT DURATION', `${project.contractDurationDays ?? 0} C.D.`], ['DATE STARTED', longDate(project.dateStarted)],
+        ['COMPLETION DATE', longDate(revisedDays == null ? L.effectiveCompletion(project) : project.completionDateOriginal)], ...time])}
       <tr><td colspan='5'>&nbsp;</td></tr>
       ${info('TARGET ACCOMPLISHMENT', pct(targetPct))}
       ${info('ACTUAL ACCOMPLISHMENT', pct(actual))}

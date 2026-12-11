@@ -257,7 +257,8 @@ class ProjectAbstractsTest {
         val html = BlueBookForms.actualAbstract(project, emptyList(), abstract("2025-03-14"), signatories)
         fun has(vararg cells: String) = assertTrue(cells.joinToString(), Regex(cells.joinToString("<td[^>]*") { ">" + Regex.escape(it) + "</td>" }).containsMatchIn(html))
         assertTrue(html.contains("<div class='period'>As of March 14, 2025</div>"))
-        assertTrue(html.contains("PROJECT NAME</td><td class='pc'>:</td><td>P</td><td class='pl'>CONTRACT DURATION</td><td>: 360 C.D.</td>"))
+        // The contract's time is a table of its own down the right, so a long project name leaves no gap between its lines.
+        assertTrue(html.contains("PROJECT NAME</td><td class='pc'>:</td><td>P</td><td colspan='2' rowspan='4'><table><tr><td class='pl'>CONTRACT DURATION</td><td>: 360 C.D.</td></tr><tr><td class='pl'>DATE STARTED</td>"))
         // Without a bar chart the target is the project's stored one; the actual is the abstract's, not what was billed.
         // One blank line between the contract cost and the target.
         assertTrue(Regex("CONTRACT COST</td>.*</tr>\\s*<tr><td colspan='5'>&nbsp;</td></tr>\\s*<tr><td class='pl'>TARGET ACCOMPLISHMENT").containsMatchIn(html))
@@ -285,11 +286,12 @@ class ProjectAbstractsTest {
         val top = BlueBookForms.actualAbstract(project, orders, abstract("2025-03-14"), signatories)
         assertTrue(top.contains("CONTRACT DURATION</td><td>: 360 C.D.</td>"))
         assertTrue(top.contains("COMPLETION DATE</td><td>: December 31, 2025</td>"))
-        assertTrue(top.contains("CONTRACT COST</td><td class='pc'>:</td><td>Php 10,000,000.00</td><td class='pl'>REVISED CONTRACT DURATION</td><td>: 360 C.D. + 30 C.D. (T.E. 1) = 390 C.D.</td>"))
-        assertTrue(top.contains("REVISED CONTRACT COST</td><td class='pc'>:</td><td>Php 10,500,000.00</td><td class='pl'>REVISED COMPLETION DATE</td><td>: January 25, 2026</td>"))
+        assertTrue(top.contains("COMPLETION DATE</td><td>: December 31, 2025</td></tr><tr><td class='pl'>REVISED CONTRACT DURATION</td><td>: 360 C.D. + 30 C.D. (T.E. 1) = 390 C.D.</td></tr><tr><td class='pl'>REVISED COMPLETION DATE</td><td>: January 25, 2026</td></tr></table>"))
+        assertTrue(top.contains("CONTRACT COST</td><td class='pc'>:</td><td>Php 10,000,000.00</td></tr><tr><td class='pl'>REVISED CONTRACT COST</td><td class='pc'>:</td><td>Php 10,500,000.00</td></tr>"))
         assertTrue(!html.contains("REVISED")) // nothing approved: no REVISED lines
-        // A time extension alone: no cost line beside the revised completion date.
-        assertTrue(BlueBookForms.actualAbstract(project, orders.take(1), abstract("2025-03-14"), signatories).contains("<tr><td class='pl'></td><td class='pc'></td><td></td><td class='pl'>REVISED COMPLETION DATE</td>"))
+        // A time extension alone: no cost line, an empty one on the left as long as the right's five.
+        val extended = BlueBookForms.actualAbstract(project, orders.take(1), abstract("2025-03-14"), signatories)
+        assertTrue(extended.contains("rowspan='5'>") && extended.contains("</td></tr><tr><td class='pl'></td><td class='pc'></td><td></td></tr>"))
         // An abstract in terms of a variation order prints as its sheet: Original beside V.O.#1 under QTY, UNIT COST and AMOUNT.
         val none = none3
         val revised = BlueBookForms.actualAbstract(project, emptyList(), abstract("2025-03-14").copy(rowsJson = ProjectAbstracts.rowsJson(listOf(
