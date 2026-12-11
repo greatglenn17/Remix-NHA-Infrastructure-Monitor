@@ -35,7 +35,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -61,6 +60,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import com.example.ui.components.TextButton
 
 @Composable
 fun DiscardChangesDialog(onDiscard: () -> Unit, onKeepEditing: () -> Unit) {

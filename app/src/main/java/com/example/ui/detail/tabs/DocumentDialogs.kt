@@ -22,6 +22,7 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.ui.theme.*
+import com.example.ui.components.TextButton
 
 // Add and view dialogs for related documents, used by Documents › Files; they move to the theme in v1.9.0.
 @OptIn(ExperimentalMaterial3Api::class)

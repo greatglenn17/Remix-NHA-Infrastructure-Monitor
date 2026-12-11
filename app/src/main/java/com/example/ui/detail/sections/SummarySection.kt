@@ -44,6 +44,7 @@ import com.example.util.ProjectSchedule
 import com.example.util.SdpSummary
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import com.example.ui.components.TextButton
 
 /** Summary: attention flags (only when there are any), the master profile, key dates with their orders, contract cost, and the latest weekly report with open issues. */
 @Composable
@@ -317,7 +318,7 @@ private fun LatestReportCard(report: WeeklyReport?, openIssues: Int, missingWeek
                 Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp)) {
                     Text("No report yet for this week", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     Text(missingWeek, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    TextButton(onClick = onAddWeeklyReport, contentPadding = PaddingValues(horizontal = 0.dp), modifier = Modifier.testTag("summary_add_weekly_report")) {
+                    TextButton(onClick = onAddWeeklyReport, modifier = Modifier.testTag("summary_add_weekly_report")) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Add weekly report")

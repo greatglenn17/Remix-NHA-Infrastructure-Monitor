@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.UserAccount
 import com.example.ui.theme.*
+import com.example.ui.components.TextButton
 
 @Composable
 fun EditProfileDialog(

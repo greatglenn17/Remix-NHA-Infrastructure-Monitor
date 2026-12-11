@@ -43,6 +43,7 @@ import com.example.ui.theme.LocalNHAColors
 import com.example.ui.detail.sections.Field
 import com.example.util.FormValidation
 import com.example.utils.CurrencyFormatter
+import com.example.ui.components.TextButton
 
 // Add-billing and scanned-DV dialogs, used by the Money section.
 /** Adds a billing, or with [existing] edits every field of that one. Balances are left to the caller. */
