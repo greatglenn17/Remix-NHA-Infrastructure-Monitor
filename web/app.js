@@ -2375,7 +2375,7 @@ function lotsView(c) {
     ${st.frame ? `<div class="lot-draw" role="group" aria-label="Plan area for printing"><p class="muted small" id="frame-hint" aria-live="polite"></p>
       <button class="text-btn" id="frame-close">Close</button><button class="text-btn" id="frame-page">Whole page</button><button class="text-btn" id="frame-fit">Fit to lots</button></div>` : ''}
     ${site.lots.length || busy ? `<div class="lot-frame"><div class="lot-viewer${busy ? ' drawing' : ''}" id="lot-plan">
-      <div class="lot-stage" id="lot-stage"><p class="muted lot-wait">Drawing the plan…</p></div>
+      <div class="lot-stage" id="lot-stage"></div><p class="lot-wait">${loading('Drawing the plan…')}</p>
       <p class="wheel-hint" id="wheel-hint" aria-hidden="true">Hold ${MAC ? '⌘' : 'Ctrl'} and scroll to zoom</p>
     </div><div class="lot-card" id="lot-card" hidden></div>
     <div class="zoom-bar" id="zoom-bar" role="group" aria-label="Zoom">

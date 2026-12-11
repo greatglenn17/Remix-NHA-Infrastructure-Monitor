@@ -102,7 +102,7 @@ fun ProjectDetailScreen(
 
     if (project == null) {
         Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            com.example.ui.theme.LoadingPicture("Loading project…")
         }
         return
     }

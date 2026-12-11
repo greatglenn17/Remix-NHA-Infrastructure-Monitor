@@ -1222,8 +1222,8 @@ fun SubdivisionPlanTab(
                 }
 
                 if (isLoadingPdf) {
-                    // The plan's place shimmers while the PDF is fetched and drawn.
-                    Box(Modifier.fillMaxSize().padding(16.dp).clip(RoundedCornerShape(12.dp)).shimmer())
+                    // The loading picture (crane, house, NHA sign) while the PDF is fetched and drawn, as on the website.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingPicture("Drawing the plan…") }
                 } else if (pdfError != null) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(pdfError!!, color = LocalNHAColors.current.behind)
