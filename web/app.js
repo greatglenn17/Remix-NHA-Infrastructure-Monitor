@@ -344,6 +344,9 @@ onAuthStateChanged(auth, async user => {
 });
 
 window.addEventListener('hashchange', () => s.user && route());
+// A print page's top over every printed page (P.repeatTop), for Print and the browser's own Ctrl+P alike.
+window.addEventListener('beforeprint', () => { const sheet = document.getElementById('sheet'); if (sheet) P.repeatTop(sheet); });
+window.addEventListener('afterprint', () => { const sheet = document.getElementById('sheet'); if (sheet) P.undoRepeatTop(sheet); });
 
 // #/p/<project>[/progress|/chart|/actual[/<as-of date>|/monthly[/<date>]]|/payments|/documents|/print/<weekly report>|/drive]
 const PAGE = /^#\/p\/([\w-]+)(?:\/(progress|chart|actual|payments|documents|print|drive)(?:\/(monthly\/[\d-]*|[\w-]+))?)?$/;
