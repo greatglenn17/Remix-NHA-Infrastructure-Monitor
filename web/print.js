@@ -280,10 +280,11 @@ export function repeatTop(sheet) {
     before.before(tr, ...[...apa.tHead.rows].map(r => Object.assign(r.cloneNode(true), { className: 'again' })));
   };
   wrap.classList.add('paged');
-  let used = 0;
+  let used = 0, last = null;
   for (const tr of rows) {
     const h = height(tr);
-    if (used > 0 && used + h > room) { again(tr); used = 0; }
+    if (used > 0 && used + h > room) { again(tr); last.classList.add('end'); used = 0; }
+    last = tr;
     used += h;
   }
   // The signatures on a page of their own still have the top over them.
@@ -293,6 +294,7 @@ export function repeatTop(sheet) {
 /** The sheet as it was before repeatTop. */
 export function undoRepeatTop(sheet) {
   sheet.querySelectorAll('.again').forEach(n => n.remove());
+  sheet.querySelectorAll('tr.end').forEach(n => n.classList.remove('end'));
   sheet.querySelector('table.pages')?.classList.remove('paged');
 }
 
