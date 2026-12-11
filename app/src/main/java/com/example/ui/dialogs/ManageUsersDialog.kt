@@ -50,7 +50,7 @@ fun ManageUsersDialog(
                 message?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.secondary) }
                 when {
                     !loaded -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        com.example.ui.theme.LoadingLogo(18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("Loading users… (needs internet)", style = MaterialTheme.typography.bodySmall)
                     }

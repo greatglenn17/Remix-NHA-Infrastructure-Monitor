@@ -8,10 +8,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -26,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 
@@ -84,6 +87,13 @@ fun LoadingPicture(text: String, modifier: Modifier = Modifier) {
             drawPath(Path().apply { moveTo(54f, 48f); lineTo(76f, 34f); lineTo(98f, 48f); close() }, Roof, alpha = shown(0.88f))
         }
     }
+}
+
+/** The small loading mark where the picture does not fit (buttons, rows): the NHA logo turning; the text beside it says what loads. */
+@Composable
+fun LoadingLogo(size: Dp = 20.dp, modifier: Modifier = Modifier) {
+    val turn by rememberInfiniteTransition(label = "logo").animateFloat(0f, 360f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "turn")
+    Image(painterResource(R.drawable.ic_nha_logo), contentDescription = null, modifier = modifier.size(size).rotate(turn))
 }
 
 private fun DrawScope.box(x: Float, y: Float, w: Float, h: Float, c: Color, a: Float = 1f) =

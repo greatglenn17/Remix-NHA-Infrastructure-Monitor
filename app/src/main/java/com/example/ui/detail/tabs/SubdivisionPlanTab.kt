@@ -694,7 +694,7 @@ fun SubdivisionPlanTab(
                                 modifier = Modifier.height(32.dp).testTag("find_lots_button")
                             ) {
                                 if (isDetecting) {
-                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                    LoadingLogo(14.dp)
                                 } else {
                                     Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp))
                                 }
