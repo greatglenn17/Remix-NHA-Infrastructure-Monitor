@@ -227,7 +227,7 @@ fun ChecklistDialog(project: Project, documents: List<PendingDocument>, payments
             }, modifier = Modifier.testTag("save_checklist_button")) { Text("Save ticks") }
         },
         dismissButton = {
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onDismiss) { Text("Close") }
                 // GLENN: the checklist prints on its circular's form, the ticks marked; Prepared by is the memos' preparer.
                 TextButton(enabled = lists != null && !printing, onClick = {

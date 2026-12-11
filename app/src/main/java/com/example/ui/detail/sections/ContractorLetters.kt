@@ -133,6 +133,7 @@ fun LetterFileField(
             Spacer(Modifier.width(6.dp))
             Text(attachedLabel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = { openFile(file) }) { Text("View") }
+            Spacer(Modifier.width(8.dp))
             TextButton(onClick = { onChange("") }, modifier = Modifier.testTag("${tag}_remove")) { Text("Remove") }
         }
     } else {

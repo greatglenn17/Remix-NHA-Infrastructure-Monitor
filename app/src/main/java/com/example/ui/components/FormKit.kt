@@ -201,7 +201,7 @@ fun DateField(
                 }) { Text("OK") }
             },
             dismissButton = {
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (clearable) TextButton(onClick = { onValueChange(""); open = false }) { Text("Clear") }
                     TextButton(onClick = { open = false }) { Text("Cancel") }
                 }

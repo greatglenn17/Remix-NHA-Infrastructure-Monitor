@@ -21,7 +21,6 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -212,17 +211,13 @@ fun LoginScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (isSignUpMode) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .align(Alignment.Start)
-                                .clickable { isSignUpMode = false; onClearError() }
-                                .padding(vertical = 8.dp)
-                                .testTag("tab_sign_in")
+                        TextButton(
+                            onClick = { isSignUpMode = false; onClearError() },
+                            modifier = Modifier.align(Alignment.Start).testTag("tab_sign_in")
                         ) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Back to sign in", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Text("Back to sign in", style = MaterialTheme.typography.labelLarge)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
@@ -669,15 +664,9 @@ fun LoginScreen(
                             modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
                         ) {
                             Text("Don't have an account? ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                "Create Account",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clickable { isSignUpMode = true; onClearError() }
-                                    .padding(vertical = 12.dp)
-                                    .testTag("tab_create_account")
-                            )
+                            TextButton(onClick = { isSignUpMode = true; onClearError() }, modifier = Modifier.testTag("tab_create_account")) {
+                                Text("Create Account", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                            }
                         }
                     }
                 }

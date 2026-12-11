@@ -124,7 +124,7 @@ fun OrderStatusDialog(
             TextButton(onClick = { onUpdateStatus(doc.copy(fileUrl = file), doc.status, keepOrderFields(doc.remarks, remarks)); onDismiss() }, enabled = canEdit) { Text("Save remarks") }
         },
         dismissButton = {
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canApprove) {
                     TextButton(onClick = { onDeleteDocument(doc.id); onDismiss() }) { Text("Delete", color = LocalNHAColors.current.behind) }
                 }
