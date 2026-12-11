@@ -330,6 +330,7 @@ fun ProjectDetailScreen(
                                 activeRoads = activeSdpRoads,
                                 lotProgressMap = activeSdpLotProgressMap,
                                 currentUserRole = currentUser.role,
+                                billingRefs = projectPayments.asReversed().map { p -> p.name.ifBlank { p.billingType.ifBlank { "Billing" } }.trim() + p.dvNo.trim().let { if (it.isEmpty()) "" else " (DV $it)" } },
                                 onUploadSdpPlan = { planName: String, pdfUrl: String, desc: String ->
                                     viewModel.addSdpPlan(currentProject.id, planName, pdfUrl, desc)
                                 },

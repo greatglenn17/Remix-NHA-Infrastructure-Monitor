@@ -1501,6 +1501,8 @@ test('several lots at once and inspections: one progress or use for the lots pic
   assert.deepEqual(uses.map(([, , audit]) => audit), [{ actionType: 'Lot Use Changed', details: 'Marked 2 lot(s) as Open Space: B3-L1, BRL-L1', oldValue: 'Saleable, Road Lot', newValue: 'Open Space' }, null]);
   assert.deepEqual(L.lotsUseSave([open], 'Open Space', who), []);
 
+  assert.deepEqual([L.billingRef({ name: '3rd billing', dvNo: ' 2026-08-0199 ' }), L.billingRef({ name: 'Final billing' }), L.billingRef({ billingType: 'House' })],
+    ['3rd billing (DV 2026-08-0199)', 'Final billing', 'House']);
   // Group billing: only the lots that change; M2 waits for M1, and M1 is not unbilled under M2.
   const both = { uuid: 'lot-6', blockNumber: '3', lotNumber: '6', progress: { uuid: 'pr-6', physicalProgress: 100, billingStatus: 'BILLED', m2BillingStatus: 'BILLED' } };
   const m1 = L.lotsBillingSave([fresh, started, both], { milestone: 0, mark: true, reference: 'DV-9', remarks: '' }, who);
