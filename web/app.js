@@ -1207,6 +1207,8 @@ function drawRail(items) {
   const due = L.upcomingCompletions(items.map(it => it.p), now);
   const acts = L.recentActivity(items.map(it => it.p), s.weekly, s.payments, s.issues);
   const left = n => (n < 0 ? `${-n} ${n === -1 ? 'day' : 'days'} overdue` : n === 0 ? 'Due today' : `${n} ${n === 1 ? 'day' : 'days'} left`);
+  // As many activity rows as Coming up has (at least 2), so the two boxes end near the project cards.
+  const shown = Math.max(due.length, 2);
   const KIND = { update: ['update', 'primary', '/progress/weekly'], billing: ['payments', 'billed', '/payments'], issue: ['notification_important', 'watch', '/progress/issues'] };
   const html = `
     <section class="card rail-box">
@@ -1218,15 +1220,20 @@ function drawRail(items) {
     </section>
     <section class="card rail-box">
       <h2>${icon('history')}Latest activity</h2>
-      ${acts.length ? `<ol class="feed">${acts.map(a => {
+      ${acts.length ? `<ol class="feed">${acts.map((a, i) => {
         const [ic, tone, to] = KIND[a.kind];
         const tag = a.kind === 'issue' ? (a.resolved ? ' <span class="badge lv-ok">Resolved</span>' : a.critical ? ' <span class="badge lv-behind">Critical</span>' : '') : '';
-        return `<li><a href="${go(a.id, to)}"><span class="feed-ic t-${tone}">${icon(ic, 'sm')}</span>
+        return `<li${i >= shown ? ' class="extra"' : ''}><a href="${go(a.id, to)}"><span class="feed-ic t-${tone}">${icon(ic, 'sm')}</span>
           <span class="feed-body"><span class="feed-text">${esc(a.text)}${a.amount ? ` · ${esc(L.formatPhp(a.amount))}` : ''}${tag}</span>
           <small>${esc(a.name)} · ${esc(L.displayDate(a.day))}</small></span></a></li>`;
-      }).join('')}</ol>` : '<p class="muted">Field updates, billings and issues show here once they are saved.</p>'}
+      }).join('')}</ol>${acts.length > shown ? `<button type="button" class="text-btn rail-more"><span>Show all ${acts.length}</span><span>Show fewer</span></button>` : ''}`
+        : '<p class="muted">Field updates, billings and issues show here once they are saved.</p>'}
     </section>`;
   if (rail.drawn !== html) rail.innerHTML = rail.drawn = html;
+  if (!rail.wired) {
+    rail.wired = true;
+    rail.addEventListener('click', e => { if (e.target.closest('.rail-more')) rail.classList.toggle('all'); });
+  }
 }
 
 function showTermHelp(terms = TERM_HELP) {

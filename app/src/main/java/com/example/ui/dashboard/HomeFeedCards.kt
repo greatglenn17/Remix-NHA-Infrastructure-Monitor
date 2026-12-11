@@ -8,7 +8,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -32,7 +33,8 @@ private val MONTH_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 internal fun HomeFeedCards(upcoming: List<HomeFeed.Due>, activity: List<HomeFeed.Activity>, wide: Boolean, onOpen: (Project) -> Unit) {
     val cards = listOfNotNull<@Composable (Modifier) -> Unit>(
         upcoming.takeIf { it.isNotEmpty() }?.let { { m -> ComingUpCard(it, onOpen, m) } },
-        activity.takeIf { it.isNotEmpty() }?.let { { m -> ActivityCard(it, onOpen, m) } }
+        // As many activity rows as Coming up has (at least 2), so the two cards end level.
+        activity.takeIf { it.isNotEmpty() }?.let { { m -> ActivityCard(it, maxOf(upcoming.size, 2), onOpen, m) } }
     )
     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) { cards.forEach { it(Modifier.weight(1f)) } }
     else Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { cards.forEach { it(Modifier.fillMaxWidth()) } }
@@ -89,11 +91,12 @@ private fun ComingUpCard(due: List<HomeFeed.Due>, onOpen: (Project) -> Unit, mod
 }
 
 @Composable
-private fun ActivityCard(activity: List<HomeFeed.Activity>, onOpen: (Project) -> Unit, modifier: Modifier) {
+private fun ActivityCard(activity: List<HomeFeed.Activity>, preview: Int, onOpen: (Project) -> Unit, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val colors = LocalNHAColors.current
+    var showAll by rememberSaveable { mutableStateOf(false) }
     FeedCard("Latest activity", Icons.Default.History, "home_latest_activity", modifier) {
-        activity.forEach { a ->
+        (if (showAll) activity else activity.take(preview)).forEach { a ->
             val (icon, tint) = when (a.kind) {
                 HomeFeed.Kind.UPDATE -> Icons.Default.Update to scheme.primary
                 HomeFeed.Kind.BILLING -> Icons.Default.Payments to colors.onTrack
@@ -121,6 +124,11 @@ private fun ActivityCard(activity: List<HomeFeed.Activity>, onOpen: (Project) ->
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+        if (activity.size > preview) {
+            TextButton(onClick = { showAll = !showAll }, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Text(if (showAll) "Show fewer" else "See all ${activity.size}")
             }
         }
     }
