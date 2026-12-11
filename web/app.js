@@ -94,8 +94,8 @@ const s = {
 };
 
 /** Escapes text for HTML; every value from Firestore goes through it. */
-// The loading picture (a crane raising a house) stands in for the word; the word stays for screen readers.
-const loading = what => `<img src="loading.svg" alt="" width="120" height="80"><span class="sr-only">${what}</span>`;
+// The loading picture (a crane raising a house beside an NHA signboard) stands in for the word; the word stays for screen readers.
+const loading = what => `<img src="loading.svg" alt="" width="150" height="100"><span class="sr-only">${what}</span>`;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (name, cls = '') => `<span class="icon ${cls}" aria-hidden="true">${name}</span>`;
 /**
