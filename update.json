@@ -1,8 +1,8 @@
 {
-  "versionCode": 358,
-  "versionName": "2.8.78",
-  "releaseNotes": "v2.8.78: Billings of the same date now list in order (3rd before 4th).",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.78/NHA_Monitor_v2.8.78_Build358.apk",
-  "apkSha256": "a86fa5a9b182d2a5c8776ad730a8ae896d550de88205faf6023bac7803b1e58a",
+  "versionCode": 359,
+  "versionName": "2.8.79",
+  "releaseNotes": "v2.8.79: Abstract sheets: contract duration and dates stay together; Excel banner no longer cut off.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.79/NHA_Monitor_v2.8.79_Build359.apk",
+  "apkSha256": "30db4b897d5e3a71019606a6c56c8070402272cdabe87754947e9ee544af8687",
   "isMandatory": false
 }
