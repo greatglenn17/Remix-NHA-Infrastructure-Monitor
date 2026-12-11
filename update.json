@@ -1,8 +1,8 @@
 {
-  "versionCode": 362,
-  "versionName": "2.8.82",
-  "releaseNotes": "v2.8.82: Printed abstracts: no line above the letterhead on pages 2 and up, and quantities always show 2 decimals (1.00).",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.82/NHA_Monitor_v2.8.82_Build362.apk",
-  "apkSha256": "7c8b5f135c05717fa2d641ab611b1a9e3e07964f7b7e3341fb72831d3452be95",
+  "versionCode": 363,
+  "versionName": "2.8.83",
+  "releaseNotes": "v2.8.83: New loading picture: a crane building a house beside the NHA logo, shown while a project opens and while the Lots plan loads.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.83/NHA_Monitor_v2.8.83_Build363.apk",
+  "apkSha256": "df05df2c4b582063a1cdccfb34c4803eb6e61e0331b305cb48bef82d9a537d74",
   "isMandatory": false
 }
