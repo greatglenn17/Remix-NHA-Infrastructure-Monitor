@@ -102,6 +102,10 @@
       data += `<row r="${r + 1}"${rows[r] ? ` ht="${rows[r].toFixed(2)}" customHeight="1"` : ''}>${(byRow.get(r) || []).join('')}</row>`;
     }
     const pics = model.pics || [], emu = px => Math.round(px * 9525), ext = p => (/png/.test(p.type) ? 'png' : 'jpeg');
+    // The banner as the page header, at its size on the sheet (px at 96 dpi) but no wider than the A4 page between
+    // its 0.25" margins, over the page's top margin.
+    const head = model.header, fit = head ? Math.min(1, ((model.landscape ? 11.69 : 8.27) - 0.5) * 96 / head.w) : 1;
+    const top = head ? 0.25 + head.h * fit / 96 + 0.1 : 0.25;
     // Where a picture ends, as the cell and how far into it, by the columns' and rows' own sizes: as Excel writes an
     // inserted picture. With a size alone (oneCellAnchor) some spreadsheet apps cut the banner off at its row's bottom.
     const colPx = c => Math.max(0.3, model.cols?.[c] ?? 8.43) * 7, rowPx = r => (rows[r] || 12.75) / 0.75;
@@ -114,9 +118,10 @@
       + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><sheetFormatPr defaultRowHeight="12.75"/>'
       + (cols ? `<cols>${cols}</cols>` : '') + `<sheetData>${data}</sheetData>`
       + (merges.length ? `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>` : '')
-      + '<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/>'
+      + `<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="${top.toFixed(2)}" bottom="0.25" header="${head ? 0.25 : 0}" footer="0"/>`
       + `<pageSetup paperSize="9" orientation="${model.landscape ? 'landscape' : 'portrait'}" fitToWidth="1" fitToHeight="0"/>`
-      + `${pics.length ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
+      + (head ? '<headerFooter scaleWithDoc="0" alignWithMargins="0"><oddHeader>&amp;C&amp;G</oddHeader></headerFooter>' : '')
+      + `${pics.length ? '<drawing r:id="rId1"/>' : ''}${head ? '<legacyDrawingHF r:id="rId2"/>' : ''}</worksheet>`;
     const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
       + (fmts.length ? `<numFmts count="${fmts.length}">${fmts.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${x(f)}"/>`).join('')}</numFmts>` : '')
       + `<fonts count="${fonts.length}">${fonts.join('')}</fonts><fills count="${fills.length}">${fills.join('')}</fills>`
@@ -132,17 +137,28 @@
         + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 2}" name="Picture ${i + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${i + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
         + `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(p.w)}" cy="${emu(p.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`).join('')
       + '</xdr:wsDr>';
+    // A header picture is a VML shape named for its place: CH, the header's centre.
+    const vml = head && '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">'
+      + '<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>'
+      + '<v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"><v:stroke joinstyle="miter"/>'
+      + '<v:formulas><v:f eqn="if lineDrawn pixelLineWidth 0"/><v:f eqn="sum @0 1 0"/><v:f eqn="sum 0 0 @1"/><v:f eqn="prod @2 1 2"/><v:f eqn="prod @3 21600 pixelWidth"/><v:f eqn="prod @3 21600 pixelHeight"/><v:f eqn="sum @0 0 1"/><v:f eqn="prod @6 1 2"/><v:f eqn="prod @7 21600 pixelWidth"/><v:f eqn="sum @8 21600 0"/><v:f eqn="prod @7 21600 pixelHeight"/><v:f eqn="sum @10 21600 0"/></v:formulas>'
+      + '<v:path o:extrusionok="f" gradientshapeok="t" o:connecttype="rect"/><o:lock v:ext="edit" aspectratio="t"/></v:shapetype>'
+      + `<v:shape id="CH" o:spid="_x0000_s1025" type="#_x0000_t75" style="position:absolute;margin-left:0;margin-top:0;width:${(head.w * fit * 0.75).toFixed(1)}pt;height:${(head.h * fit * 0.75).toFixed(1)}pt;z-index:1">`
+      + '<v:imagedata o:relid="rId1" o:title="National Housing Authority"/><o:lock v:ext="edit" rotation="t"/></v:shape></xml>';
+    const sheetRels = [...(pics.length ? [['rId1', 'drawing', '../drawings/drawing1.xml']] : []), ...(head ? [['rId2', 'vmlDrawing', '../drawings/vmlDrawing1.vml']] : [])];
+    const withHead = head ? [['xl/drawings/vmlDrawing1.vml', vml], ['xl/drawings/_rels/vmlDrawing1.vml.rels', rels([['rId1', 'image', `../media/header.${ext(head)}`]])], [`xl/media/header.${ext(head)}`, head.bytes]] : [];
     const withPics = pics.length ? [
-      ['xl/worksheets/_rels/sheet1.xml.rels', rels([['rId1', 'drawing', '../drawings/drawing1.xml']])],
       ['xl/drawings/drawing1.xml', drawing],
       ['xl/drawings/_rels/drawing1.xml.rels', rels(pics.map((p, i) => [`rId${i + 1}`, 'image', `../media/image${i + 1}.${ext(p)}`]))],
       ...pics.map((p, i) => [`xl/media/image${i + 1}.${ext(p)}`, p.bytes]),
     ] : [];
     const name = String(model.name || 'Sheet1').replace(/[[\]:*?/\\]/g, ' ').trim().slice(0, 31) || 'Sheet1';
+    // The table's header rows (a thead) print at the top of every page, as the sheet prints them.
+    const titles = model.titles ? `<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">'${x(name).replace(/'/g, "''")}'!$${model.titles[0] + 1}:$${model.titles[1] + 1}</definedName></definedNames>` : '';
     return zip([
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
-        + '<Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>'
+        + '<Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>'
         + (pics.length ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : '')
         + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
         + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
@@ -150,13 +166,15 @@
       ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
       ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        + `<sheets><sheet name="${x(name)}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+        + `<sheets><sheet name="${x(name)}" sheetId="1" r:id="rId1"/></sheets>${titles}</workbook>`],
       ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
         + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
       ['xl/worksheets/sheet1.xml', sheet],
       ['xl/styles.xml', styles],
+      ...(sheetRels.length ? [['xl/worksheets/_rels/sheet1.xml.rels', rels(sheetRels)]] : []),
       ...withPics,
+      ...withHead,
     ]);
   }
 
@@ -206,7 +224,7 @@
    */
   function layout(root) {
     const box = root.getBoundingClientRect(), k = scaleOf(root);
-    const rows = [], cells = [], rowOf = new Map(), pics = [];
+    const rows = [], cells = [], rowOf = new Map(), pics = [], heads = [];
     const hidden = el => el.matches('.no-print, script, style, img, svg, br') || getComputedStyle(el).display === 'none';
     const addRow = el => { rowOf.set(el, rows.length); return rows.push(el) - 1; };
     // The signers' lines at one height share a row: a row here is any of them, standing for all.
@@ -241,6 +259,7 @@
         if (hidden(tr)) continue;
         if (t.matches('table.sig')) { signers(tr); continue; }
         const r = addRow(tr);
+        if (tr.parentElement.tagName === 'THEAD') heads.push(r);
         for (const td of tr.cells) {
           if (hidden(td)) continue;
           // A cell holding a table and no text of its own is only room for that table's cells.
@@ -254,7 +273,7 @@
     const walk = el => {
       for (const child of el.children) {
         if (child.tagName === 'IMG' && !child.matches('.no-print') && getComputedStyle(child).display !== 'none' && child.getBoundingClientRect().width > 0) {
-          pics.push({ el: child, r: addRow(child), src: child.currentSrc || child.src });
+          pics.push({ el: child, r: addRow(child), src: child.currentSrc || child.src, banner: child.matches('.banner') });
           continue;
         }
         if (hidden(child)) continue;
@@ -271,15 +290,16 @@
     for (const e of [...cells, ...pics].flatMap(c => [c.x1, c.x2]).sort((a, b) => a - b)) if (!edges.length || e - edges[edges.length - 1] > 4) edges.push(e);
     const col = v => edges.reduce((best, e, i) => (Math.abs(e - v) < Math.abs(edges[best] - v) ? i : best), 0);
     // Row heights in points, top to bottom; a row ends where the next starts (a row holding a table ends where the
-    // table's first row starts). Rows starting at one height share a line: a table beside other cells (the abstracts'
-    // contract duration and dates) has its rows between theirs.
+    // table's first row starts). Rows starting at the very same height share a line: a table beside other cells (the
+    // abstracts' contract duration and dates) has its rows between theirs. A signer's line and the position just under
+    // it are rows apart, never one.
     const spans = rows.map(at), line = [], heights = [], tops = [];
     const order = spans.map((_, i) => i).sort((a, b) => spans[a].y1 - spans[b].y1 || a - b);
     let bottom = spans.length ? spans[order[0]].y1 : 0;
     order.forEach((i, k) => {
-      const s = spans[i], first = order.findIndex(j => Math.abs(spans[j].y1 - s.y1) <= 2);
+      const s = spans[i], first = order.findIndex(j => Math.abs(spans[j].y1 - s.y1) < 0.5);
       if (first < k) { line[i] = line[order[first]]; return; }
-      const mates = order.filter(j => Math.abs(spans[j].y1 - s.y1) <= 2), next = order.find(j => spans[j].y1 > s.y1 + 2);
+      const mates = order.filter(j => Math.abs(spans[j].y1 - s.y1) < 0.5), next = order.find(j => spans[j].y1 >= s.y1 + 0.5);
       if (s.y1 - bottom > 6) heights.push((s.y1 - bottom) * 0.75);
       line[i] = heights.length;
       tops.push([heights.length, s.y1]);
@@ -313,17 +333,20 @@
     }
     return {
       cols: edges.slice(1).map((e, i) => (e - edges[i]) / 7), rows: heights, cells: out, landscape: isLandscape(),
-      pics: pics.map(p => ({ r: line[p.r], c: col(p.x1), w: p.x2 - p.x1, h: p.y2 - p.y1, src: p.src })),
+      pics: pics.map(p => ({ r: line[p.r], c: col(p.x1), w: p.x2 - p.x1, h: p.y2 - p.y1, src: p.src, ...(p.banner && { banner: true }) })),
+      ...(heads.length && { titles: [Math.min(...heads.map(r => line[r])), Math.max(...heads.map(r => line[r]))] }),
     };
   }
 
   /**
    * A sheet model whose pictures are still addresses (pics: [{ r, c, c2?, src, w?, h? }]) as .xlsx bytes. A picture
    * with no size takes the width of its columns c to c2 (or `share` of it, centred) and sets its row's height. One
-   * that will not load is left out.
+   * that will not load is left out. The NHA banner (banner: true) is the page header instead, on every printed page,
+   * and its row goes.
    */
   async function workbook(model) {
     const rows = [...(model.rows || [])], pics = [];
+    let header = null, gone = null;
     for (const p of model.pics || []) {
       try {
         const [type, bytes] = await load(p.src);
@@ -339,10 +362,18 @@
           x = (across - w) / 2;
           while (x >= px[c] && c < (p.c2 ?? p.c)) x -= px[c++];
         }
-        pics.push({ r: p.r, c, x, w, h, type, bytes });
+        if (p.banner) { header = { w, h, type, bytes }; gone = p.r; } else pics.push({ r: p.r, c, x, w, h, type, bytes });
       } catch { /* the sheet goes without it */ }
     }
-    return xlsxBytes({ ...model, rows, pics });
+    let { cells, titles } = model;
+    if (gone != null) {
+      const up = r => (r > gone ? r - 1 : r);
+      rows.splice(gone, 1);
+      cells = cells.map(c => ({ ...c, r: up(c.r), ...(c.r2 != null && { r2: up(c.r2) }) }));
+      pics.forEach(p => { p.r = up(p.r); });
+      titles = titles?.map(up);
+    }
+    return xlsxBytes({ ...model, rows, cells, pics, header, titles });
   }
 
   /** The sheet `root` (or a sheet model, the bar chart's) as .xlsx bytes, its tab named `name`. */
@@ -469,7 +500,7 @@
     const num = (c, v, fmt, t, s = {}, more = {}) => cells.push({ r, c, v, fmt, t, s: { border: true, ha: 'right', ...s }, ...more });
     const head = { b: true, border: true, ha: 'center', va: 'center', fill: '#D9D9D9' };
     // The banner centred over 40% of the sheet's width, as the abstracts print it.
-    const pics = info.banner ? [{ r: r++, c: 0, c2: last, share: 0.4, src: info.banner }] : [];
+    const pics = info.banner ? [{ r: r++, c: 0, c2: last, share: 0.4, src: info.banner, banner: true }] : [];
     heights[r] = 20; put(0, info.title || 'BAR CHART/S-CURVE WITH CASH FLOW', { b: true, sz: 13, ha: 'center' }, { c2: last }); r++;
     if (info.name) { put(0, info.name, { b: true, ha: 'center' }, { c2: last }); r++; }
     for (const [a, b, c, d] of info.rows || []) { put(0, `${a}: ${b ?? ''}`, { b: false }, { c2: 1 }); if (c) put(2, `${c}: ${d ?? ''}`, {}, { c2: last }); r++; }

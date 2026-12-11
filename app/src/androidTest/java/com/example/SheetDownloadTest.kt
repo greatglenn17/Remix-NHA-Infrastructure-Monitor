@@ -63,10 +63,10 @@ class SheetDownloadTest {
     fun abstractBecomesAnExcelWorkbook() {
         val sheet = parts(make(form, BlueBookPrint.SheetFile.EXCEL, "Billing Abstract - As of Nov 6, 2026"))
         val xml = sheet.getValue("xl/worksheets/sheet1.xml")
-        listOf("SUMMARY OF WORK ACCOMPLISHED", "LAND DEVELOPMENT", "<v>1234.5</v>", "orientation=\"landscape\"", "<mergeCell ", "<drawing r:id=\"rId1\"/>").forEach { assertTrue(it, xml.contains(it)) }
+        listOf("SUMMARY OF WORK ACCOMPLISHED", "LAND DEVELOPMENT", "<v>1234.5</v>", "orientation=\"landscape\"", "<mergeCell ", "<oddHeader>&amp;C&amp;G</oddHeader>", "<legacyDrawingHF r:id=\"rId2\"/>").forEach { assertTrue(it, xml.contains(it)) }
         assertTrue(sheet.getValue("xl/workbook.xml").contains("name=\"Billing Abstract\""))
-        // The banner is in it as a picture, and the signer's name is a cell of its own, in bold, under room to sign.
-        assertTrue(sheet.containsKey("xl/media/image1.png"))
+        // The banner is the page header, on every printed page, and the signer's name is a cell of its own, in bold, under room to sign.
+        assertTrue(sheet.containsKey("xl/media/header.png"))
         val styles = sheet.getValue("xl/styles.xml")
         val fonts = Regex("<font>(.*?)</font>").findAll(styles).map { it.groupValues[1] }.toList()
         val xfs = Regex("""<xf numFmtId="\d+" fontId="(\d+)"""").findAll(styles.substringAfter("<cellXfs")).map { it.groupValues[1].toInt() }.toList()

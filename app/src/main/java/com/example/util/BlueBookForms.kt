@@ -1058,7 +1058,7 @@ object BlueBookForms {
         table.profile td.ps { font-weight: normal; padding-left: 10mm; }
         td.pc { width: 3%; }
         .sig1 { margin-top: 12mm; font-size: 10.5pt; }
-        table.apa-info td { border: none; padding: 0.3mm 1mm; height: auto; width: auto; white-space: nowrap; }
+        table.apa-info td { border: none; padding: 0 1mm; line-height: 1.5; height: auto; width: auto; white-space: nowrap; } /* no padding above or below: a wrapped name is exactly two of the lines beside it */
         /* The value takes the room between, so the contract's duration and dates sit at the sheet's right edge. */
         table.apa-info td:nth-child(3) { width: 100%; white-space: normal; } /* a long name wraps so the right side stays on the page */
         table.apa-info td[rowspan] { padding: 0; } /* the contract's time, one under the other whatever the left rows' heights */

@@ -80,12 +80,28 @@ test('the banner goes in the workbook as a picture over its row', async () => {
   assert.ok(!('xl/drawings/drawing1.xml' in none));
 });
 
+test('the NHA banner is the page header on every printed page, and the table head repeats', async () => {
+  const png = `data:image/png;base64,${Buffer.from('not really a png').toString('base64')}`;
+  const bytes = await X.xlsx({ name: "Billing Abstract", cols: [10, 20], rows: [62, 20, 12, 12, 12],
+    cells: [{ r: 1, c: 0, c2: 1, t: 'SUMMARY', s: {} }, { r: 3, c: 0, r2: 4, t: 'ITEM NO.', s: {} }], titles: [3, 4], pics: [{ r: 0, c: 0, w: 380, h: 62, src: png, banner: true }] });
+  const files = await unzip(bytes), sheet = files['xl/worksheets/sheet1.xml'];
+  // Its row goes: the title is the first row, the rest move up with it.
+  assert.ok(sheet.includes('<row r="1" ht="20.00" customHeight="1"><c r="A1"') && sheet.includes('<mergeCell ref="A3:A4"/>'));
+  assert.ok(sheet.includes('<oddHeader>&amp;C&amp;G</oddHeader>') && sheet.includes('<legacyDrawingHF r:id="rId2"/>') && !sheet.includes('<drawing '));
+  assert.ok(sheet.includes('top="1.00" bottom="0.25" header="0.25"')); // room for the banner over the first row
+  const vml = Buffer.from(bytes).toString('latin1'); // unzip reads .xml and .rels alone; the zip is stored, so the shape is in it as written
+  assert.ok(vml.includes('<v:shape id="CH"') && vml.includes('width:285.0pt;height:46.5pt'));
+  assert.ok(files['xl/drawings/_rels/vmlDrawing1.vml.rels'].includes('../media/header.png'));
+  assert.ok(files['xl/worksheets/_rels/sheet1.xml.rels'].includes('vmlDrawing') && !('xl/drawings/drawing1.xml' in files));
+  assert.ok(files['xl/workbook.xml'].includes(`<definedName name="_xlnm.Print_Titles" localSheetId="0">'Billing Abstract'!$3:$4</definedName>`));
+});
+
 test('the bar chart signers: the title, room to sign, the name in bold over a line of its own, the position', () => {
   const model = X.chartModel({ items: [{ name: 'Site works', amount: 1000, bars: [[1, 60]] }] }, {
     banner: 'blue-book-header.png',
     signers: [['Prepared by:', 'a. cruz', 'Contractor'], ['Checked by:', 'B. Reyes', 'Engineer\nNHA Bulacan'], ['Approved by:', '', '']],
   });
-  assert.deepEqual(model.pics, [{ r: 0, c: 0, c2: model.cols.length - 1, share: 0.4, src: 'blue-book-header.png' }]);
+  assert.deepEqual(model.pics, [{ r: 0, c: 0, c2: model.cols.length - 1, share: 0.4, src: 'blue-book-header.png', banner: true }]);
   const name = model.cells.find(c => c.t === 'A. CRUZ'), title = model.cells.find(c => c.t === 'Prepared by:');
   assert.ok(name.s.b);
   assert.equal(name.r, title.r + 2);
