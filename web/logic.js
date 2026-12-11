@@ -1936,11 +1936,13 @@ export const editedPaymentAudit = p => ({
 });
 
 /**
- * Billings by billing date, then by uuid (ProjectDao.getProjectPaymentsForProject, netBillings): an edit never moves
- * a billing past another of the same date, and the phone lists them in the same order.
+ * Billings by billing date, then by the number the name starts with ("3rd" before "4th", "Final ..." last), then by uuid
+ * (ProjectDao.getProjectPaymentsForProject, netBillings): an edit never moves a billing past another of the same date,
+ * and the phone lists them in the same order. parseInt reads a leading number as SQLite's CAST(name AS INTEGER) does.
  */
+const billingNo = p => /^\s*final/i.test(p.name || '') ? 1e9 : parseInt(p.name, 10) || 0;
 export const byBillingDate = payments => [...payments].sort((a, b) => String(a.date).localeCompare(String(b.date))
-  || (a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0));
+  || billingNo(a) - billingNo(b) || (a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0));
 
 /**
  * A new project_payments record as RecordSync uploads one: the ProjectPayment row without its local ids. Share and

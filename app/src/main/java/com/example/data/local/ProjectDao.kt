@@ -145,9 +145,10 @@ interface ProjectDao {
     suspend fun updateUnworkableDeclaration(record: UnworkableDeclaration)
 
     // By billing date, as the website lists them and as netBillings works out balances, so the balances run down the list.
-    // Same date: by uuid, which an edit never changes, so an edited billing keeps its place.
+    // Same date: by the number the name starts with ("3rd" before "4th", "Final ..." last), then by uuid, which an edit
+    // never changes, so an edited billing keeps its place (byBillingDate on the website).
     // A community facility's advance payment is not work billed: it is left out here and read with getAdvancePayments.
-    @Query("SELECT * FROM project_payments WHERE projectId = :projectId AND billingType != 'Advance payment' ORDER BY date ASC, uuid ASC")
+    @Query("SELECT * FROM project_payments WHERE projectId = :projectId AND billingType != 'Advance payment' ORDER BY date ASC, CASE WHEN LTRIM(name) LIKE 'final%' THEN 1000000000 ELSE CAST(name AS INTEGER) END ASC, uuid ASC")
     fun getProjectPaymentsForProject(projectId: Long): Flow<List<ProjectPayment>>
 
     @Query("SELECT * FROM project_payments WHERE projectId = :projectId AND billingType = 'Advance payment' ORDER BY date ASC, uuid ASC")
