@@ -1,8 +1,8 @@
 {
-  "versionCode": 356,
-  "versionName": "2.8.76",
-  "releaseNotes": "v2.8.76: Home screen: Coming up and Latest activity, like the website.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.76/NHA_Monitor_v2.8.76_Build356.apk",
-  "apkSha256": "bd84b39cfd18d3f2f25f81b611c42d9752555f308950e1d77ba2ea0bacfab8d2",
+  "versionCode": 357,
+  "versionName": "2.8.77",
+  "releaseNotes": "v2.8.77: Latest activity on the home screen is shorter, with See all.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.77/NHA_Monitor_v2.8.77_Build357.apk",
+  "apkSha256": "663771399e09a6515a8811905e7743358044d17d8dd2f088c365400a5dc7654f",
   "isMandatory": false
 }
