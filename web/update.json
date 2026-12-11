@@ -1,8 +1,8 @@
 {
-  "versionCode": 364,
-  "versionName": "2.8.84",
-  "releaseNotes": "v2.8.84: The small loading spinners (Sign in, Manage users, memos, Find lots) are now a turning NHA logo.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.84/NHA_Monitor_v2.8.84_Build364.apk",
-  "apkSha256": "3e6dbea42a86e173e70a9646ed16ec6da57bcabcff7753fe5b4a14300c7a7143",
+  "versionCode": 365,
+  "versionName": "2.8.85",
+  "releaseNotes": "v2.8.85: Lots: after Select more lots, a new Billing button marks M1 or M2 billed (or not billed) on all the picked lots at once.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.85/NHA_Monitor_v2.8.85_Build365.apk",
+  "apkSha256": "004c316d1d530083c7d74f8e18dc36e2d2c27936cfdf1fa8aab646ebda225e09",
   "isMandatory": false
 }
