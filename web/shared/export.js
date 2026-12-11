@@ -2,7 +2,7 @@
 // which loads this file from the app's assets: app/build.gradle.kts adds web/shared to them). One copy serves both.
 //  - Excel (.xlsx, layout + xlsxBytes): the sheet as laid out on the screen. Its tables' text goes in the cells where it
 //    stands, merged as drawn, with the bold, fills, borders and row heights; the right-aligned figures (td.n) become
-//    numbers. No pictures.
+//    numbers, and the NHA banner as a picture over its row.
 //  - Word (.doc, doc): the sheet as a single-file web page (MHTML), which Word opens as a document. Every picture is in
 //    it (the weather clocks as images), and the styles are inline.
 //  - The bar chart's Excel from the chart itself (chartModel): an item a row and its bars as filled 5-day cells under
@@ -102,6 +102,12 @@
       data += `<row r="${r + 1}"${rows[r] ? ` ht="${rows[r].toFixed(2)}" customHeight="1"` : ''}>${(byRow.get(r) || []).join('')}</row>`;
     }
     const pics = model.pics || [], emu = px => Math.round(px * 9525), ext = p => (/png/.test(p.type) ? 'png' : 'jpeg');
+    // Where a picture ends, as the cell and how far into it, by the columns' and rows' own sizes: as Excel writes an
+    // inserted picture. With a size alone (oneCellAnchor) some spreadsheet apps cut the banner off at its row's bottom.
+    const colPx = c => Math.max(0.3, model.cols?.[c] ?? 8.43) * 7, rowPx = r => (rows[r] || 12.75) / 0.75;
+    const reach = (i, off, size, px) => { let left = off + size; while (left > px(i) + 0.5) left -= px(i++); return [i, emu(Math.max(0, left))]; };
+    const anchorTo = p => { const [c, cOff] = reach(p.c, p.x || 0, p.w, colPx), [r, rOff] = reach(p.r, 0, p.h, rowPx);
+      return `<xdr:to><xdr:col>${c}</xdr:col><xdr:colOff>${cOff}</xdr:colOff><xdr:row>${r}</xdr:row><xdr:rowOff>${rOff}</xdr:rowOff></xdr:to>`; };
     const cols = (model.cols || []).map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${Math.max(0.3, w).toFixed(2)}" customWidth="1"/>`).join('');
     const sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
@@ -122,9 +128,9 @@
     const rels = (list) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
       + list.map(([id, type, target]) => `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`).join('') + '</Relationships>';
     const drawing = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-      + pics.map((p, i) => `<xdr:oneCellAnchor><xdr:from><xdr:col>${p.c}</xdr:col><xdr:colOff>${emu(p.x || 0)}</xdr:colOff><xdr:row>${p.r}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${emu(p.w)}" cy="${emu(p.h)}"/>`
+      + pics.map((p, i) => `<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>${p.c}</xdr:col><xdr:colOff>${emu(p.x || 0)}</xdr:colOff><xdr:row>${p.r}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>${anchorTo(p)}`
         + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 2}" name="Picture ${i + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${i + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
-        + `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(p.w)}" cy="${emu(p.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`).join('')
+        + `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(p.w)}" cy="${emu(p.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`).join('')
       + '</xdr:wsDr>';
     const withPics = pics.length ? [
       ['xl/worksheets/_rels/sheet1.xml.rels', rels([['rId1', 'drawing', '../drawings/drawing1.xml']])],
@@ -236,7 +242,10 @@
         if (t.matches('table.sig')) { signers(tr); continue; }
         const r = addRow(tr);
         for (const td of tr.cells) {
-          if (!hidden(td)) cells.push({ el: td, r, last: t.rows[Math.min(t.rows.length, tr.rowIndex + Math.max(1, td.rowSpan)) - 1], text: textOf(td), num: td.classList.contains('n') });
+          if (hidden(td)) continue;
+          // A cell holding a table and no text of its own is only room for that table's cells.
+          const text = textOf(td), holder = !!td.querySelector('table');
+          if (!holder || text) cells.push({ el: td, r, last: t.rows[Math.min(t.rows.length, tr.rowIndex + Math.max(1, td.rowSpan)) - 1], text, holder, num: td.classList.contains('n') });
         }
         // A table inside a cell (the weekly report's weather clocks) takes the rows under its cell's.
         for (const td of tr.cells) for (const inner of td.querySelectorAll('table')) if (inner.parentElement.closest('table') === t && !hidden(inner)) table(inner);
@@ -261,21 +270,31 @@
     const edges = [];
     for (const e of [...cells, ...pics].flatMap(c => [c.x1, c.x2]).sort((a, b) => a - b)) if (!edges.length || e - edges[edges.length - 1] > 4) edges.push(e);
     const col = v => edges.reduce((best, e, i) => (Math.abs(e - v) < Math.abs(edges[best] - v) ? i : best), 0);
-    // Row heights in points; a row ends where the next starts (a row holding a table ends where the table's first row starts).
-    const spans = rows.map(at), line = [], heights = [];
-    let bottom = spans.length ? spans[0].y1 : 0;
-    spans.forEach((s, i) => {
+    // Row heights in points, top to bottom; a row ends where the next starts (a row holding a table ends where the
+    // table's first row starts). Rows starting at one height share a line: a table beside other cells (the abstracts'
+    // contract duration and dates) has its rows between theirs.
+    const spans = rows.map(at), line = [], heights = [], tops = [];
+    const order = spans.map((_, i) => i).sort((a, b) => spans[a].y1 - spans[b].y1 || a - b);
+    let bottom = spans.length ? spans[order[0]].y1 : 0;
+    order.forEach((i, k) => {
+      const s = spans[i], first = order.findIndex(j => Math.abs(spans[j].y1 - s.y1) <= 2);
+      if (first < k) { line[i] = line[order[first]]; return; }
+      const mates = order.filter(j => Math.abs(spans[j].y1 - s.y1) <= 2), next = order.find(j => spans[j].y1 > s.y1 + 2);
       if (s.y1 - bottom > 6) heights.push((s.y1 - bottom) * 0.75);
       line[i] = heights.length;
-      const end = Math.min(s.y2, spans[i + 1]?.y1 ?? Infinity);
+      tops.push([heights.length, s.y1]);
+      const end = Math.min(Math.max(...mates.map(j => spans[j].y2)), next == null ? Infinity : spans[next].y1);
       heights.push(Math.max(1, end - s.y1) * 0.75);
       bottom = Math.max(bottom, end);
     });
+    // The last line a cell reaches down to: a long project name over two of the lines beside it.
+    const lastLine = cell => tops.reduce((n, [l, y]) => (y < cell.y2 - 2 && y >= cell.y1 - 2 ? Math.max(n, l) : n), line[cell.r]);
     const taken = new Set(), out = [];
     const free = (r1, r2, c1, c2) => { for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (taken.has(r * 16384 + c)) return false; return true; };
     for (const cell of cells) {
       const r = line[cell.r], c1 = col(cell.x1);
       let r2 = cell.last ? line[rowOf.get(cell.last) ?? cell.r] : r, c2 = Math.max(c1, col(cell.x2) - 1);
+      if (!cell.holder) r2 = Math.max(r2, lastLine(cell));
       // Cells that would overlap on the grid (drawn over each other) keep only their first cell.
       if (!free(r, r2, c1, c2)) { r2 = r; c2 = c1; if (!free(r, r, c1, c1)) continue; }
       for (let y = r; y <= r2; y++) for (let z = c1; z <= c2; z++) taken.add(y * 16384 + z);

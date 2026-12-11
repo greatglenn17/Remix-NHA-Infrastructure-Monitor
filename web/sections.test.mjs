@@ -607,7 +607,8 @@ test('abstract of the actual work: the billing format\'s top with the tab\'s tar
   const row = (...cells) => new RegExp(`${cells.map(c => `>${c.replace(/[.()%/]/g, '\\$&')}</td>`).join('<td[^>]*')}</tr>`);
   assert.match(html, /^<img class='banner' src='b.png'/);
   assert.match(html, /<h1>ABSTRACT OF PHYSICAL ACCOMPLISHMENT<\/h1>\s*<div class='period'>As of March 14, 2025<\/div>/);
-  assert.match(html, /PROJECT NAME<\/td><td class='pc'>:<\/td><td>P &amp; Q<\/td><td class='pl'>CONTRACT DURATION<\/td><td>: 360 C.D.<\/td>/);
+  // The contract's time is a table of its own down the right, so a long project name leaves no gap between its lines.
+  assert.match(html, /PROJECT NAME<\/td><td class='pc'>:<\/td><td>P &amp; Q<\/td><td colspan='2' rowspan='4'><table><tr><td class='pl'>CONTRACT DURATION<\/td><td>: 360 C.D.<\/td><\/tr><tr><td class='pl'>DATE STARTED<\/td>/);
   // Without a bar chart the target is the project's stored one; the actual is the abstract's, not what was billed.
   // One blank line between the contract cost and the target.
   assert.match(html, /CONTRACT COST<\/td>.*<\/tr>\s*<tr><td colspan='5'>&nbsp;<\/td><\/tr>\s*<tr><td class='pl'>TARGET ACCOMPLISHMENT/);
@@ -642,11 +643,12 @@ test('abstract of the actual work: the billing format\'s top with the tab\'s tar
   const top = P.actualAbstractHtml({ project: { ...project, contractCostOriginal: 1000 }, docs: orders, abstract, signatories });
   assert.match(top, /CONTRACT DURATION<\/td><td>: 360 C\.D\.<\/td>/);
   assert.match(top, /COMPLETION DATE<\/td><td>: December 31, 2025<\/td>/);
-  assert.match(top, /CONTRACT COST<\/td><td class='pc'>:<\/td><td>Php 1,000\.00<\/td><td class='pl'>REVISED CONTRACT DURATION<\/td><td>: 360 C\.D\. \+ 30 C\.D\. \(T\.E\. 1\) = 390 C\.D\.<\/td>/);
-  assert.match(top, /REVISED CONTRACT COST<\/td><td class='pc'>:<\/td><td>Php 1,500\.00<\/td><td class='pl'>REVISED COMPLETION DATE<\/td><td>: January 30, 2026<\/td>/);
+  assert.match(top, /COMPLETION DATE<\/td><td>: December 31, 2025<\/td><\/tr><tr><td class='pl'>REVISED CONTRACT DURATION<\/td><td>: 360 C\.D\. \+ 30 C\.D\. \(T\.E\. 1\) = 390 C\.D\.<\/td><\/tr><tr><td class='pl'>REVISED COMPLETION DATE<\/td><td>: January 30, 2026<\/td><\/tr><\/table>/);
+  assert.match(top, /CONTRACT COST<\/td><td class='pc'>:<\/td><td>Php 1,000\.00<\/td><\/tr><tr><td class='pl'>REVISED CONTRACT COST<\/td><td class='pc'>:<\/td><td>Php 1,500\.00<\/td><\/tr>/);
   assert.ok(!html.includes('REVISED')); // nothing approved: no REVISED lines
-  // A time extension alone: no cost line beside the revised completion date.
-  assert.match(P.actualAbstractHtml({ project, docs: orders.slice(0, 1), abstract, signatories }), /<tr><td class='pl'><\/td><td class='pc'><\/td><td><\/td><td class='pl'>REVISED COMPLETION DATE<\/td>/);
+  // A time extension alone: no cost line, an empty one on the left as long as the right's five.
+  const extended = P.actualAbstractHtml({ project, docs: orders.slice(0, 1), abstract, signatories });
+  assert.match(extended, /rowspan='5'>.*CONTRACT COST<\/td><td class='pc'>:<\/td><td>Php [\d,.]+<\/td><\/tr><tr><td class='pl'><\/td><td class='pc'><\/td><td><\/td><\/tr>\s*<tr><td colspan='5'>/);
   // An abstract in terms of a variation order prints as its sheet: Original beside V.O.#1 under QTY, UNIT COST and AMOUNT.
   const revised = P.actualAbstractHtml({ project, docs: [], signatories, abstract: { ...abstract, rowsJson: JSON.stringify([
     { ...blank, kind: 'part', no: 'I', name: 'GENERAL REQUIREMENTS', was: [[null, null, null]] },

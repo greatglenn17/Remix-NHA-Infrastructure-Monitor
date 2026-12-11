@@ -745,6 +745,17 @@ object BlueBookForms {
      * REVISED lines: "360 C.D. + 291 C.D. (T.E. 1) = 651 C.D.", the total alone when the orders' names do not give the days.
      * web/print.js apaTop.
      */
+    /**
+     * The project's lines on the left and the contract's time on the right of the abstracts' top, as rows of apa-info:
+     * the right ones in a table of their own over all the rows, so they stay one under the other when a long project
+     * name wraps (sideBySide in print.js).
+     */
+    private fun sideBySide(left: List<Pair<String, String>>, right: List<Pair<String, String>>): String {
+        val rows = List(maxOf(left.size, right.size)) { left.getOrNull(it) ?: ("" to "") } // as many as the right's, so none stretch
+        val side = "<td colspan='2' rowspan='${rows.size}'><table>${right.joinToString("") { (l, v) -> "<tr><td class='pl'>$l</td><td>: ${esc(v)}</td></tr>" }}</table></td>"
+        return rows.mapIndexed { i, (l, v) -> "<tr><td class='pl'>$l</td><td class='pc'>${if (l.isEmpty()) "" else ":"}</td><td>${esc(v)}</td>${if (i == 0) side else ""}</tr>" }.joinToString("")
+    }
+
     private fun apaTop(period: String, project: Project, documents: List<PendingDocument>, targetPct: Double, actual: Double, title: String = "ABSTRACT OF PHYSICAL ACCOMPLISHMENT"): String {
         fun info(label: String, value: String, label2: String = "", value2: String = "") =
             "<tr><td class='pl'>$label</td><td class='pc'>${if (label.isEmpty()) "" else ":"}</td><td>${esc(value)}</td><td class='pl'>$label2</td><td>${if (label2.isEmpty()) "" else ": ${esc(value2)}"}</td></tr>"
@@ -754,16 +765,15 @@ object BlueBookForms {
         val extensions = logs.extensions.filter { it.status.isEmpty() && it.days > 0 }
         val sum = if (added > 0 && extensions.sumOf { it.days } == added) "${project.contractDurationDays} C.D. + ${extensions.joinToString(" + ") { "${it.days} C.D. (T.E. ${it.no})" }} = " else ""
         val time = if (revisedDays == null) emptyList() else listOf("REVISED CONTRACT DURATION" to "$sum$revisedDays C.D.", "REVISED COMPLETION DATE" to date(logs.revisedCompletion))
-        fun right(i: Int) = time.getOrNull(i) ?: ("" to "")
+        val left = listOf("PROJECT NAME" to project.name, "LOCATION" to project.location, "CONTRACTOR" to project.contractor, "CONTRACT COST" to peso(logs.originalCost)) +
+            listOfNotNull(logs.revisedCost?.let { "REVISED CONTRACT COST" to peso(it) })
+        val right = listOf("CONTRACT DURATION" to "${project.contractDurationDays} C.D.", "DATE STARTED" to date(project.dateStarted),
+            "COMPLETION DATE" to date(if (revisedDays == null) ProjectSchedule.effectiveCompletion(project.completionDateOriginal, project.completionDateRevised) else project.completionDateOriginal)) + time
         return """
             <h1>$title</h1>
             <div class='period'>${esc(period)}</div>
             <table class='apa-info'>
-              ${info("PROJECT NAME", project.name, "CONTRACT DURATION", "${project.contractDurationDays} C.D.")}
-              ${info("LOCATION", project.location, "DATE STARTED", date(project.dateStarted))}
-              ${info("CONTRACTOR", project.contractor, "COMPLETION DATE", date(if (revisedDays == null) ProjectSchedule.effectiveCompletion(project.completionDateOriginal, project.completionDateRevised) else project.completionDateOriginal))}
-              ${info("CONTRACT COST", peso(logs.originalCost), right(0).first, right(0).second)}
-              ${if (logs.revisedCost != null || time.size > 1) info(if (logs.revisedCost != null) "REVISED CONTRACT COST" else "", logs.revisedCost?.let(::peso).orEmpty(), right(1).first, right(1).second) else ""}
+              ${sideBySide(left, right)}
               <tr><td colspan='5'>&nbsp;</td></tr>
               ${info("TARGET ACCOMPLISHMENT", pct(targetPct))}
               ${info("ACTUAL ACCOMPLISHMENT", pct(actual))}
@@ -1051,6 +1061,8 @@ object BlueBookForms {
         table.apa-info td { border: none; padding: 0.3mm 1mm; height: auto; width: auto; white-space: nowrap; }
         /* The value takes the room between, so the contract's duration and dates sit at the sheet's right edge. */
         table.apa-info td:nth-child(3) { width: 100%; white-space: normal; } /* a long name wraps so the right side stays on the page */
+        table.apa-info td[rowspan] { padding: 0; } /* the contract's time, one under the other whatever the left rows' heights */
+        table.apa-info table { width: auto; margin: 0; }
         table.apa { font-size: 7.5pt; }
         table.apa th, table.apa td { padding: 1mm 0.8mm; }
         img.banner { display: block; width: 100%; margin-bottom: 3mm; }

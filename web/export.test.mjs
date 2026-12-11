@@ -69,7 +69,9 @@ test('the banner goes in the workbook as a picture over its row', async () => {
   const files = await unzip(bytes);
   assert.ok(files['xl/worksheets/sheet1.xml'].includes('<drawing r:id="rId1"/>'));
   assert.ok(files['xl/worksheets/_rels/sheet1.xml.rels'].includes('../drawings/drawing1.xml'));
-  assert.ok(files['xl/drawings/drawing1.xml'].includes('<xdr:ext cx="1905000" cy="314325"/>'));
+  assert.ok(files['xl/drawings/drawing1.xml'].includes('<a:ext cx="1905000" cy="314325"/>'));
+  // Pinned to the cells it covers: 200 px is column A (70 px) and 130 px into B; 33 px is all in row 1 (40 pt, 53 px).
+  assert.ok(files['xl/drawings/drawing1.xml'].includes('<xdr:to><xdr:col>1</xdr:col><xdr:colOff>1238250</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>314325</xdr:rowOff></xdr:to>'));
   assert.ok(files['xl/drawings/_rels/drawing1.xml.rels'].includes('../media/image1.png'));
   assert.ok(Buffer.from(bytes).includes('xl/media/image1.pngnot really a png'));
   assert.ok(files['[Content_Types].xml'].includes('/xl/drawings/drawing1.xml'));
