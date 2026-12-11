@@ -1,8 +1,8 @@
 {
-  "versionCode": 365,
-  "versionName": "2.8.85",
-  "releaseNotes": "v2.8.85: Lots: after Select more lots, a new Billing button marks M1 or M2 billed (or not billed) on all the picked lots at once.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.85/NHA_Monitor_v2.8.85_Build365.apk",
-  "apkSha256": "004c316d1d530083c7d74f8e18dc36e2d2c27936cfdf1fa8aab646ebda225e09",
+  "versionCode": 366,
+  "versionName": "2.8.86",
+  "releaseNotes": "v2.8.86: Lots: when marking lots billed, the billing reference can be picked from the billings under Payments.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.86/NHA_Monitor_v2.8.86_Build366.apk",
+  "apkSha256": "cef51e446f55a201d37e86258e2366d93410abc5c6e598de80a6e19f4e2ec606",
   "isMandatory": false
 }
