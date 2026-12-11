@@ -94,6 +94,8 @@ const s = {
 };
 
 /** Escapes text for HTML; every value from Firestore goes through it. */
+// The loading picture (a crane raising a house) stands in for the word; the word stays for screen readers.
+const loading = what => `<img src="loading.svg" alt="" width="120" height="80"><span class="sr-only">${what}</span>`;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (name, cls = '') => `<span class="icon ${cls}" aria-hidden="true">${name}</span>`;
 /**
@@ -649,7 +651,7 @@ function renderUsers() {
     <div class="users-head"><h1>Manage users &amp; roles</h1>
       <p class="muted">A new role or approval applies the next time that person opens the app or this website.</p></div>
     <p class="note users-msg" hidden></p>
-    <ul class="user-cards" id="users"><li class="empty">Loading users…</li></ul>`;
+    <ul class="user-cards" id="users"><li class="empty">${loading('Loading users…')}</li></ul>`;
   const list = document.getElementById('users'), msg = main.querySelector('.users-msg');
   let users = [];
   const say = text => { msg.textContent = text; msg.hidden = !text; announce(text); };
@@ -978,7 +980,7 @@ async function assignForm(c) {
   d.innerHTML = `<form novalidate>
     <h2>Assign people</h2>
     <p class="muted">Ticked accounts can open this project. What they can change in it still depends on their role.</p>
-    <div class="assign-list" data-list><p class="muted">Loading accounts…</p></div>
+    <div class="assign-list" data-list><p class="empty">${loading('Loading accounts…')}</p></div>
     <div class="form-foot"><p class="error" role="alert"></p>
     <div class="actions"><button type="button" class="text-btn" data-cancel>Cancel</button><button class="btn" disabled>Save</button></div></div>
   </form>`;
@@ -1108,7 +1110,7 @@ function redrawDashboard() {
   if (!grid || !s.user) return;
   // innerHTML, not outerHTML: #grid stays, so the next good snapshot can still draw.
   if (s.projectsError) { drawOnce(grid, `<li class="empty error"><span role="alert">Could not load projects. ${esc(s.projectsError)}</span></li>`); return; }
-  if (s.projects === null || RECORD_TYPES.some(t => !s.loaded[t])) { grid.innerHTML = '<li class="empty">Loading projects…</li>'; return; }
+  if (s.projects === null || RECORD_TYPES.some(t => !s.loaded[t])) { grid.innerHTML = `<li class="empty">${loading('Loading projects…')}</li>`; return; }
 
   const mineAvailable = L.seesAll(s.claims) && s.claims.role !== 'SUPER_VIEWER';
   const all = s.projects.map(itemOf);
@@ -1290,7 +1292,7 @@ function tile(it) {
 
 function renderProject(projectUuid, section, sub) {
   const page = s.page = { id: projectUuid, project: undefined, records: null, audits: null, error: null, section, sub, chips: {}, month: null };
-  main.innerHTML = '<p class="muted">Loading project…</p>';
+  main.innerHTML = `<p class="empty">${loading('Loading project…')}</p>`;
   announce('Loading project…');
   freshScreen();
   const draw = () => drawProject(page);
@@ -3570,7 +3572,7 @@ function listenAudits(page) {
 function auditView(c) {
   if (c.page.audits === null) listenAudits(c.page);
   if (c.page.auditError) return `<p class="error" role="alert">${esc(c.page.auditError)}</p>`;
-  if (c.page.audits === undefined) return '<p class="muted">Loading audit log…</p>';
+  if (c.page.audits === undefined) return `<p class="empty">${loading('Loading audit log…')}</p>`;
   const st = auditState(c.page);
   return `<label class="field issue-q">Search<input type="search" id="audit-q" placeholder="Search audit logs (user, action, details, device)..." value="${esc(st.query)}" autocomplete="off"></label>
     <div class="chips" role="group" aria-label="Filter audit log">${L.AUDIT_FILTERS.map(f => `<button data-audit-filter="${f}" aria-pressed="${f === st.filter}">${f}</button>`).join('')}</div>
