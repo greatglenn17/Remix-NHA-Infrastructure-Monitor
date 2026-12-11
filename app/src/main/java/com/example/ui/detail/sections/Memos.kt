@@ -108,7 +108,7 @@ private fun SignerFields(s: Signer) {
 
 @Composable
 private fun Loading(text: String) = Row(verticalAlignment = Alignment.CenterVertically) {
-    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+    com.example.ui.theme.LoadingLogo(20.dp)
     Spacer(Modifier.width(12.dp))
     Text(text, style = MaterialTheme.typography.bodyMedium)
 }

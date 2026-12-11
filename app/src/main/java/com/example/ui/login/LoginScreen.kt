@@ -636,11 +636,7 @@ fun LoginScreen(
                             AnimatedContent(isLoading, transitionSpec = { Motion.fadeThrough() }, label = "submit") { loading ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                             if (loading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(22.dp),
-                                    color = MaterialTheme.colorScheme.onSecondary,
-                                    strokeWidth = 2.5.dp
-                                )
+                                com.example.ui.theme.LoadingLogo(22.dp)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = "Authenticating Account...",
