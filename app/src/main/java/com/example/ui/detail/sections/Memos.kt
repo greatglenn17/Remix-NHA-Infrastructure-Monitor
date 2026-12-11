@@ -36,6 +36,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
+import com.example.ui.components.TextButton
 
 // The website's memos on the phone (web/memo.js through MemoEngine): the same Word files, the same signatories,
 // saved per person in users/{uid}/memo, and the same AI draft (Cloud Function draftMemoJustification, Super Admin only).
@@ -226,7 +227,7 @@ fun ChecklistDialog(project: Project, documents: List<PendingDocument>, payments
             }, modifier = Modifier.testTag("save_checklist_button")) { Text("Save ticks") }
         },
         dismissButton = {
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onDismiss) { Text("Close") }
                 // GLENN: the checklist prints on its circular's form, the ticks marked; Prepared by is the memos' preparer.
                 TextButton(enabled = lists != null && !printing, onClick = {

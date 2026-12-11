@@ -79,6 +79,7 @@ import org.json.JSONArray
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
+import com.example.ui.components.TextButton
 
 private data class NormalizedRect(
     val minX: Float,
@@ -943,7 +944,7 @@ fun SubdivisionPlanTab(
                     if (canDigitize && interactionMode != SdpInteractionMode.MONITORING) {
                         val removableCount = activeLots.count { it.description.startsWith("Auto-detected") && !lotProgressMap.containsKey(it.id) }
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = ButtonDefaults.MinHeight)) {  // fixed height: buttons appearing must not shift the plan under the finger
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().heightIn(min = ButtonDefaults.MinHeight)) {  // fixed height: buttons appearing must not shift the plan under the finger
                             Text(
                                 text = tapAddMessage ?: if (interactionMode == SdpInteractionMode.TAP_ADD_LOT) {
                                     if (isTracing) "Tracing the lot…" else "Tap inside a lot the app missed to add it."
@@ -1837,7 +1838,7 @@ fun SubdivisionPlanTab(
                                 else "Now tap the opposite corner.",
                                 style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                             )
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                                 TextButton(onClick = { framing = false; frameCorner = null }) { Text("Close", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 TextButton(onClick = { onSetPlanFrame(activeSdpPlan, listOf(0f, 0f, 1f, 1f)); framing = false; frameCorner = null }) { Text("Whole page") }
                                 TextButton(
@@ -1862,7 +1863,7 @@ fun SubdivisionPlanTab(
                                 style = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                             )
                             Text("Tap lots on the plan to add or remove them.", style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                                 TextButton(onClick = { groupIds = null }) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 Box {
                                     TextButton(enabled = group.isNotEmpty(), onClick = { showGroupUse = true }, modifier = Modifier.testTag("group_use_button")) { Text("Set use") }
@@ -2520,7 +2521,7 @@ fun SubdivisionPlanTab(
                 ) { Text("Add lots") }
             },
             dismissButton = {
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (largeCount > 0) {
                         TextButton(onClick = { if (plan != null) onAddDetectedLots(plan, areas); detectedAreas = null }) {
                             Text("Add lots and larger areas")

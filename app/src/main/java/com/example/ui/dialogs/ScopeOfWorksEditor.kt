@@ -22,6 +22,7 @@ import com.example.data.model.ScopeItem
 import com.example.ui.theme.LocalNHAColors
 import com.example.util.FormValidation
 import com.example.utils.CurrencyFormatter
+import com.example.ui.components.TextButton
 
 /** Each item's weight is its share of the total amount; amounts of zero keep the weights they had. */
 fun withAutoWeights(items: List<ScopeItem>): List<ScopeItem> {

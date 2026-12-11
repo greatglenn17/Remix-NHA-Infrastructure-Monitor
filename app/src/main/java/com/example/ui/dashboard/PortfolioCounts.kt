@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +49,7 @@ import com.example.ui.theme.TabularNumbers
 import com.example.util.PortfolioFilter
 import com.example.util.PortfolioSummary
 import com.example.util.ProjectAttention
+import com.example.ui.components.TextButton
 
 /** The non-zero counts (a zero has nothing to filter to); tapping one filters the project list, tapping it again clears the filter. */
 @Composable
@@ -81,7 +81,7 @@ fun PortfolioCounts(
                 if (!wide && row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        TextButton(onClick = { showHelp = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+        TextButton(onClick = { showHelp = true }) {
             Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text("What these mean", style = MaterialTheme.typography.labelLarge)

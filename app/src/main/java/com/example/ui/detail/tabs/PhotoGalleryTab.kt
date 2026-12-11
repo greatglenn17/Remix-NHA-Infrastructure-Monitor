@@ -26,6 +26,7 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.data.model.WeeklyReport
 import com.example.ui.theme.*
+import com.example.ui.components.TextButton
 
 data class PhotoItem(
     val url: String,

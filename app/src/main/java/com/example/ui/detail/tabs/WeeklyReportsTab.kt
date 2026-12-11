@@ -26,6 +26,7 @@ import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.ui.theme.*
 import org.json.JSONArray
+import com.example.ui.components.TextButton
 
 @Composable
 fun WeeklyReportsTab(

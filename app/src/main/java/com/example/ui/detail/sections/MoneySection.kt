@@ -26,6 +26,7 @@ import com.example.ui.detail.tabs.ViewDvScanDialog
 import com.example.ui.theme.LocalNHAColors
 import com.example.util.BillingProgress
 import com.example.utils.CurrencyFormatter
+import com.example.ui.components.TextButton
 
 /** Money: billing summary and payments as cards (2 columns from 600dp); variation orders are under Documents. */
 @Composable

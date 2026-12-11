@@ -28,6 +28,7 @@ import com.example.ui.theme.LocalNHAColors
 import com.example.util.BarChart
 import com.example.util.ContractorLetters
 import com.example.util.ProjectSchedule
+import com.example.ui.components.TextButton
 
 /**
  * One log entry: a title and its detail lines (blank lines skipped). With [onClick] it opens that entry's status; [uuid] marks a record not uploaded yet.
@@ -123,7 +124,7 @@ fun OrderStatusDialog(
             TextButton(onClick = { onUpdateStatus(doc.copy(fileUrl = file), doc.status, keepOrderFields(doc.remarks, remarks)); onDismiss() }, enabled = canEdit) { Text("Save remarks") }
         },
         dismissButton = {
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canApprove) {
                     TextButton(onClick = { onDeleteDocument(doc.id); onDismiss() }) { Text("Delete", color = LocalNHAColors.current.behind) }
                 }

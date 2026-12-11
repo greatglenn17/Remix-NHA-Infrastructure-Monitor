@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.UserAccount
 import com.example.ui.theme.*
+import com.example.ui.components.TextButton
 
 @Composable
 fun EditProfileDialog(
@@ -89,6 +90,7 @@ fun EditProfileDialog(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (photo.isBlank()) "Choose a picture" else "Change picture")
                     }
+                    if (photo.isNotBlank()) Spacer(modifier = Modifier.width(8.dp))
                     if (photo.isNotBlank()) TextButton(onClick = { photo = "" }) { Text("Remove") }
                 }
 

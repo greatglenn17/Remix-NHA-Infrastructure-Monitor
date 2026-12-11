@@ -27,6 +27,7 @@ import com.example.ui.components.rememberDocumentScanner
 import com.example.ui.theme.LocalNHAColors
 import com.example.util.ProjectSchedule
 import java.time.LocalDate
+import com.example.ui.components.TextButton
 
 /** Letters NHA sent the contractor as a table: date, subject, the contractor's action, and their reply letter when there is one. */
 @Composable
@@ -132,6 +133,7 @@ fun LetterFileField(
             Spacer(Modifier.width(6.dp))
             Text(attachedLabel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = { openFile(file) }) { Text("View") }
+            Spacer(Modifier.width(8.dp))
             TextButton(onClick = { onChange("") }, modifier = Modifier.testTag("${tag}_remove")) { Text("Remove") }
         }
     } else {

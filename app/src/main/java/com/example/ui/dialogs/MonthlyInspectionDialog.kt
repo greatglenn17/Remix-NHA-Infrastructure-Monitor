@@ -24,7 +24,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -47,6 +46,7 @@ import com.example.data.files.Attachments
 import com.example.data.files.PhotoDetails
 import coil.compose.AsyncImage
 import com.example.ui.components.LongForm
+import com.example.ui.components.TextButton
 
 /**
  * Creates or edits the Monthly Inspection Report for [month]: next month's planned activities, the month's accident counts

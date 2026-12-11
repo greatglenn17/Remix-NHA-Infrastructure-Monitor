@@ -28,6 +28,7 @@ import com.example.data.model.isOverdue
 import com.example.data.model.isResolved
 import com.example.data.model.shownStatus
 import com.example.ui.theme.*
+import com.example.ui.components.TextButton
 
 @Composable
 fun IssuesTab(
