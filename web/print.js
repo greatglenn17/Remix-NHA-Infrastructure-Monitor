@@ -215,8 +215,8 @@ function signRow(s, signers) {
 /* ---------- The Abstract of Physical Accomplishment in the billing format (BlueBookForms.billingAbstract) ---------- */
 
 const money = n => (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** A quantity: 2 decimals at most, none when whole. */
-const qty = n => (Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+/** A quantity: always 2 decimals, as the district's sheets print it (1.00). */
+const qty = n => (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
  * The abstract the contractor attaches before a billing, on a landscape sheet laid out as the district's billing
@@ -370,7 +370,8 @@ function apaTop(banner, period, project, docs, targetPct, actual, title = 'ABSTR
 export function actualAbstractHtml({ project, docs, abstract, signatories, banner, billing = null }) {
   const overall = L.abstractStanding(project, docs, abstract).at(-1);
   const n = (v, show) => `<td class='n'>${v == null ? '' : show(v)}</td>`;
-  const quantity = v => Number(v).toLocaleString('en-US', { maximumFractionDigits: 4 });
+  // A quantity: 2 to 4 decimals (1.00, 0.25 -> 0.25, 1.23456 -> 1.2346).
+  const quantity = v => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
   const figures = t => n(t?.[0], quantity) + n(t?.[1], money) + n(t?.[2], pct);
   const rows = L.abstractRows(abstract.rowsJson), earlier = Math.max(0, ...rows.map(r => r.was?.length ?? 0));
   // A figure after the same one in each earlier column (`was`: 0 quantity, 1 unit cost, 2 amount).

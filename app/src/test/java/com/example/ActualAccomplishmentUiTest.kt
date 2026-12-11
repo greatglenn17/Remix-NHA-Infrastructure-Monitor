@@ -376,7 +376,7 @@ class ActualAccomplishmentUiTest {
         rule.onNodeWithTag("abstract_row_0").assertDoesNotExist()
         rule.onNodeWithText("1  LAND ACQUISITION COST").assertExists() // its heading stays
         // The sheet ("Print abstract") has every column on the part's own row.
-        val row = "<td class='c'>1</td><td><b>LAND ACQUISITION COST</b></td><td class='n'>520</td><td class='c'>LOT</td><td class='n'>65,250.50</td><td class='n'>33,930,260.00</td>"
+        val row = "<td class='c'>1</td><td><b>LAND ACQUISITION COST</b></td><td class='n'>520.00</td><td class='c'>LOT</td><td class='n'>65,250.50</td><td class='n'>33,930,260.00</td>"
         assertTrue(BlueBookForms.actualAbstract(project, emptyList(), first, com.example.util.Signatories("", "", "", "", "", "")).contains(row))
     }
 

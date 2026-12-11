@@ -548,15 +548,15 @@ test('billing abstract: each line as quantity, amount and share before, in this 
   assert.match(sheet({ covered: ' ', lots: 0, development: 0, m1: 0, m2: 0 }), /<div class='period'>As of March 14, 2025<\/div>/); // no period typed
   assert.ok(!/equivalent/i.test(html)); // the billing format has no equivalent-units columns
   // Land acquisition: 40 of 100 lots billed before, nothing in this billing.
-  assert.match(html, row('1', 'LAND ACQUISITION COST', '100', 'LOT', '10,000.00', '1,000,000.00', '40', '400,000.00', '40.00%', '0', '0.00', '0.00%', '40', '400,000.00', '40.00%'));
+  assert.match(html, row('1', 'LAND ACQUISITION COST', '100.00', 'LOT', '10,000.00', '1,000,000.00', '40.00', '400,000.00', '40.00%', '0.00', '0.00', '0.00%', '40.00', '400,000.00', '40.00%'));
   // Land development is typed in lots, as land acquisition is: 15.5 lots at 20,000 a lot are 310,000.
-  assert.match(html, row('2', 'LAND DEVELOPMENT', '100', 'LOT', '20,000.00', '2,000,000.00', '0', '0.00', '0.00%', '15.5', '310,000.00', '15.50%', '15.5', '310,000.00', '15.50%'));
-  assert.match(html, row('3.1', 'MILESTONE 1 (80%)', '100', 'UNIT', '56,000.00', '5,600,000.00'));
+  assert.match(html, row('2', 'LAND DEVELOPMENT', '100.00', 'LOT', '20,000.00', '2,000,000.00', '0.00', '0.00', '0.00%', '15.50', '310,000.00', '15.50%', '15.50', '310,000.00', '15.50%'));
+  assert.match(html, row('3.1', 'MILESTONE 1 (80%)', '100.00', 'UNIT', '56,000.00', '5,600,000.00'));
   // Typed quantities become amounts: 2 units at Milestone 2 are 28,000.
   // A billing of housing construction alone is an abstract of milestones; with lots typed too it stays a summary of work.
   assert.match(sheet({ covered: '', lots: 0, development: 0, m1: 0, m2: 2 }), /<h1>ABSTRACT OF MILESTONE ACCOMPLISHMENT<\/h1>/);
   assert.match(sheet({ covered: '', lots: 1, development: 0, m1: 3, m2: 0 }), /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>/);
-  assert.match(sheet({ covered: '', lots: 0, development: 0, m1: 0, m2: 2 }), row('3.2', 'MILESTONE 2 (20%)', '100', 'UNIT', '14,000.00', '1,400,000.00', '0', '0.00', '0.00%', '2', '28,000.00', '2.00%'));
+  assert.match(sheet({ covered: '', lots: 0, development: 0, m1: 0, m2: 2 }), row('3.2', 'MILESTONE 2 (20%)', '100.00', 'UNIT', '14,000.00', '1,400,000.00', '0.00', '0.00', '0.00%', '2.00', '28,000.00', '2.00%'));
   assert.match(html, row('Subtotal (Housing Construction)', '', '', '70,000.00', '7,000,000.00'));
   // The advance payment has no type, so it is not in the abstract: 710,000 of 10,000,000 billed to date.
   assert.match(html, row('GRAND TOTAL', '', '', '100,000.00', '10,000,000.00', '', '400,000.00', '4.00%', '', '310,000.00', '3.10%', '', '710,000.00', '7.10%'));
@@ -623,7 +623,7 @@ test('abstract of the actual work: the billing format\'s top with the tab\'s tar
   assert.ok(html.includes("<tr><td class='c'>2</td><td><b>LAND DEVELOPMENT</b></td>"));
   assert.ok(html.includes("<td class='c'>2.1</td><td><b>GENERAL &lt;REQUIREMENTS&gt;</b></td>"));
   // Every column of the row, ending at TO DATE: its balance and the equivalent units it carries are not shown.
-  assert.match(html, row('2.1.1', 'Mobilization/Demobilization', '1', 'l.s.', '400,000.00', '400,000.00', '0', '0.00', '0.00%', '0.25', '100,000.00', '25.00%', '0.25', '100,000.00', '25.00%'));
+  assert.match(html, row('2.1.1', 'Mobilization/Demobilization', '1.00', 'l.s.', '400,000.00', '400,000.00', '0.00', '0.00', '0.00%', '0.25', '100,000.00', '25.00%', '0.25', '100,000.00', '25.00%'));
   assert.ok(!/equivalent/i.test(html));
   // Empty cells stay blank; a quantity shows 4 decimals at most; subtotals and the grand total are bold rows.
   assert.match(html, row('2.2.1', 'Road Excavation', '1,234.5679', 'cu.m.', '', '1,600,000.00', '', '', '', '', '', '', '', '404,000.00', '25.25%'));
@@ -635,7 +635,7 @@ test('abstract of the actual work: the billing format\'s top with the tab\'s tar
   const facility = billing(' May 1 - 25, 2025 ');
   assert.match(facility, /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>\s*<div class='period'>Period covered: May 1 - 25, 2025<\/div>/);
   assert.match(billing(''), /<h1>SUMMARY OF WORK ACCOMPLISHED<\/h1>\s*<div class='period'>As of March 14, 2025<\/div>/);
-  assert.match(facility, row('2.1.1', 'Mobilization/Demobilization', '1', 'l.s.', '400,000.00', '400,000.00', '0', '0.00', '0.00%', '0.25', '100,000.00', '25.00%', '0.25', '100,000.00', '25.00%'));
+  assert.match(facility, row('2.1.1', 'Mobilization/Demobilization', '1.00', 'l.s.', '400,000.00', '400,000.00', '0.00', '0.00', '0.00%', '0.25', '100,000.00', '25.00%', '0.25', '100,000.00', '25.00%'));
   assert.match(facility, /ACTUAL ACCOMPLISHMENT<\/td><td class='pc'>:<\/td><td>10.73%/);
   assert.match(facility, /Prepared by:.*Checked by:.*Reviewed by:.*Recommending Approval/s);
   assert.ok(!/LAND ACQUISITION COST|MILESTONE|Approved by/.test(facility)); // no billed lines, and the billing's signers
@@ -660,8 +660,8 @@ test('abstract of the actual work: the billing format\'s top with the tab\'s tar
   ]) } });
   assert.match(revised, /<th rowspan='2' colspan='2'>QTY<\/th><th rowspan='3'>UNIT<\/th><th rowspan='2' colspan='2'>UNIT COST<\/th><th rowspan='2' colspan='2'>AMOUNT<\/th>/);
   assert.match(revised, /<tr>(<th>Original<\/th><th>V\.O\.#1<\/th>){3}<th>QTY<\/th>/);
-  assert.match(revised, row('A', 'Mobilization', '1', '1', 'lot', '300.00', '400.00', '300.00', '400.00', '', '', '', '', '', '', '0.5', '200.00', '50.00%'));
-  assert.match(revised, row('B', 'Extra work', '', '2', 'sets', '', '50.00', '', '100.00', '', '', '', '', '', '', '', '', ''));
+  assert.match(revised, row('A', 'Mobilization', '1.00', '1.00', 'lot', '300.00', '400.00', '300.00', '400.00', '', '', '', '', '', '', '0.50', '200.00', '50.00%'));
+  assert.match(revised, row('B', 'Extra work', '', '2.00', 'sets', '', '50.00', '', '100.00', '', '', '', '', '', '', '', '', ''));
   assert.match(revised, row('GRAND TOTAL', '', '', '', '', '', '300.00', '500.00', '', '', '', '', '', '', '', '200.00', '40.00%'));
 });
 
