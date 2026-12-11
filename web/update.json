@@ -1,8 +1,8 @@
 {
-  "versionCode": 366,
-  "versionName": "2.8.86",
-  "releaseNotes": "v2.8.86: Lots: when marking lots billed, the billing reference can be picked from the billings under Payments.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.86/NHA_Monitor_v2.8.86_Build366.apk",
-  "apkSha256": "cef51e446f55a201d37e86258e2366d93410abc5c6e598de80a6e19f4e2ec606",
+  "versionCode": 367,
+  "versionName": "2.8.87",
+  "releaseNotes": "v2.8.87: Every button now has a visible outline, so buttons are easier to see (app and website).",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.87/NHA_Monitor_v2.8.87_Build367.apk",
+  "apkSha256": "b7834f146daa8fbc739fdab745786459042a6a4913c9f4219b58749ca8803939",
   "isMandatory": false
 }
