@@ -32,7 +32,8 @@
   --ok: #34D399; --watch: #FBBF24; --behind: #FB7185; --neutral: #94A3B8;
   --ok-c: rgb(16 185 129 / 0.14); --watch-c: rgb(245 158 11 / 0.14); --behind-c: rgb(244 63 94 / 0.14); --neutral-c: rgb(148 163 184 / 0.14);
   --ok-line: rgb(16 185 129 / 0.3); --watch-line: rgb(245 158 11 / 0.3); --behind-line: rgb(244 63 94 / 0.3); --primary-line: rgb(59 130 246 / 0.4);
-  --btn-line: color-mix(in srgb, var(--link) 55%, transparent); --danger-line: color-mix(in srgb, var(--behind) 55%, transparent); /* both themes: they follow --link and --behind */
+  --btn-line: color-mix(in srgb, var(--link) 55%, transparent); --danger-line: color-mix(in srgb, var(--behind) 55%, transparent);
+  --btn-fill: color-mix(in srgb, var(--link) 18%, var(--field)); --btn-fill-hover: color-mix(in srgb, var(--link) 30%, var(--field)); --danger-fill: color-mix(in srgb, var(--behind) 10%, var(--field)); /* both themes: they follow --link and --behind */
   --track: rgb(255 255 255 / 0.16); /* an empty bar still shows on a projector */
   --hero-start: #1E3A8A; --hero-end: #0B0F17;
   --bar-bg: #0B0F17; --bar-text: #F1F5F9; --bar-text-2: #94A3B8; --bar-chip: #1F2937; --bar-link: #93C5FD;
@@ -158,12 +159,13 @@ main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
   background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; }
 .btn:hover { filter: brightness(1.1); }
 .btn:disabled { opacity: 0.6; cursor: progress; }
-/* Every text button is outlined, with a blue stroke, so it reads as a button and not as a label (user, 2026-12-12). */
-.text-btn { font: 600 14px var(--sans); background: var(--field); border: 1px solid var(--btn-line); color: var(--link); cursor: pointer;
+/* Every text button is a light blue tint with a blue stroke, so it reads as a button and not as a label; solid blue
+   (.btn) stays for a view's one main action (user, 2026-12-12). */
+.text-btn { font: 600 14px var(--sans); background: var(--btn-fill); border: 1px solid var(--btn-line); color: var(--link); cursor: pointer;
   display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px; border-radius: 6px; text-decoration: none; min-height: 40px; }
-.text-btn:hover { background: var(--primary-container); border-color: var(--link); }
+.text-btn:hover { background: var(--btn-fill-hover); border-color: var(--link); }
 .text-btn:disabled { opacity: 0.6; cursor: default; background: var(--field); border-color: var(--outline); }
-.text-btn.danger { color: var(--behind); border-color: var(--danger-line); margin-right: auto; }
+.text-btn.danger { color: var(--behind); background: var(--danger-fill); border-color: var(--danger-line); margin-right: auto; }
 .text-btn.danger:hover { background: var(--behind-c); border-color: var(--behind); }
 /* A card's own action under its content. */
 .foot-btn { margin: 8px 0 0; }
@@ -712,7 +714,7 @@ span.file.gone { text-decoration: none; }
 .rep-row > td:last-child { width: 1%; }
 .rep-actions { display: flex; gap: 8px; }
 .rep-actions .text-btn { padding: 6px 12px; }
-.rep-actions [aria-expanded="true"] { background: var(--primary-container); border-color: var(--link); }
+.rep-actions [aria-expanded="true"] { background: var(--btn-fill-hover); border-color: var(--link); }
 @media (pointer: fine) { .rep-actions .text-btn { min-height: 32px; padding: 4px 10px; } } /* a mouse needs less than a finger */
 .rep-actions .text-btn .icon { transition: transform 150ms ease-out; }
 .rep-actions [aria-expanded="true"] .icon { transform: rotate(180deg); }
@@ -723,8 +725,8 @@ details.curve { margin-top: 10px; border-top: 1px solid var(--border); }
 .more-alerts > .alerts { margin-top: 8px; }
 .fold { margin-top: 6px; }
 .curve summary, .plan-tools summary, .more-alerts summary, .fold summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--link);
-  margin: 6px 0; padding: 6px 12px 6px 8px; border: 1px solid var(--btn-line); border-radius: 6px; background: var(--field); } /* outlined, as .text-btn */
-.curve summary:hover, .plan-tools summary:hover, .more-alerts summary:hover, .fold summary:hover { background: var(--primary-container); border-color: var(--link); }
+  margin: 6px 0; padding: 6px 12px 6px 8px; border: 1px solid var(--btn-line); border-radius: 6px; background: var(--btn-fill); } /* as .text-btn */
+.curve summary:hover, .plan-tools summary:hover, .more-alerts summary:hover, .fold summary:hover { background: var(--btn-fill-hover); border-color: var(--link); }
 .curve summary::-webkit-details-marker, .plan-tools summary::-webkit-details-marker, .more-alerts summary::-webkit-details-marker, .fold summary::-webkit-details-marker { display: none; }
 .curve summary .icon, .plan-tools summary .icon, .more-alerts summary .icon, .fold summary .icon { transition: transform 150ms ease-out; }
 .curve[open] summary .icon, .plan-tools[open] summary .icon, .more-alerts[open] summary .icon, .fold[open] summary .icon { transform: rotate(180deg); }
@@ -1048,7 +1050,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 /* The plan's actions are outlined buttons, and Plan setup opens its tools as one tight row of them under the toolbar,
    Delete plan last in rose (user, 2026-11-25: they must read as buttons, with no dead space). */
 .lots-head a.file, .pay-table a.file { padding: 8px 12px; border: 1px solid var(--outline); border-radius: 6px; background: var(--field); }
-.lots-head a.file:hover, .pay-table a.file:hover, #plan-setup[aria-expanded="true"], #bc-page [data-help][aria-expanded="true"] { background: var(--primary-container); border-color: var(--link); }
+.lots-head a.file:hover, .pay-table a.file:hover, #plan-setup[aria-expanded="true"], #bc-page [data-help][aria-expanded="true"] { background: var(--btn-fill-hover); border-color: var(--link); }
 .lots-head .lots-links { gap: 8px; }
 .plan-panel { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 .plan-panel[hidden] { display: none; }
