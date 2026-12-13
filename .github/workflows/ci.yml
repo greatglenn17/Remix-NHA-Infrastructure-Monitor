@@ -51,6 +51,14 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm install -g firebase-tools@15
+      # The Firebase test emulators are downloaded from the internet; a dropped download failed a check once.
+      # Keep them between runs, one copy per firebase-tools version.
+      - id: fb
+        run: echo "v=$(firebase --version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ github.job }}-${{ steps.fb.outputs.v }}
       - run: npm ci
         working-directory: functions
       - run: npm test
@@ -68,6 +76,14 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm install -g firebase-tools@15
+      # The Firebase test emulators are downloaded from the internet; a dropped download failed a check once.
+      # Keep them between runs, one copy per firebase-tools version.
+      - id: fb
+        run: echo "v=$(firebase --version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ github.job }}-${{ steps.fb.outputs.v }}
       - run: npm ci --prefix rules-tests
       - run: firebase emulators:exec --only firestore,storage,auth --project demo-nha "npm --prefix rules-tests test"
 
