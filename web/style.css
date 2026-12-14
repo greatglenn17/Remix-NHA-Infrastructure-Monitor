@@ -33,6 +33,7 @@
   --ok-c: rgb(16 185 129 / 0.14); --watch-c: rgb(245 158 11 / 0.14); --behind-c: rgb(244 63 94 / 0.14); --neutral-c: rgb(148 163 184 / 0.14);
   --ok-line: rgb(16 185 129 / 0.3); --watch-line: rgb(245 158 11 / 0.3); --behind-line: rgb(244 63 94 / 0.3); --primary-line: rgb(59 130 246 / 0.4);
   --btn-line: color-mix(in srgb, var(--link) 55%, transparent); --danger-line: color-mix(in srgb, var(--behind) 55%, transparent);
+  --btn-h: 32px; /* every button's height: 40px on a touch screen (end of file) */
   --btn-fill: color-mix(in srgb, var(--link) 18%, var(--field)); --btn-fill-hover: color-mix(in srgb, var(--link) 30%, var(--field)); --danger-fill: color-mix(in srgb, var(--behind) 10%, var(--field)); /* both themes: they follow --link and --behind */
   --track: rgb(255 255 255 / 0.16); /* an empty bar still shows on a projector */
   --hero-start: #1E3A8A; --hero-end: #0B0F17;
@@ -715,7 +716,6 @@ span.file.gone { text-decoration: none; }
 .rep-actions { display: flex; gap: 8px; }
 .rep-actions .text-btn { padding: 6px 12px; }
 .rep-actions [aria-expanded="true"] { background: var(--btn-fill-hover); border-color: var(--link); }
-@media (pointer: fine) { .rep-actions .text-btn { min-height: 32px; padding: 4px 10px; } } /* a mouse needs less than a finger */
 .rep-actions .text-btn .icon { transition: transform 150ms ease-out; }
 .rep-actions [aria-expanded="true"] .icon { transform: rotate(180deg); }
 /* The details stay as wide as the screen when a narrow one scrolls the table sideways. */
@@ -1049,7 +1049,7 @@ ul.photos p { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-w
 .plan-tools .danger { margin: 0 0 0 auto; }
 /* The plan's actions are outlined buttons, and Plan setup opens its tools as one tight row of them under the toolbar,
    Delete plan last in rose (user, 2026-11-25: they must read as buttons, with no dead space). */
-.lots-head a.file, .pay-table a.file { padding: 8px 12px; border: 1px solid var(--outline); border-radius: 6px; background: var(--field); }
+.lots-head a.file, .pay-table a.file { padding: 0 12px; border: 1px solid var(--outline); border-radius: 6px; background: var(--field); }
 .lots-head a.file:hover, .pay-table a.file:hover, #plan-setup[aria-expanded="true"], #bc-page [data-help][aria-expanded="true"] { background: var(--btn-fill-hover); border-color: var(--link); }
 .lots-head .lots-links { gap: 8px; }
 .plan-panel { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
@@ -1424,10 +1424,16 @@ fieldset.memo-sig .wide { grid-column: 1 / -1; }
 .wx-row legend { flex-wrap: wrap; }
 .wx-row legend select { font: 400 12px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--outline); border-radius: 6px; padding: 4px 6px; min-height: 40px; }
 
-/* Touch screens: controls are at least 44px tall for a finger, and fields are 16px so iPhone Safari does not zoom in on focus. */
+/* One thin height for every button, so a row of them lines up (user, 2026-12-14: they were big and uneven).
+   The height comes from --btn-h, the padding only sets the sides. */
+.btn, .btn.lc-main, .btn.lc-more, .text-btn, .wx-row legend .text-btn, .rep-actions .text-btn, .icon-btn, .chips button, .seg button, .zoom-bar button,
+.pill, .lot-filters .pill, a.file, .curve summary, .plan-tools summary, .more-alerts summary, .fold summary, .bc-grid [data-days],
+.issue-bar .chips button, .issue-bar .issue-add { min-height: var(--btn-h); padding-top: 0; padding-bottom: 0; }
+.icon-btn, .zoom-bar button { min-width: var(--btn-h); }
+
+/* Touch screens: buttons are 40px tall for a finger, other controls 44px, and fields are 16px so iPhone Safari does not zoom in on focus. */
 @media (pointer: coarse) {
-  .btn, .btn.lc-more, .btn.lc-main, .text-btn, .wx-row legend .text-btn, .pill, .chips button, a.file, .print-opts select, .wx-row legend select,
-  .seg button, .zoom-bar button, .icon-btn { min-height: 44px; }
-  .zoom-bar button, .icon-btn { min-width: 44px; }
+  :root { --btn-h: 40px; }
+  .print-opts select, .wx-row legend select { min-height: 44px; }
   input, select, textarea { font-size: 16px !important; }
 }
