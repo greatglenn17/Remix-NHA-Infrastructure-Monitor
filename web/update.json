@@ -1,8 +1,8 @@
 {
-  "versionCode": 367,
-  "versionName": "2.8.87",
-  "releaseNotes": "v2.8.87: Every button now has a visible outline, so buttons are easier to see (app and website).",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.87/NHA_Monitor_v2.8.87_Build367.apk",
-  "apkSha256": "b7834f146daa8fbc739fdab745786459042a6a4913c9f4219b58749ca8803939",
+  "versionCode": 368,
+  "versionName": "2.8.88",
+  "releaseNotes": "v2.8.88: Secondary buttons have a light blue fill; website buttons are thinner and all the same height.",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.88/NHA_Monitor_v2.8.88_Build368.apk",
+  "apkSha256": "a473078ca51f9109b02c42dfdd4120ac5646dc4e148bbaa6d57cfc3bdbe65fc8",
   "isMandatory": false
 }
