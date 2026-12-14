@@ -18,8 +18,8 @@ android {
     applicationId = "com.aistudio.nhaconstruction.monitoring.mmcfpg"
     minSdk = 24
     targetSdk = 36
-    versionCode = 367
-    versionName = "2.8.87"
+    versionCode = 368
+    versionName = "2.8.88"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
