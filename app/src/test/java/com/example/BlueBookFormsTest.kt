@@ -275,6 +275,8 @@ class BlueBookFormsTest {
         )
         assertTrue(plain.contains("REVISED COMPLETION DATE</td><td>N/A</td>"))
         assertTrue(plain.contains("CONTRACT COST (REVISED)</td><td class='nw'>N/A</td>"))
+        // Section VII has no empty rows: with no items, the grand total follows the column heads.
+        assertTrue(plain.contains("<th>VARIANCE</th></tr><tr class='tot'><td>GRAND TOTAL</td>"))
         assertEquals(7, Regex("<svg").findAll(html).count())
         // 24 hour slices per clock; days with no log are drawn empty.
         assertEquals(7 * 24, Regex("<path").findAll(html).count())

@@ -234,7 +234,7 @@ object BlueBookForms {
         b.append("</table>")
 
         b.append("<table><tr><th colspan='4' class='sec'>VII. WEEKLY ACCOMPLISHMENT STATUS</th></tr><tr><th>ITEM DESCRIPTION</th><th>TARGET ACCOMPLISHMENT</th><th>ACTUAL ACCOMPLISHMENT</th><th>VARIANCE</th></tr>")
-        repeat(maxOf(5, accomplishment.size)) { i ->
+        repeat(accomplishment.size) { i ->
             val a = accomplishment.getOrNull(i)
             b.append("<tr><td>${esc(a?.itemDescription ?: "")}</td><td class='n'>${a?.let { pct(it.targetPct) } ?: ""}</td><td class='n'>${a?.let { pct(it.actualPct) } ?: ""}</td><td class='n'>${a?.let { pct(it.variancePct) } ?: ""}</td></tr>")
         }

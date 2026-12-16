@@ -254,6 +254,10 @@ test('print: the weekly form has every section, escapes text, and marks orders f
   assert.ok(plain.includes("REVISED COMPLETION DATE</td><td>N/A</td>"));
   assert.ok(plain.includes("CONTRACT COST (REVISED)</td><td class='nw'>Php 150.00</td>"));
   assert.ok(plain.includes('<td>Housing units<br>Road Lot 8</td>'));
+  // Section VII has only its items' rows: no empty rows before the grand total.
+  const vii = P.weeklyReportHtml({ project, report: { ...report, accomplishmentItemsJson: '[{"itemDescription":"Land Development","weightPct":100,"targetPct":40,"actualPct":35}]' },
+    docs, letters: [], requests: [], photos: [], signatories: {}, banner: '' });
+  assert.match(vii, /<td>Housing Construction<\/td>(<td class='n'>[^<]*<\/td>){3}<\/tr>\s*<tr class='tot'><td>GRAND TOTAL/);
   assert.equal(P.peso(1234.5), 'Php 1,234.50');
   assert.equal(P.longDate('2026-10-24'), 'October 24, 2026');
   assert.equal(P.longDate('soon'), 'soon');

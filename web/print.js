@@ -159,7 +159,7 @@ export function weeklyReportHtml({ project, report, docs, letters, requests, pho
     })}</table>`);
 
   b.push(`<table><tr><th colspan='4' class='sec'>VII. WEEKLY ACCOMPLISHMENT STATUS</th></tr><tr><th>ITEM DESCRIPTION</th><th>TARGET ACCOMPLISHMENT</th><th>ACTUAL ACCOMPLISHMENT</th><th>VARIANCE</th></tr>
-    ${Array.from({ length: Math.max(5, accomplishment.length) }, (_, i) => {
+    ${Array.from({ length: accomplishment.length }, (_, i) => {
       const a = accomplishment[i];
       return `<tr><td>${esc(a?.itemDescription ?? '')}</td><td class='n'>${a ? pct(a.targetPct) : ''}</td><td class='n'>${a ? pct(a.actualPct) : ''}</td><td class='n'>${a ? pct(a.variancePct) : ''}</td></tr>`;
     }).join('')}
