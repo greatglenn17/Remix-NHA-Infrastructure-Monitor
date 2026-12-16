@@ -834,6 +834,8 @@ object BlueBookForms {
     /** Section I, shared by both reports; the right-hand cells of the first two rows differ. */
     private fun basicInfo(project: Project, label1: String, value1: String, label2: String, value2: String, logs: ContractLogs): String {
         val te = logs.extensions.joinToString("<br>") { esc("No. ${it.no}: ${it.days} c.d." + if (it.status.isEmpty()) "" else " ${it.status}") }.ifEmpty { "None" }
+        // N/A until an approved time extension or variation order revises it (as the website's basicInfo).
+        val extended = logs.extensions.any { it.status.isEmpty() && it.days > 0 }
         return """
         <table class='info'>
           <tr><th colspan='4' class='sec'>I. BASIC INFORMATION</th></tr>
@@ -843,10 +845,10 @@ object BlueBookForms {
           <tr><td class='lab'>CONTRACTOR</td><td colspan='3'>${esc(project.contractor)}</td></tr>
           <tr><td class='lab'>SCOPE OF WORK</td><td colspan='3'>${scopeText(project.scopeOfWork)}</td></tr>
           <tr><td class='lab'>CONTRACT COST (ORIGINAL)</td><td class='nw'>${esc(peso(logs.originalCost))}</td><td class='lab'>$label1</td><td>$value1</td></tr>
-          <tr><td class='lab'>CONTRACT COST (REVISED)</td><td class='nw'>${esc(peso(logs.revisedCost ?: logs.originalCost))}</td><td class='lab'>$label2</td><td>$value2</td></tr>
+          <tr><td class='lab'>CONTRACT COST (REVISED)</td><td class='nw'>${logs.revisedCost?.let { esc(peso(it)) } ?: "N/A"}</td><td class='lab'>$label2</td><td>$value2</td></tr>
           <tr><td class='lab'>CONTRACT DURATION</td><td colspan='3'>${project.contractDurationDays} calendar days</td></tr>
           <tr><td class='lab'>DATE STARTED</td><td>${esc(date(project.dateStarted))}</td><td class='lab'>TIME EXTENSION/S</td><td>$te</td></tr>
-          <tr><td class='lab'>COMPLETION DATE (ORIGINAL)</td><td>${esc(date(project.completionDateOriginal))}</td><td class='lab'>REVISED COMPLETION DATE</td><td>${esc(date(logs.revisedCompletion))}</td></tr>
+          <tr><td class='lab'>COMPLETION DATE (ORIGINAL)</td><td>${esc(date(project.completionDateOriginal))}</td><td class='lab'>REVISED COMPLETION DATE</td><td>${if (extended) esc(date(logs.revisedCompletion)) else "N/A"}</td></tr>
         </table>
         """
     }
@@ -920,7 +922,7 @@ object BlueBookForms {
         }
     }
 
-    private fun lines(values: List<String>) = values.filter { it.isNotBlank() }.joinToString("<br>") { esc(it) }
+    private fun lines(values: List<String>) = values.filter { it.isNotBlank() }.joinToString("<br>") { esc(it).replace(Regex("\r?\n"), "<br>") }
 
     private fun scopeText(scopeJson: String): String = runCatching {
         val arr = org.json.JSONArray(scopeJson)

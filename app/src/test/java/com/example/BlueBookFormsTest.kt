@@ -252,7 +252,7 @@ class BlueBookFormsTest {
             attachedPhotoUrlsJson = "[]", submittedByStaff = "Engr. Staff"
         )
         val activities = listOf(
-            com.example.data.model.DailyActivity("Monday", "Formworks", ""),
+            com.example.data.model.DailyActivity("Monday", "Formworks\nRebar tying", ""),
             com.example.data.model.DailyActivity("Saturday", "Rebar", "")
         )
         val html = BlueBookForms.weeklyReport(
@@ -264,6 +264,17 @@ class BlueBookFormsTest {
         // The website's page: 6mm margins, the contract cost on one line, the day counts with their unit.
         assertTrue(html.contains("size: A4; margin: 6mm"))
         assertTrue(html.contains("<td class='nw'>Php 495,623,331.00</td><td class='lab'>DAYS ELAPSED:</td><td>10 calendar days</td>"))
+        // An activity keeps the lines it was typed with.
+        assertTrue(html.contains("<td>Formworks<br>Rebar tying</td>"))
+        // Approved extension and variation order: the revised figures; neither approved: N/A.
+        assertFalse(html.contains("REVISED COMPLETION DATE</td><td>N/A</td>"))
+        assertFalse(html.contains("CONTRACT COST (REVISED)</td><td class='nw'>N/A</td>"))
+        val plain = BlueBookForms.weeklyReport(
+            project, report, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(),
+            ContractLogs.from(project, docs.filter { it.status != "Approved" }), Signatories("A", "B", "", "", "", "")
+        )
+        assertTrue(plain.contains("REVISED COMPLETION DATE</td><td>N/A</td>"))
+        assertTrue(plain.contains("CONTRACT COST (REVISED)</td><td class='nw'>N/A</td>"))
         assertEquals(7, Regex("<svg").findAll(html).count())
         // 24 hour slices per clock; days with no log are drawn empty.
         assertEquals(7 * 24, Regex("<path").findAll(html).count())

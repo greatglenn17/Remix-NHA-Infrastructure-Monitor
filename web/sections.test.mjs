@@ -245,6 +245,15 @@ test('print: the weekly form has every section, escapes text, and marks orders f
   assert.ok(html.includes('<td>1. Rain</td><td></td><td>Pumped</td>'));
   assert.ok(html.includes('<td>2. ROW</td><td>Met owners</td><td></td>'));
   assert.ok(!html.includes('<1>'));
+  // No approved variation order: the revised cost is N/A; the approved extension gives the revised date.
+  assert.ok(html.includes("CONTRACT COST (REVISED)</td><td class='nw'>N/A</td>"));
+  assert.ok(!html.includes("REVISED COMPLETION DATE</td><td>N/A</td>"));
+  // No approved extension: N/A; an approved variation order: its revised cost. Activities keep the lines as typed.
+  const plain = P.weeklyReportHtml({ project, report: { ...report, activitiesJson: '[{"day":"Saturday - Friday","description":"Housing units\\nRoad Lot 8"}]' },
+    docs: [{ documentName: 'Variation Order No. 1 - PHP 50.00', status: 'Approved' }], letters: [], requests: [], photos: [], signatories: {}, banner: '' });
+  assert.ok(plain.includes("REVISED COMPLETION DATE</td><td>N/A</td>"));
+  assert.ok(plain.includes("CONTRACT COST (REVISED)</td><td class='nw'>Php 150.00</td>"));
+  assert.ok(plain.includes('<td>Housing units<br>Road Lot 8</td>'));
   assert.equal(P.peso(1234.5), 'Php 1,234.50');
   assert.equal(P.longDate('2026-10-24'), 'October 24, 2026');
   assert.equal(P.longDate('soon'), 'soon');

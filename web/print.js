@@ -112,6 +112,9 @@ const numbered = (count, cells) => Array.from({ length: count }, (_, i) => {
   return `<tr><td>${i + 1}. ${esc(first ?? '')}</td>${rest.map(c => `<td>${esc(c ?? '')}</td>`).join('')}</tr>`;
 }).join('');
 
+/** Text as typed in a box: its own line breaks kept. */
+const typed = text => esc(text).replace(/\r?\n/g, '<br>');
+
 function scopeText(json) {
   try { const a = JSON.parse(json); if (Array.isArray(a)) return a.map(o => esc(o?.name ?? '')).join('<br>'); } catch { /* plain text below */ }
   return esc(json);
@@ -145,7 +148,7 @@ export function weeklyReportHtml({ project, report, docs, letters, requests, pho
     <tr class='tot'><td>TOTAL (Weekly)</td><td class='n'>${manpower.reduce((t, m) => t + m.count, 0)}</td><td>TOTAL (Weekly)</td><td class='n'>${equipment.reduce((t, e) => t + e.count, 0)}</td><td colspan='4'></td></tr></table>`);
 
   b.push(`<table><tr><th colspan='3' class='sec'>V. ACTIVITIES OF THE WEEK</th></tr><tr><th>DAY OF THE WEEK</th><th>DESCRIPTION</th><th>REMARKS</th></tr>
-    ${activityRows(L.activitiesOf(report.activitiesJson)).map(r => `<tr><td class='day'>${esc(r.day.toUpperCase())}</td><td>${r.descriptions.map(esc).join('<br>')}</td><td>${r.remarks.map(esc).join('<br>')}</td></tr>`).join('')}</table>`);
+    ${activityRows(L.activitiesOf(report.activitiesJson)).map(r => `<tr><td class='day'>${esc(r.day.toUpperCase())}</td><td>${r.descriptions.map(typed).join('<br>')}</td><td>${r.remarks.map(typed).join('<br>')}</td></tr>`).join('')}</table>`);
 
   // Only the report's own (construction) issues; the Issues log is the project's as a whole. A blank "action by" is the Implementing Office's.
   const issueRows = L.issuesOf(report.issuesJson);
@@ -185,7 +188,9 @@ const header = (banner, period) => `${banner ? `<img class='banner' src='${esc(b
 /** BlueBookForms.basicInfo: section I of both reports; the right-hand cells of the cost rows differ (values are HTML). */
 function basicInfo(project, docs, label1, value1, label2, value2) {
   const te = extensionsOf(docs).map(e => esc(`No. ${e.no}: ${e.days} c.d.${e.status ? ` ${e.status}` : ''}`)).join('<br>') || 'None';
-  const revised = L.revisedCompletion(project, docs) ?? L.effectiveCompletion(project);
+  // N/A until an approved time extension or variation order revises it (GLENN's rule, 2026-12-16).
+  const revised = L.revisedCompletion(project, docs);
+  const varied = docs.some(d => /variation order/i.test(d.documentName || '') && /^approved$/i.test(d.status || ''));
   return `<table class='info'>
     <tr><th colspan='4' class='sec'>I. BASIC INFORMATION</th></tr>
     <tr><td class='lab'>PROJECT NAME</td><td colspan='3'>${esc(project.name)}</td></tr>
@@ -194,10 +199,10 @@ function basicInfo(project, docs, label1, value1, label2, value2) {
     <tr><td class='lab'>CONTRACTOR</td><td colspan='3'>${esc(project.contractor)}</td></tr>
     <tr><td class='lab'>SCOPE OF WORK</td><td colspan='3'>${scopeText(project.scopeOfWork ?? '')}</td></tr>
     <tr><td class='lab'>CONTRACT COST (ORIGINAL)</td><td class='nw'>${esc(peso(L.originalCost(project)))}</td><td class='lab'>${label1}</td><td>${value1}</td></tr>
-    <tr><td class='lab'>CONTRACT COST (REVISED)</td><td class='nw'>${esc(peso(L.currentCost(project, docs)))}</td><td class='lab'>${label2}</td><td>${value2}</td></tr>
+    <tr><td class='lab'>CONTRACT COST (REVISED)</td><td class='nw'>${varied ? esc(peso(L.currentCost(project, docs))) : 'N/A'}</td><td class='lab'>${label2}</td><td>${value2}</td></tr>
     <tr><td class='lab'>CONTRACT DURATION</td><td colspan='3'>${esc(project.contractDurationDays ?? 0)} calendar days</td></tr>
     <tr><td class='lab'>DATE STARTED</td><td>${esc(longDate(project.dateStarted))}</td><td class='lab'>TIME EXTENSION/S</td><td>${te}</td></tr>
-    <tr><td class='lab'>COMPLETION DATE (ORIGINAL)</td><td>${esc(longDate(project.completionDateOriginal))}</td><td class='lab'>REVISED COMPLETION DATE</td><td>${esc(longDate(revised))}</td></tr>
+    <tr><td class='lab'>COMPLETION DATE (ORIGINAL)</td><td>${esc(longDate(project.completionDateOriginal))}</td><td class='lab'>REVISED COMPLETION DATE</td><td>${revised ? esc(longDate(revised)) : 'N/A'}</td></tr>
   </table>`;
 }
 
