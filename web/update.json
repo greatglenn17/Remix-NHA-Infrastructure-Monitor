@@ -1,8 +1,8 @@
 {
-  "versionCode": 368,
-  "versionName": "2.8.88",
-  "releaseNotes": "v2.8.88: Secondary buttons have a light blue fill; website buttons are thinner and all the same height.",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.88/NHA_Monitor_v2.8.88_Build368.apk",
-  "apkSha256": "a473078ca51f9109b02c42dfdd4120ac5646dc4e148bbaa6d57cfc3bdbe65fc8",
+  "versionCode": 369,
+  "versionName": "2.8.89",
+  "releaseNotes": "v2.8.89: Weekly report prints activities with the line breaks as typed, shows N/A for Revised Completion Date and Contract Cost (Revised) until a time extension or variation order is approved, and has no empty rows in Weekly Accomplishment Status. (#517)",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.89/NHA_Monitor_v2.8.89_Build369.apk",
+  "apkSha256": "0b633efb6ee7e2024fe61a69acca4a02822b5bafd03e237f87e7594e6851f14c",
   "isMandatory": false
 }
