@@ -1,8 +1,8 @@
 {
-  "versionCode": 370,
-  "versionName": "2.8.90",
-  "releaseNotes": "v2.8.90: A revised bar chart drawn before a later Variation Order can be saved at the contract amount in force when it was drawn. (#519)",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.90/NHA_Monitor_v2.8.90_Build370.apk",
-  "apkSha256": "105e0c1be0e305bec745e30809dcd2bf2dc0f9d5337647172a63e1b0d64ac731",
+  "versionCode": 371,
+  "versionName": "2.8.91",
+  "releaseNotes": "v2.8.91: An abstract with Variation Order columns that is wider than the A4 landscape page prints shrunk to fit it. (#521)",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.91/NHA_Monitor_v2.8.91_Build371.apk",
+  "apkSha256": "0588822e77276f96bae57dfa42362b3c88c1c805f85d3f06d1d31300902cea2f",
   "isMandatory": false
 }
