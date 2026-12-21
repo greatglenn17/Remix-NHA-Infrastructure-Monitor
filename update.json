@@ -1,8 +1,8 @@
 {
-  "versionCode": 369,
-  "versionName": "2.8.89",
-  "releaseNotes": "v2.8.89: Weekly report prints activities with the line breaks as typed, shows N/A for Revised Completion Date and Contract Cost (Revised) until a time extension or variation order is approved, and has no empty rows in Weekly Accomplishment Status. (#517)",
-  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.89/NHA_Monitor_v2.8.89_Build369.apk",
-  "apkSha256": "0b633efb6ee7e2024fe61a69acca4a02822b5bafd03e237f87e7594e6851f14c",
+  "versionCode": 370,
+  "versionName": "2.8.90",
+  "releaseNotes": "v2.8.90: A revised bar chart drawn before a later Variation Order can be saved at the contract amount in force when it was drawn. (#519)",
+  "apkDownloadUrl": "https://github.com/greatglenn17/Remix-NHA-Infrastructure-Monitor/releases/download/v2.8.90/NHA_Monitor_v2.8.90_Build370.apk",
+  "apkSha256": "105e0c1be0e305bec745e30809dcd2bf2dc0f9d5337647172a63e1b0d64ac731",
   "isMandatory": false
 }
