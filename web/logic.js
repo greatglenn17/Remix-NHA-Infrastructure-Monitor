@@ -38,19 +38,25 @@ export function originalCost(project) {
 
 const PHP_AMOUNT = /PHP\s*([-−(])?\s*([0-9,.]+)/i;
 
-/** ContractCost.current: original plus the PHP amount of each approved Variation Order. */
-export function currentCost(project, documents) {
-  const vos = documents.filter(d => /variation order/i.test(d.documentName || '') && /^approved$/i.test(d.status || ''));
-  const original = originalCost(project);
-  if (vos.length === 0) return original;
-  return original + vos.reduce((sum, vo) => {
+/** ContractCost.voAmounts: the PHP amount of each approved Variation Order, less where it is deductive. */
+export function voAmounts(documents) {
+  return documents.filter(d => /variation order/i.test(d.documentName || '') && /^approved$/i.test(d.status || '')).map(vo => {
     const m = PHP_AMOUNT.exec(vo.documentName);
-    if (!m) return sum;
+    if (!m) return 0;
     const amount = parseFloat(m[2].replace(/,/g, '')) || 0;
-    const deductive = /deductive/i.test(vo.documentName) || !!m[1];
-    return sum + (deductive ? -amount : amount);
-  }, 0);
+    return /deductive/i.test(vo.documentName) || m[1] ? -amount : amount;
+  });
 }
+
+/** ContractCost.current: original plus the PHP amount of each approved Variation Order. */
+export const currentCost = (project, documents) => originalCost(project) + voAmounts(documents).reduce((t, a) => t + a, 0);
+
+/**
+ * ContractCost.amounts: every contract amount a chart drawn before the last Variation Order may total, the original plus
+ * any of the approved Variation Orders. A Variation Order carries no date, so which came before a chart is not known.
+ */
+export const contractAmounts = (project, documents) =>
+  voAmounts(documents).reduce((sums, a) => sums.concat(sums.map(s => s + a)), [originalCost(project)]);
 
 /**
  * `pct`% of `gross` to the centavo, half a centavo up, as on the official billing. Worked in whole centavos: 1,282.35 × 10%
@@ -3061,8 +3067,8 @@ export const chartJson = drafts => (drafts.length ? JSON.stringify(drafts.map(dr
 
 /**
  * BarChartDialog's errors, which keep Save off. The original chart must total the original contract amount, a revised
- * one the original or the current (after Variation Orders), and the latest revised one the current: with a Variation
- * Order the chart in force totals the revised contract. A revised chart takes effect after the start date and after
+ * one the contract in force when it was drawn (the original plus any approved Variation Orders), and the latest revised
+ * one the current: with a Variation Order the chart in force totals the revised contract. A revised chart takes effect after the start date and after
  * the chart before it. A chart with no items (no Scope of Works, and nothing imported) is refused here.
  * A revised chart's items can be renamed, added and removed, so each needs a name of its own: a Partial suspension
  * and the item targets go by name. The original is not checked, as its names cannot be typed.
@@ -3089,21 +3095,26 @@ export function chartErrors(drafts, project, docs) {
   });
 }
 
-/** totalMatches: chart `i` totals the original contract amount, or for a revised one the current (after Variation Orders); the `last` revised chart only the current. */
+/**
+ * totalMatches: the original chart totals the original contract amount and the `last` revised chart the current (after
+ * every Variation Order); a revised chart before it the contract in force when it was drawn, the original plus any of them.
+ */
 export const chartTotalMatches = (i, total, project, docs, last = false) =>
-  (i > 0 && Math.abs(total - currentCost(project, docs)) < 0.015) || ((i === 0 || !last) && Math.abs(total - originalCost(project)) < 0.015);
+  (i === 0 ? [originalCost(project)] : last ? [currentCost(project, docs)] : contractAmounts(project, docs)).some(a => Math.abs(total - a) < 0.015);
 
 /**
  * The line under the sheet: the chart's total against the contract it must equal, the original chart's against the
  * original contract and a revised chart's against the revised contract (the original plus the approved Variation
- * Orders). `ok` is false where they differ; an earlier revised chart that still totals the original is saved, and told so here.
+ * Orders). `ok` is false where they differ; an earlier revised chart that totals the contract before a later Variation
+ * Order is saved, and told so here.
  */
 export function chartTotalNote(i, total, project, docs) {
   const original = originalCost(project), current = currentCost(project, docs), varied = Math.abs(current - original) >= 0.015;
   const want = i > 0 ? current : original, gap = total - want, ok = Math.abs(gap) < 0.015;
   const what = `the ${i === 0 ? 'original ' : varied ? 'revised ' : ''}contract (${formatPhp(want)})`;
   return { ok, text: `Chart total ${formatPhp(total)}: ${ok ? `equals ${what}` : `${formatPhp(Math.abs(gap))} ${gap > 0 ? 'more' : 'less'} than ${what}`}.${
-    !ok && i > 0 && Math.abs(total - original) < 0.015 ? ' It still equals the original contract.' : ''}` };
+    ok || i === 0 ? '' : Math.abs(total - original) < 0.015 ? ' It still equals the original contract.'
+      : chartTotalMatches(i, total, project, docs) ? ' It equals the contract before a later Variation Order.' : ''}` };
 }
 
 /** useSheet's notes on an imported sheet (chart-excel.js): what was read, the colours of its legend, then each item whose bars do not cover the days its Duration column says. */

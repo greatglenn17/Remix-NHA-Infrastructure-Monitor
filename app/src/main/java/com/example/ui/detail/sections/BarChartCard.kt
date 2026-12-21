@@ -285,11 +285,11 @@ internal fun BarChartDialog(project: Project, documents: List<PendingDocument>, 
     val start = runCatching { LocalDate.parse(project.dateStarted.trim()) }.getOrNull()
     val original = ContractCost.original(project.scopeOfWork, project.contractCostOriginal)
     val current = ContractCost.current(project.scopeOfWork, project.contractCostOriginal, documents)
-    // The original chart must total the original contract amount; a revised one the original or the current (after Variation
-    // Orders), and the latest revised one ([last]) the current: with a Variation Order the chart in force totals the revised contract.
-    // shortcut: any approved VO counts, not only those before the chart's date; match VOs by date if a project needs it.
+    val amounts = ContractCost.amounts(project.scopeOfWork, project.contractCostOriginal, documents)
+    // The original chart must total the original contract amount and the latest revised one ([last]) the current (after every
+    // Variation Order); a revised one before it the contract in force when it was drawn, the original plus any of them.
     fun totalMatches(i: Int, total: Double, last: Boolean = false) =
-        i > 0 && abs(total - current) < 0.015 || (i == 0 || !last) && abs(total - original) < 0.015
+        (if (i == 0) listOf(original) else if (last) listOf(current) else amounts).any { abs(total - it) < 0.015 }
     val errors = drafts.flatMapIndexed { i, d ->
         val date = runCatching { LocalDate.parse(d.effective) }.getOrNull()
         val total = d.items.sumOf { it.amount }

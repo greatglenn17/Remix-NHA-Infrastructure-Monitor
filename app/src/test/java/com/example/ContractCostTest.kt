@@ -73,6 +73,13 @@ class ContractCostTest {
     }
 
     @Test
+    fun amounts_areTheOriginalPlusAnyApprovedVariationOrders() {
+        val docs = listOf(doc("Variation Order No. 1 (Additive) - PHP 50,000"), doc("Variation Order No. 2 (Additive) - PHP 20,000"), doc("Variation Order No. 3 - PHP 9", "Pending"))
+        assertEquals(listOf(1_000_000.5, 1_050_000.5, 1_020_000.5, 1_070_000.5), ContractCost.amounts(scope, 5.0, docs))
+        assertEquals(listOf(1_000_000.5), ContractCost.amounts(scope, 5.0, emptyList()))
+    }
+
+    @Test
     fun voName_withSpacedAmount_readsBackWhole() {
         val name = com.example.ui.dialogs.voDocumentName("1", "Additive", "15 000 000")
         assertEquals(1_000_000.5 + 15_000_000.0, ContractCost.revised(scope, 5.0, listOf(doc(name)))!!, 0.001)
