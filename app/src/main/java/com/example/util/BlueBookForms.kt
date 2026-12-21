@@ -1089,6 +1089,16 @@ object BlueBookForms {
         div.plan.row table.lg { flex: none; align-self: flex-end; }
         table.lg th, table.lg td { padding: 1mm 2mm; height: auto; white-space: nowrap; }
         i.sw { display: inline-block; width: 4mm; height: 4mm; border: 0.4pt solid #000; margin-right: 1.5mm; vertical-align: middle; }
-        </style></head><body${if (fullPage) " class='full'" else ""}>${if (banner.isEmpty()) "" else "<img class='banner' src='$banner'>"}$body</body></html>
+        </style></head><body${if (fullPage) " class='full'" else ""}>${if (banner.isEmpty()) "" else "<img class='banner' src='$banner'>"}$body${if (landscape) FIT_WIDTH else ""}</body></html>
     """.trimIndent()
+
+    /**
+     * A landscape sheet wider than the page's 285 mm (an abstract with a V.O.'s columns) drawn smaller to fit across it,
+     * top and all, on screen and on paper (web/print.js fitWidth). The Excel reads it full size: export.js undoes the
+     * body's zoom.
+     */
+    private const val FIT_WIDTH = """<script>
+        const wide = Math.max(0, ...[...document.querySelectorAll('table')].map(t => t.offsetWidth)), room = 285 * 96 / 25.4;
+        if (wide > room + 1) Object.assign(document.body.style, { width: wide + 'px', zoom: String(room / wide) });
+        </script>"""
 }

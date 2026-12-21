@@ -296,6 +296,18 @@ export function repeatTop(sheet) {
   if (keep?.matches('.keep') && used + height(keep) + 12 > room) keep.insertAdjacentHTML('beforebegin', `<div class='again new'>${top.innerHTML}</div>`);
 }
 
+/**
+ * An onEveryPage sheet too wide for its page (an abstract with a V.O.'s columns) drawn smaller to fit across it, top and
+ * all, as the Excel download's fit to width; one that fits is left as it is. Called whenever the sheet is drawn.
+ */
+export function fitWidth(sheet) {
+  const wrap = sheet.querySelector('table.pages');
+  if (!wrap) return;
+  wrap.style.zoom = '';
+  const pad = getComputedStyle(sheet), room = sheet.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+  if (wrap.offsetWidth > room + 1) wrap.style.zoom = String(room / wrap.offsetWidth);
+}
+
 /** The sheet as it was before repeatTop. */
 export function undoRepeatTop(sheet) {
   sheet.querySelectorAll('.again').forEach(n => n.remove());

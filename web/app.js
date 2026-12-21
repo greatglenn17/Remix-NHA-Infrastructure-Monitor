@@ -5691,6 +5691,9 @@ async function download(c, button) {
   if (kind === 'pdf') { print.click(); return; }
   const sheet = document.getElementById('sheet'), title = document.title, name = title.replace(/[^A-Za-z0-9 .,()_-]/g, '_').trim().slice(0, 120) || 'NHA Report';
   button.disabled = true;
+  // Laid out full size, as before fitWidth: Excel fits the sheet to its page itself.
+  const wrap = sheet.querySelector('table.pages'), zoom = wrap?.style.zoom;
+  if (wrap) wrap.style.zoom = '';
   try {
     const blob = kind === 'xlsx'
       ? new Blob([await X.xlsx(/^chart-/.test(c.page.sub) ? c.page.sheetModel() : sheet, title.split(' - ')[0])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
@@ -5702,6 +5705,7 @@ async function download(c, button) {
     console.error(x);
     tell(`The ${kind === 'xlsx' ? 'Excel' : 'Word'} file could not be made.`, 'Try again, or download the PDF.');
   } finally {
+    if (wrap) wrap.style.zoom = zoom;
     button.disabled = false;
   }
 }
@@ -5856,6 +5860,7 @@ function drawActualAbstractPrint(c) {
     <div class="bb-scroll"><div class="bb full land" id="sheet">${P.actualAbstractHtml({
       project, docs: documents, abstract, signatories: P.monthlySignatories(project, s.profile), banner: 'blue-book-header.png',
     })}</div></div>`;
+  P.fitWidth(document.getElementById('sheet'));
   bindSignatories(c, 'monthly');
   const btn = document.getElementById('do-print');
   btn.disabled = false;
@@ -5899,6 +5904,7 @@ function drawAbstractPrint(c) {
       project, docs: documents, payments, abstract, units, period,
       signatories: P.billingSignatories(project, s.profile), banner: 'blue-book-header.png',
     });
+    P.fitWidth(document.getElementById('sheet'));
     // Billed above the work done is only warned of: the sheet still prints.
     warnings = facility ? [] : L.billingAbstractWarnings(abstract, L.billingAbstract(project, documents, payments, abstract, period, units));
     document.getElementById('apa-warn').innerHTML = warnings.map(w => `<p>${icon('warning', 'sm')}${esc(w)}</p>`).join('');
