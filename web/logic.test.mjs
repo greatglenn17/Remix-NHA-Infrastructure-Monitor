@@ -1240,6 +1240,14 @@ test('bar chart sheet: days are painted as work, in a colour or cleared, bars th
   assert.deepEqual(L.chartTotalNote(1, 5500000, priced, vo), { ok: true, text: 'Chart total ₱5,500,000.00: equals the revised contract (₱5,500,000.00).' });
   assert.deepEqual(L.chartTotalNote(1, 5000000, priced, vo), { ok: false, text: 'Chart total ₱5,000,000.00: ₱500,000.00 less than the revised contract (₱5,500,000.00). It still equals the original contract.' });
   assert.deepEqual(L.chartTotalNote(1, 5600000, priced, []), { ok: false, text: 'Chart total ₱5,600,000.00: ₱600,000.00 more than the contract (₱5,000,000.00).' });
+  // Two Variation Orders: Revised No. 1 was drawn after the first, so it totals the contract before the second and still saves; the latest must total the current.
+  const vos = [...vo, { documentName: 'Variation Order No. 2 (Additive) - PHP 300,000.00', status: 'Approved' }];
+  assert.deepEqual(L.chartTotalNote(1, 5500000, priced, vos), { ok: false, text: 'Chart total ₱5,500,000.00: ₱300,000.00 less than the revised contract (₱5,800,000.00). It equals the contract before a later Variation Order.' });
+  const chart = (label, effective, amount) => ({ label, effective, colors: [], items: [{ name: 'A', amount, bars: [{ sm: '1', sd: '1', em: '1', ed: '5' }] }] });
+  const three = [chart('Original', '2026-01-05', 5000000), chart('Revised No. 1', '2026-03-01', 5500000), chart('Revised No. 2', '2026-06-01', 5800000)];
+  assert.deepEqual(L.chartErrors(three, { ...priced, dateStarted: '2026-01-05' }, vos), []);
+  assert.deepEqual(L.chartErrors(three.with(1, chart('Revised No. 1', '2026-03-01', 5400000)), { ...priced, dateStarted: '2026-01-05' }, vos), ['Revised No. 1: the chart totals ₱5,400,000.00 but the contract amount is ₱5,800,000.00']);
+  assert.deepEqual(L.chartErrors(three.slice(0, 2), { ...priced, dateStarted: '2026-01-05' }, vos), ['Revised No. 1: the chart totals ₱5,500,000.00 but the contract amount is ₱5,800,000.00']);
 });
 
 test('bar chart suspension: days of no work are put into an item or the whole project, the later work moves, and taking them out moves it back', () => {

@@ -24,20 +24,25 @@ object ContractCost {
      * Original cost plus the "PHP …" amount in each approved Variation Order document's name
      * (negative when marked "(Deductive)" or signed), or null when no Variation Order is approved.
      */
-    fun revised(scopeOfWorkJson: String, fallback: Double, documents: List<PendingDocument>): Double? {
-        val approvedVOs = documents.filter {
-            it.documentName.contains("Variation Order", ignoreCase = true) &&
-                it.status.equals("Approved", ignoreCase = true)
-        }
-        if (approvedVOs.isEmpty()) return null
-        val voSum = approvedVOs.sumOf { vo ->
-            val match = phpAmount.find(vo.documentName) ?: return@sumOf 0.0
-            val amount = match.groupValues[2].replace(",", "").toDoubleOrNull() ?: 0.0
-            val deductive = vo.documentName.contains("Deductive", ignoreCase = true) || match.groupValues[1].isNotEmpty()
-            if (deductive) -amount else amount
-        }
-        return original(scopeOfWorkJson, fallback) + voSum
+    fun revised(scopeOfWorkJson: String, fallback: Double, documents: List<PendingDocument>): Double? =
+        voAmounts(documents).takeIf { it.isNotEmpty() }?.let { original(scopeOfWorkJson, fallback) + it.sum() }
+
+    /** The "PHP …" amount of each approved Variation Order document, negative when marked "(Deductive)" or signed. */
+    fun voAmounts(documents: List<PendingDocument>): List<Double> = documents.filter {
+        it.documentName.contains("Variation Order", ignoreCase = true) && it.status.equals("Approved", ignoreCase = true)
+    }.map { vo ->
+        val match = phpAmount.find(vo.documentName) ?: return@map 0.0
+        val amount = match.groupValues[2].replace(",", "").toDoubleOrNull() ?: 0.0
+        val deductive = vo.documentName.contains("Deductive", ignoreCase = true) || match.groupValues[1].isNotEmpty()
+        if (deductive) -amount else amount
     }
+
+    /**
+     * Every contract amount a chart drawn before the last Variation Order may total: the original plus any of the approved
+     * Variation Orders. A Variation Order carries no date, so which came before a chart is not known.
+     */
+    fun amounts(scopeOfWorkJson: String, fallback: Double, documents: List<PendingDocument>): List<Double> =
+        voAmounts(documents).fold(listOf(original(scopeOfWorkJson, fallback))) { sums, a -> sums + sums.map { it + a } }
 
     /** The cost billings are measured against: revised when a Variation Order is approved, else original. */
     fun current(scopeOfWorkJson: String, fallback: Double, documents: List<PendingDocument>): Double =
